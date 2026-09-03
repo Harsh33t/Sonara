@@ -130,3 +130,127 @@ def test_bootstrap_ci_is_reproducible():
     a = bootstrap_eer_ci(scores, labels, n_resamples=100, seed=42)
     b = bootstrap_eer_ci(scores, labels, n_resamples=100, seed=42)
     assert a == b
+
+
+# --- held-out codec conditions -------------------------------------------------------
+#
+# The headline codec EER is measured on the same 8 telephony paths the model trained on.
+# These tests guard the machinery that produces an honest held-out number instead: that a
+# held-out condition really is differently seeded, that it never shares a cache directory
+# with the training pool, and that the report says which figure to quote.
+
+
+def _cell(model, condition, eer, pool_seed=None):
+    from kavach.eval.matrix import CellResult
+
+    return CellResult(
+        model=model,
+        condition=condition,
+        eer=eer,
+        eer_ci=(eer - 0.002, eer + 0.002),
+        min_tdcf=0.1,
+        n_bonafide=100,
+        n_spoof=900,
+        pool_seed=pool_seed,
+    )
+
+
+def test_held_out_conditions_use_a_pool_the_training_run_never_saw():
+    from kavach.data.dataset import build_augmentation_pool, pool_fingerprint
+    from kavach.eval.matrix import CONDITIONS, TRAINING_POOL_SEED
+
+    trained = build_augmentation_pool(8, TRAINING_POOL_SEED)
+    trained_paths = {c.fingerprint() for c in trained}
+
+    held_out = [c for c in CONDITIONS.values() if c.is_held_out]
+    assert held_out, "at least one held-out codec condition must exist"
+    for condition in held_out:
+        pool = build_augmentation_pool(8, condition.pool_seed)
+        assert pool_fingerprint(pool) != pool_fingerprint(trained)
+        assert not ({c.fingerprint() for c in pool} & trained_paths), (
+            f"{condition.name} reuses a telephony path from the training pool"
+        )
+
+
+def test_matched_codec_condition_is_not_labelled_held_out():
+    from kavach.eval.matrix import CONDITIONS, TRAINING_POOL_SEED
+
+    assert CONDITIONS["codec"].pool_seed == TRAINING_POOL_SEED
+    assert CONDITIONS["codec"].is_held_out is False
+    assert CONDITIONS["clean"].is_held_out is False
+
+
+def test_held_out_codec_rejects_the_training_seed():
+    from kavach.eval.matrix import TRAINING_POOL_SEED, held_out_codec
+
+    with pytest.raises(ValueError, match="training pool seed"):
+        held_out_codec("bogus", TRAINING_POOL_SEED)
+
+
+def test_every_pool_gets_its_own_cache_directory():
+    """Cache entries are keyed by variant index only, so two pools must never share one."""
+    from pathlib import Path
+
+    from kavach.eval.matrix import CONDITIONS, condition_cache_dir
+
+    root = Path("cache_root")
+    dirs = {}
+    for name, condition in CONDITIONS.items():
+        path = condition_cache_dir(condition, root)
+        if path is None:
+            assert not condition.augment, f"{name} needs a cache but was given none"
+            continue
+        assert dirs.setdefault(path, condition.pool_seed) == condition.pool_seed, (
+            f"{name} shares cache {path} with a differently seeded pool"
+        )
+
+
+def test_score_model_cannot_be_pointed_at_the_wrong_pools_cache():
+    """The condition, not the caller, decides the seed - so they cannot disagree."""
+    import inspect
+
+    from kavach.eval.matrix import score_model
+
+    params = inspect.signature(score_model).parameters
+    assert "seed" not in params
+    assert "cache_root" in params
+
+
+def test_matrix_orders_columns_deterministically():
+    from kavach.eval.matrix import render_matrix
+
+    cells = [
+        _cell("clean", "codec_unseen", 0.30, 20260827),
+        _cell("clean", "clean", 0.04),
+        _cell("clean", "codec", 0.32, 1234),
+        _cell("codec_augmented", "codec", 0.05, 1234),
+        _cell("codec_augmented", "clean", 0.06),
+        _cell("codec_augmented", "codec_unseen", 0.09, 20260827),
+    ]
+    header = render_matrix(cells).splitlines()[0]
+    assert header.index("clean") < header.index("**codec**") < header.index("codec_unseen")
+
+
+def test_matrix_reports_the_generalisation_gap_and_says_which_number_to_quote():
+    from kavach.eval.matrix import render_matrix
+
+    cells = [
+        _cell("clean", "codec", 0.3206, 1234),
+        _cell("codec_augmented", "codec", 0.0488, 1234),
+        _cell("clean", "codec_unseen", 0.3500, 20260827),
+        _cell("codec_augmented", "codec_unseen", 0.0910, 20260827),
+    ]
+    text = render_matrix(cells)
+    assert "+4.22 pts" in text, "the matched-to-held-out gap must be stated"
+    assert "9.10% EER" in text and "not 4.88%" in text
+    assert "difficulty control" in text, "the clean-trained control column must be shown"
+
+
+def test_matrix_does_not_claim_a_gap_when_no_held_out_pool_was_scored():
+    from kavach.eval.matrix import render_matrix
+
+    text = render_matrix(
+        [_cell("clean", "codec", 0.32, 1234), _cell("codec_augmented", "codec", 0.05, 1234)]
+    )
+    assert "Codec generalisation" not in text
+    assert "84% relative reduction" in text
