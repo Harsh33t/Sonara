@@ -1,9 +1,12 @@
 # Kavach — persistent build rules
 
-> **New session: read [HANDOFF.md](HANDOFF.md) immediately after this file.**
+> **New session: read [HANDOFF.md](HANDOFF.md), then [TASKS.md](TASKS.md), immediately
+> after this file.**
 > This file is the *contract* (how to behave). HANDOFF.md is the *state* (where the
-> build is, what has been measured, what broke and why, what to do next).
-> Update HANDOFF.md at the end of any session that changes the build state.
+> build is, what has been measured, what broke and why). TASKS.md is the *checklist*
+> (what to do next, and which task to pick up first).
+> Update HANDOFF.md at the end of any session that changes the build state, and update
+> TASKS.md whenever a task changes state.
 
 Real-time synthetic-voice (cloned/AI) detection for phone calls. SIH PS 26104.
 A judge speaks, then a clone of their voice speaks; the risk score must visibly

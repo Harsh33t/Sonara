@@ -8,6 +8,10 @@
 
 ## Next session focus
 
+> The granular checklist lives in [TASKS.md](TASKS.md) — start there for *what to do*.
+> This section explains *why* the next task is the next task.
+
+
 **Phase 2 is done.** Codec training finished properly (17 epochs, early stopped, best dev
 EER 0.329733% at epoch 9, peak VRAM 2.2096 GB, 54.8 min). The full 2x2 ran over all 71,237
 eval utterances:
