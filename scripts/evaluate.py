@@ -107,6 +107,36 @@ def main() -> int:
     matrix = render_matrix(cells)
     attacks = render_per_attack(cells)
 
+    from kavach.data.dataset import DatasetConfig, build_augmentation_pool
+
+    pool_cfg = DatasetConfig()
+    eval_pool = build_augmentation_pool(pool_cfg.pool_size, pool_cfg.seed)
+    method = "\n".join([
+        "## Method and caveats",
+        "",
+        (
+            f"- Split `{args.split}`, {len(manifest)} utterances. Attacks A07-A19 and the "
+            "eval speakers are unseen in training."
+        ),
+        (
+            "- Each utterance is scored on a **deterministic 4 s centre crop**, not the "
+            "full utterance. Identical across models so the comparison is fair, but it is "
+            "not full-utterance scoring."
+        ),
+        (
+            "- min-tDCF uses a **fixed ASV operating point**, not the organisers' per-trial "
+            "score file. Do not present it as the official metric."
+        ),
+        (
+            f"- The `codec` condition draws from a pool of {len(eval_pool)} telephony paths "
+            f"built from seed {pool_cfg.seed}. **A codec-augmented model trains on that same "
+            "pool**, so its codec-condition EER reflects *matched* channel conditions: "
+            "unseen attacks and unseen speakers, but seen codec configurations. It is "
+            "therefore an optimistic estimate of performance over an arbitrary real "
+            "carrier path."
+        ),
+    ])
+
     report = "\n\n".join(
         [
             "# Kavach evaluation report",
@@ -114,6 +144,7 @@ def main() -> int:
             f"min-tDCF uses a fixed ASV operating point, not the official per-trial score file."),
             "## Codec matrix",
             matrix,
+            method,
             "## Per-attack breakdown" if attacks else "",
             attacks,
         ]

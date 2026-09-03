@@ -2,30 +2,45 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated 2026-08-22 ~03:45 IST, after the codec run was deliberately stopped
-> mid-training for an overnight shutdown. Read "Next session focus" first.
+> Last updated 2026-08-22 ~13:30 IST. **Phase 2 is complete and accepted** - the full
+> 2x2 codec matrix is measured over all 71,237 eval utterances. Read "Next session
+> focus" for the one number that needs scrutiny before it is quoted anywhere.
 
 ## Next session focus
 
-**The codec-augmented training run was killed on purpose at 03:41 IST for a planned
-shutdown. It did not crash and it did not early-stop.** There is no resume support (see
-Trap 6), so it must be re-run from scratch. The cache is warm, so that is ~40 min, not hours.
+**Phase 2 is done.** Codec training finished properly (17 epochs, early stopped, best dev
+EER 0.329733% at epoch 9, peak VRAM 2.2096 GB, 54.8 min). The full 2x2 ran over all 71,237
+eval utterances:
+
+| trained on \ evaluated on | **clean** | **codec** |
+|---|---|---|
+| **clean** | 4.02%  [3.82-4.22] | 32.06%  [31.39-32.77] |
+| **codec_augmented** | 6.38%  [6.17-6.61] | 4.88%  [4.68-5.06] |
+
+EER, 95% bootstrap CIs. **The central hypothesis is supported**: on codec-degraded audio,
+codec-augmented training cuts EER from 32.06% to 4.88%, an 85% relative reduction. The
+non-overlapping CIs make it unambiguous. It costs 2.36 points on clean audio
+(4.02% -> 6.38%) - report that trade-off, do not hide it.
+
+**Before quoting 4.88% anywhere, do task 1 below.** It beats the CLAUDE.md "realistic"
+target of 6-12% for codec-degraded in-domain EER, and a suspiciously good number means
+leakage until proven otherwise. The known cause is Trap 7: the eval codec pool is the
+*same* 8 telephony paths the model trained on.
 
 Do this, in order:
 
-1. **Re-run codec training** — `uv run python scripts/train.py --config configs/train_codec.yaml --workers 12`
-   Expect ~12-20 epochs at ~3.5 min each. Sanity check against the interrupted run's curve
-   below; epoch 0 should land near 4.7% dev EER. If it does not, something changed — stop
-   and find out what before spending an hour.
-2. **Run the full 2×2** over all 71,237 eval utterances (command at the bottom). The eval
-   degradation cache is **already fully warm** (71,235 entries), so this is GPU-bound only.
-3. Record the measured matrix + the A07-A19 per-attack breakdown. If codec training does
-   not beat clean training on degraded audio, report that plainly — it is the falsifiable
-   claim and a negative result gets reported, not buried.
+1. **Codec-generalisation check.** Add an eval condition whose augmentation pool is built
+   from a *different* seed, so the codec configurations are genuinely unseen. Re-run the
+   codec column. The gap between matched-pool 4.88% and held-out EER is the honest
+   telephony number, and it is what a judge should be shown.
+2. **Cross-dataset EER** on In-the-Wild (Avi approved the pull). Everything above is
+   ASVspoof LA in-domain: same corpus, same recording conditions. Until a corpus we never
+   trained on is scored, no general claim about real calls is defensible.
+3. **Phase 3 - secondary signals.** Prosody and silence forensics have no blockers.
+   ECAPA speaker consistency waits on Avi's voice clips and must return `null`, never a
+   fabricated score, when no enrollment exists.
 
-Only after that 2×2 exists with real numbers should Phase 3 (prosody / silence forensics /
-speaker consistency) begin. Do not start the frontend under any circumstances until the
-backend returns real scores.
+Do not start the frontend under any circumstances until the backend returns real scores.
 
 ## Context
 
@@ -54,34 +69,23 @@ Phases 0, 1 and most of 2 are done. Commits on the default branch:
 1.6 dB, 3.4–4 kHz rolled off 3–13 dB, and **everything above 4 kHz removed by 95–103 dB**
 across all six presets. Spectrogram sheet at `data/demo_degrade/spectrograms.png`.
 
-**Phase 2 — harness done, one training run to redo, then the 2×2.**
-- Clean baseline trained: 13 epochs, early stopped, best dev EER 0.01% @ epoch 5.
-  Checkpoint `models_store/clean/best.pt`. **Complete, do not retrain.**
-- Codec-augmented run: **INTERRUPTED at epoch 6 of a possible 40**, killed 03:41 IST
-  2026-08-22 for a planned shutdown. Measured curve before the stop:
+**Phase 2 — ACCEPTED.** Both arms trained, full 2x2 measured, 98 tests passing, ruff clean.
 
-  | epoch | dev EER | train loss | epoch time |
-  | --- | --- | --- | --- |
-  | 0 | 4.7161% | 0.5813 | - |
-  | 1 | 1.8228% | 0.1772 | 3.9 min |
-  | 2 | 1.1262% | 0.1289 | 4.3 min |
-  | 3 | 0.8522% | 0.1048 | 3.9 min |
-  | **4** | **0.7872%** | 0.0859 | 5.2 min |
-  | 5 | 0.9799% | - | 5.2 min |
-  | 6 | 0.8150% | - | 4.4 min |
+- Clean baseline: 13 epochs, early stopped, best dev EER 0.01% @ epoch 5.
+- Codec-augmented: 17 epochs, early stopped, best dev EER **0.329733% @ epoch 9**,
+  54.8 min, peak VRAM 2.2096 GB flat across all 17 epochs.
+- Full 2x2 over **all 71,237 eval utterances**, ~5.2 min per model-condition pass:
 
-  Peak VRAM **2.2096 GB flat across all 7 epochs**, zero creep. Epochs 4-6 were slow
-  because `warm_cache.py` was concurrently eating 8 cores; expect ~3.5 min on the redo.
-  Best (epoch 4) checkpoint preserved and sha256-verified at
-  `models_store/_backup/codec_augmented_e4/`, with `tb/` and a reconstructed
-  `history_partial.json`. It is kept only as a reference curve — **the redo supersedes it.**
-- **Eval degradation cache is fully warm**: 71,235 entries in `data/cache/degraded_eval/`,
-  built by `warm_cache.py --split test --match-eval`, which completed at 03:36. The 2×2
-  no longer pays any ffmpeg cost.
-- **Preliminary and not final** — clean checkpoint, 800-utterance eval subset:
-  clean-eval **4.92%** EER, codec-eval **34.97%** EER. A 7× collapse. This is the
-  phenomenon the whole project exists to fix, measured on our own pipeline. Must be
-  re-run over the full eval set before it is quoted anywhere.
+  | trained on \ evaluated on | clean | codec |
+  | --- | --- | --- |
+  | clean | 4.02% [3.82-4.22] | **32.06%** [31.39-32.77] |
+  | codec_augmented | 6.38% [6.17-6.61] | **4.88%** [4.68-5.06] |
+
+  Reports at `models_store/reports/eval_test.md` and `.json`, with the A07-A19 per-attack
+  breakdown. **A10 is the hard attack everywhere** (49.1% for clean-trained on degraded
+  audio; still 19.1% for the codec model) - worth naming rather than averaging away.
+- The earlier 800-utterance preliminary numbers (4.92% / 34.97%) are superseded. The full
+  run confirms the phenomenon at 4.02% / 32.06%.
 
 ## Decisions
 
@@ -138,18 +142,36 @@ Read these before touching the training path.
    unconditionally overwrites `best.pt`**. Copy the checkpoint elsewhere before restarting a
    run whose result you still care about. Head training is only ~40 min with a warm cache,
    so this is a papercut, not a disaster — but it is a silent one.
+7. **The eval codec pool is the same pool the model trained on.** `build_augmentation_pool`
+   is deterministic in `(size, seed)`; training used `pool_size=8, seed=1234` and the eval
+   `codec` condition's `DatasetConfig` defaults to exactly those. Verified 2026-08-22:
+   `IDENTICAL POOL: True`. So 4.88% is *matched-channel* performance - unseen attacks,
+   unseen speakers, but **seen codec configurations**. It is an optimistic estimate of an
+   arbitrary real carrier path, and it is the most likely reason the number beats the
+   6-12% honest target. `scripts/evaluate.py` now prints this caveat into every report.
+8. **`EventAccumulator` silently merges every events file in a directory.** After the
+   interrupted run, `models_store/codec_augmented/tb/` held three files and a naive read
+   interleaved two different runs into a curve that never happened. Stale files are now
+   moved to `models_store/_backup/`. When reading a curve, confirm the epoch steps are
+   strictly increasing.
+9. **A backup taken while a run is live can be a truncated snapshot.** The 03:39 copy of
+   the interrupted run's events file was missing epoch 6, which landed at 03:40. The
+   sha256 guard caught it. Verify a backup covers what you think it does before deleting
+   the original.
 
 ## Open tasks
 
-1. **Finish Phase 2.** Re-run codec training (interrupted, see Next session focus), then
-   run the full 2×2 over all 71,237 eval utterances with the per-attack A07–A19 breakdown.
-   Record the real numbers. If codec-augmented training does *not* beat clean training on
-   degraded eval audio, say so plainly — that is the falsifiable claim and a negative
-   result gets reported, not buried.
-   *Optional, decide before the redo:* adding real resume support (save optimizer +
-   scheduler + scaler state, add `--resume`) is maybe 30 lines and would have made this
-   shutdown free. Worth doing if long runs are expected in Phases 3–4; skip if not. Edit it
-   **before** starting the run, never during — see Trap 1.
+1. **Validate the 4.88% before quoting it.** Two checks, in this order:
+   a. *Codec generalisation.* Add an eval condition whose augmentation pool uses a
+      different seed, so the telephony configurations are genuinely unseen (see Trap 7).
+      Re-run the codec column. The held-out number, not 4.88%, is what a judge should see.
+   b. *Cross-dataset.* Score In-the-Wild, a corpus we never trained on. Everything
+      measured so far is ASVspoof LA in-domain, and CLAUDE.md's 12-25% cross-dataset
+      target is not testable without it. Avi approved the ~8 GB pull.
+   Optionally also add real resume support (save optimizer + scheduler + scaler state,
+   add `--resume`, ~30 lines) - it would have made the overnight shutdown free, and
+   Phases 3-4 have longer runs coming. Edit it **before** starting any run, never
+   during - see Trap 1.
 2. **Phase 3 — secondary signals.** Prosody (F0/jitter/shimmer/pause stats → GRU or GBM);
    silence forensics on VAD-negative frames only (`vad.py` already returns them as a
    first-class output for exactly this); ECAPA-TDNN speaker consistency, which must return
@@ -191,11 +213,12 @@ cd D:\kavach
 .\make.ps1 test          # 98 tests
 uv run python scripts/demo_degrade.py --all          # Phase 1 demo, wavs + spectrograms
 
-# STEP 1 — redo the interrupted codec run (~40 min; train cache warm, 8.72 GB)
+# Phase 2 reproduction (both already run; results in models_store/reports/).
+# Codec training: 17 epochs, ~55 min, warm train cache 8.90 GB.
 uv run python scripts/train.py --config configs/train_codec.yaml --workers 12
 
-# STEP 2 — the Phase 2 acceptance deliverable, all 71,237 eval utterances.
-# Eval degradation cache is already warm, so this is GPU-bound only.
+# The 2x2, all 71,237 eval utterances, ~5.2 min per model-condition pass
+# (~21 min total). Eval degradation cache is warm, so this is GPU-bound only.
 uv run python scripts/evaluate.py `
   --checkpoint clean=models_store/clean/best.pt `
   --checkpoint codec_augmented=models_store/codec_augmented/best.pt `
