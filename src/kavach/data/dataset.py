@@ -16,8 +16,9 @@ result.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -57,6 +58,55 @@ def build_augmentation_pool(size: int, seed: int) -> list[DegradationConfig]:
     return [sample_config(rng) for _ in range(size)]
 
 
+CACHE_MARKER = "pool.json"
+
+
+def pool_fingerprint(pool: list[DegradationConfig]) -> str:
+    """Stable short hash of the exact telephony paths in a pool."""
+    payload = json.dumps([asdict(c) for c in pool], sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def verify_cache_pool(cache_dir: Path, pool: list[DegradationConfig], seed: int) -> None:
+    """Refuse to share a degradation cache between two different augmentation pools.
+
+    The cache is keyed by (variant index, utt_id) only - it carries no record of *which*
+    pool that index referred to. So pointing a differently-seeded pool at an existing
+    cache would silently serve variant 3 of the old pool while the caller believed it had
+    variant 3 of the new one, and every number downstream would be confidently wrong.
+
+    A held-out-codec evaluation is exactly that situation, so the pool identity is
+    stamped into the directory on first use and checked on every reuse. Mismatch is a
+    hard error: a loud stop beats a plausible wrong answer.
+    """
+    cache_dir = Path(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    marker = cache_dir / CACHE_MARKER
+    expected = {"pool_size": len(pool), "seed": seed, "fingerprint": pool_fingerprint(pool)}
+
+    if marker.exists():
+        try:
+            found = json.loads(marker.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{marker} is unreadable: {exc}") from exc
+        if found != expected:
+            raise ValueError(
+                f"degradation cache {cache_dir} was built with a different augmentation "
+                f"pool.\n  cache holds : {found}\n  you asked for: {expected}\n"
+                "Variant indices are not comparable between pools. Use a separate "
+                "--cache-dir for this pool, or delete the directory to rebuild it."
+            )
+        return
+
+    # First use: stamp it. Atomic, because DataLoader workers race to get here.
+    tmp = marker.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(expected, indent=2), encoding="utf-8")
+    try:
+        os.replace(tmp, marker)
+    except OSError:  # pragma: no cover - another worker won the race
+        tmp.unlink(missing_ok=True)
+
+
 def pad_to_length(x: np.ndarray, length: int) -> np.ndarray:
     """Tile a short utterance up to the crop length.
 
@@ -90,6 +140,8 @@ class SpoofDataset(Dataset):
             if self.config.augment
             else []
         )
+        if self.pool and self.config.cache_dir is not None:
+            verify_cache_pool(self.config.cache_dir, self.pool, self.config.seed)
         self._degraders: dict[int, TelephonyDegrader] | None = None
 
     def __len__(self) -> int:

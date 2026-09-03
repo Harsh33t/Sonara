@@ -19,11 +19,14 @@ from kavach.data.asvspoof import (
     check_integrity,
 )
 from kavach.data.dataset import (
+    CACHE_MARKER,
     DatasetConfig,
     SpoofDataset,
     build_augmentation_pool,
     collate,
     pad_to_length,
+    pool_fingerprint,
+    verify_cache_pool,
 )
 from kavach.utils.paths import data_dir
 
@@ -258,3 +261,59 @@ def test_no_augmentation_means_no_variant(manifest):
                                                                           random_crop=False))
     assert dataset[0]["variant"] == -1
     assert dataset.planned_variant(dataset.manifest[0].utt_id) == -1
+
+
+# -- degradation-cache pool guard --------------------------------------------------
+#
+# The cache is keyed by (variant index, utt_id) and carries no record of which pool
+# that index belonged to. Sharing one directory between two pools would serve the
+# wrong audio under a right-looking filename, which is exactly the failure a
+# held-out-codec evaluation would otherwise walk into.
+
+
+def test_pool_fingerprint_distinguishes_differently_seeded_pools():
+    a = build_augmentation_pool(8, 1234)
+    assert pool_fingerprint(a) == pool_fingerprint(build_augmentation_pool(8, 1234))
+    assert pool_fingerprint(a) != pool_fingerprint(build_augmentation_pool(8, 9999))
+
+
+def test_verify_cache_pool_stamps_then_accepts_the_same_pool(tmp_path):
+    pool = build_augmentation_pool(8, 1234)
+    verify_cache_pool(tmp_path, pool, 1234)
+
+    marker = tmp_path / CACHE_MARKER
+    assert marker.exists(), "first use must stamp the cache directory"
+
+    before = marker.read_bytes()
+    verify_cache_pool(tmp_path, pool, 1234)
+    assert marker.read_bytes() == before, "reuse must not rewrite the marker"
+
+
+def test_verify_cache_pool_rejects_a_different_pool(tmp_path):
+    verify_cache_pool(tmp_path, build_augmentation_pool(8, 1234), 1234)
+    with pytest.raises(ValueError, match="different augmentation"):
+        verify_cache_pool(tmp_path, build_augmentation_pool(8, 9999), 9999)
+
+
+def test_verify_cache_pool_rejects_a_different_pool_size(tmp_path):
+    verify_cache_pool(tmp_path, build_augmentation_pool(8, 1234), 1234)
+    with pytest.raises(ValueError, match="different augmentation"):
+        verify_cache_pool(tmp_path, build_augmentation_pool(4, 1234), 1234)
+
+
+def test_spoof_dataset_raises_when_cache_pool_disagrees(tmp_path):
+    """The guard must fire through the normal SpoofDataset construction path."""
+    manifest = Manifest(pd.DataFrame([_row("u1", "spk_a", "-", 1, "train")]))
+    cache = tmp_path / "degraded"
+
+    SpoofDataset(manifest, DatasetConfig(augment=True, cache_dir=cache, seed=1234))
+    with pytest.raises(ValueError, match="different augmentation"):
+        SpoofDataset(manifest, DatasetConfig(augment=True, cache_dir=cache, seed=4321))
+
+
+def test_clean_dataset_does_not_stamp_a_cache(tmp_path):
+    """A non-augmenting dataset has no pool, so it must not claim the directory."""
+    manifest = Manifest(pd.DataFrame([_row("u1", "spk_a", "-", 1, "train")]))
+    cache = tmp_path / "degraded"
+    SpoofDataset(manifest, DatasetConfig(augment=False, cache_dir=cache))
+    assert not (cache / CACHE_MARKER).exists()
