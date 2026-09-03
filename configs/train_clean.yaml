@@ -1,0 +1,21 @@
+# Baseline: train on pristine 16 kHz studio audio, no telephony degradation.
+# This is the configuration that the literature reports >98% on, and the one we expect
+# to collapse on codec-degraded eval audio. It exists to be the control arm of the 2x2.
+name: clean
+augment: false
+augment_prob: 0.0
+epochs: 40
+batch_size: 8
+accum_steps: 4          # effective batch 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+workers: 12
+val_subset: 6000
+patience: 7
+crop_seconds: 4.0
+seed: 1234
+ssl_model: facebook/wav2vec2-xls-r-300m
+ssl_layer: null         # null = last hidden state
+amp: true
+grad_clip: 5.0
+class_weights: [0.1, 0.9]   # [spoof, bonafide]; bonafide is ~1 in 9 of the train set

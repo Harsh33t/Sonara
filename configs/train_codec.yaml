@@ -1,0 +1,26 @@
+# The differentiator: telephony degradation applied on the fly with p=0.7.
+#
+# Augmentation draws from a fixed pool of 8 telephony paths (G.711 A-law/mu-law, AMR-NB
+# at various rates, GSM-FR, Opus narrowband, each with its own packet loss, jitter and
+# line noise), sampled deterministically from `seed`. Fixed rather than freshly random
+# per item so the augmentation distribution is reproducible and the degraded audio is
+# cacheable - measured 15-18x speedup, with bit-identical output.
+name: codec_augmented
+augment: true
+augment_prob: 0.7
+pool_size: 8
+epochs: 40
+batch_size: 8
+accum_steps: 4          # effective batch 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+workers: 12
+val_subset: 6000
+patience: 7
+crop_seconds: 4.0
+seed: 1234
+ssl_model: facebook/wav2vec2-xls-r-300m
+ssl_layer: null
+amp: true
+grad_clip: 5.0
+class_weights: [0.1, 0.9]
