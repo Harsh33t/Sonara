@@ -2,15 +2,30 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated at the end of the Phase 2 training session.
+> Last updated 2026-08-22 ~03:45 IST, after the codec run was deliberately stopped
+> mid-training for an overnight shutdown. Read "Next session focus" first.
 
 ## Next session focus
 
-Finish Phase 2: the codec-augmented training run was still going when this was written,
-so first check whether it finished, then run the full 2×2 evaluation over all 71,237
-eval utterances and record the measured matrix. Only after that 2×2 exists with real
-numbers should Phase 3 (prosody / silence forensics / speaker consistency) begin. Do not
-start the frontend under any circumstances until the backend returns real scores.
+**The codec-augmented training run was killed on purpose at 03:41 IST for a planned
+shutdown. It did not crash and it did not early-stop.** There is no resume support (see
+Trap 6), so it must be re-run from scratch. The cache is warm, so that is ~40 min, not hours.
+
+Do this, in order:
+
+1. **Re-run codec training** — `uv run python scripts/train.py --config configs/train_codec.yaml --workers 12`
+   Expect ~12-20 epochs at ~3.5 min each. Sanity check against the interrupted run's curve
+   below; epoch 0 should land near 4.7% dev EER. If it does not, something changed — stop
+   and find out what before spending an hour.
+2. **Run the full 2×2** over all 71,237 eval utterances (command at the bottom). The eval
+   degradation cache is **already fully warm** (71,235 entries), so this is GPU-bound only.
+3. Record the measured matrix + the A07-A19 per-attack breakdown. If codec training does
+   not beat clean training on degraded audio, report that plainly — it is the falsifiable
+   claim and a negative result gets reported, not buried.
+
+Only after that 2×2 exists with real numbers should Phase 3 (prosody / silence forensics /
+speaker consistency) begin. Do not start the frontend under any circumstances until the
+backend returns real scores.
 
 ## Context
 
@@ -39,11 +54,30 @@ Phases 0, 1 and most of 2 are done. Commits on the default branch:
 1.6 dB, 3.4–4 kHz rolled off 3–13 dB, and **everything above 4 kHz removed by 95–103 dB**
 across all six presets. Spectrogram sheet at `data/demo_degrade/spectrograms.png`.
 
-**Phase 2 — harness done, one training run left.**
+**Phase 2 — harness done, one training run to redo, then the 2×2.**
 - Clean baseline trained: 13 epochs, early stopped, best dev EER 0.01% @ epoch 5.
-  Checkpoint `models_store/clean/best.pt`.
-- Codec-augmented run was in progress: epoch 1 at dev EER 1.82%.
-  Checkpoint dir `models_store/codec_augmented/`.
+  Checkpoint `models_store/clean/best.pt`. **Complete, do not retrain.**
+- Codec-augmented run: **INTERRUPTED at epoch 6 of a possible 40**, killed 03:41 IST
+  2026-08-22 for a planned shutdown. Measured curve before the stop:
+
+  | epoch | dev EER | train loss | epoch time |
+  | --- | --- | --- | --- |
+  | 0 | 4.7161% | 0.5813 | - |
+  | 1 | 1.8228% | 0.1772 | 3.9 min |
+  | 2 | 1.1262% | 0.1289 | 4.3 min |
+  | 3 | 0.8522% | 0.1048 | 3.9 min |
+  | **4** | **0.7872%** | 0.0859 | 5.2 min |
+  | 5 | 0.9799% | - | 5.2 min |
+  | 6 | 0.8150% | - | 4.4 min |
+
+  Peak VRAM **2.2096 GB flat across all 7 epochs**, zero creep. Epochs 4-6 were slow
+  because `warm_cache.py` was concurrently eating 8 cores; expect ~3.5 min on the redo.
+  Best (epoch 4) checkpoint preserved and sha256-verified at
+  `models_store/_backup/codec_augmented_e4/`, with `tb/` and a reconstructed
+  `history_partial.json`. It is kept only as a reference curve — **the redo supersedes it.**
+- **Eval degradation cache is fully warm**: 71,235 entries in `data/cache/degraded_eval/`,
+  built by `warm_cache.py --split test --match-eval`, which completed at 03:36. The 2×2
+  no longer pays any ffmpeg cost.
 - **Preliminary and not final** — clean checkpoint, 800-utterance eval subset:
   clean-eval **4.92%** EER, codec-eval **34.97%** EER. A 7× collapse. This is the
   phenomenon the whole project exists to fix, measured on our own pipeline. Must be
@@ -95,14 +129,27 @@ Read these before touching the training path.
 5. **Eval must be byte-identical across models** or the matrix is meaningless. Eval loaders
    use `random_crop=False` and seed degradation from the utterance id. `planned_variant()`
    and `__getitem__` share `_select_variant` so they cannot drift.
+6. **Training cannot be resumed, and a restart silently destroys the previous `best.pt`.**
+   Verified on 2026-08-22: `Trainer.fit()` always does `for epoch in range(cfg.epochs)` from
+   0, there is no `--resume` flag, and `save_checkpoint()` persists only
+   `[aasist_config, epoch, model, ssl_hidden, ssl_layer, ssl_model, train_config, val_eer]`
+   — **no optimizer, scheduler, or GradScaler state**, so the checkpoint could not resume
+   even if asked. Worse, `History.best_val_eer` starts at `inf`, so **epoch 0 of any new run
+   unconditionally overwrites `best.pt`**. Copy the checkpoint elsewhere before restarting a
+   run whose result you still care about. Head training is only ~40 min with a warm cache,
+   so this is a papercut, not a disaster — but it is a silent one.
 
 ## Open tasks
 
-1. **Finish Phase 2.** Check whether `models_store/codec_augmented/` finished training.
-   Then run the full 2×2 (see command below) over all 71,237 eval utterances with the
-   per-attack A07–A19 breakdown. Record the real numbers. If codec-augmented training does
-   *not* beat clean training on degraded eval audio, say so plainly — that is the
-   falsifiable claim and a negative result gets reported, not buried.
+1. **Finish Phase 2.** Re-run codec training (interrupted, see Next session focus), then
+   run the full 2×2 over all 71,237 eval utterances with the per-attack A07–A19 breakdown.
+   Record the real numbers. If codec-augmented training does *not* beat clean training on
+   degraded eval audio, say so plainly — that is the falsifiable claim and a negative
+   result gets reported, not buried.
+   *Optional, decide before the redo:* adding real resume support (save optimizer +
+   scheduler + scaler state, add `--resume`) is maybe 30 lines and would have made this
+   shutdown free. Worth doing if long runs are expected in Phases 3–4; skip if not. Edit it
+   **before** starting the run, never during — see Trap 1.
 2. **Phase 3 — secondary signals.** Prosody (F0/jitter/shimmer/pause stats → GRU or GBM);
    silence forensics on VAD-negative frames only (`vad.py` already returns them as a
    first-class output for exactly this); ECAPA-TDNN speaker consistency, which must return
@@ -144,15 +191,20 @@ cd D:\kavach
 .\make.ps1 test          # 98 tests
 uv run python scripts/demo_degrade.py --all          # Phase 1 demo, wavs + spectrograms
 
-# Finish Phase 2 — the acceptance deliverable
+# STEP 1 — redo the interrupted codec run (~40 min; train cache warm, 8.72 GB)
+uv run python scripts/train.py --config configs/train_codec.yaml --workers 12
+
+# STEP 2 — the Phase 2 acceptance deliverable, all 71,237 eval utterances.
+# Eval degradation cache is already warm, so this is GPU-bound only.
 uv run python scripts/evaluate.py `
   --checkpoint clean=models_store/clean/best.pt `
   --checkpoint codec_augmented=models_store/codec_augmented/best.pt `
   --conditions clean codec
 ```
 
-Retrain from scratch if ever needed (train cache is already warm, 8.72 GB):
-`uv run python scripts/train.py --config configs/train_codec.yaml --workers 12`
+Monitoring a live run — **do not pipe it through plain `grep`** (Trap 2). Read epoch
+metrics straight out of the TensorBoard events instead:
+`uv run python -c "from tensorboard.backend.event_processing.event_accumulator import EventAccumulator as E; a=E('models_store/codec_augmented/tb'); a.Reload(); print([(s.step, round(s.value,5)) for s in a.Scalars('val/eer')])"`
 
 ## Suggested skills
 
@@ -174,5 +226,6 @@ Retrain from scratch if ever needed (train cache is already warm, 8.72 GB):
 | Training configs | `configs/train_clean.yaml`, `configs/train_codec.yaml` |
 | Prepared dataset (121,461 utts) | `data/processed/asvspoof2019/manifest.csv` |
 | Degradation caches | `data/cache/degraded/` (8.72 GB), `data/cache/degraded_eval/` |
-| Checkpoints | `models_store/clean/best.pt`, `models_store/codec_augmented/best.pt` |
+| Checkpoints | `models_store/clean/best.pt` (final), `models_store/codec_augmented/best.pt` (stale, from the interrupted run) |
+| Interrupted-run reference curve | `models_store/_backup/codec_augmented_e4/` — `best.pt`, `tb/`, `history_partial.json` |
 | Eval reports | `models_store/reports/eval_test.md` and `.json` |
