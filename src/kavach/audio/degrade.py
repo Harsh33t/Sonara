@@ -1,0 +1,283 @@
+"""TelephonyDegrader: turn studio audio into audio that has genuinely been through a phone.
+
+This is Kavach's differentiator and it is built before any model code. Published
+anti-spoofing systems report >98% on clean audio and collapse on telephony because an
+8 kHz codec destroys the high-frequency vocoder artifacts they key on. Training and
+evaluating through this chain is the whole point.
+
+Signal path, ordered to match physical reality:
+
+    input (any sr)
+      -> resample to 16 kHz
+      -> analogue line noise + mains hum      (acoustic/analogue side, pre-codec)
+      -> ffmpeg encode to codec bitstream @ 8 kHz
+      -> ffmpeg decode back to PCM @ 8 kHz
+      -> packet loss with concealment          (network side, see impairments.py caveat)
+      -> jitter-buffer warp
+      -> resample to 16 kHz output
+
+Noise goes in before the codec because that is where it happens on a real line, and
+because a CELP codec's response to noisy input is itself part of the artifact signature.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import tempfile
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+
+from kavach.audio import impairments as imp
+from kavach.audio.codecs import CODECS, DEFAULT_CODEC, decode_cmd, encode_cmd, get_codec
+from kavach.audio.io import TARGET_SR, load_audio, resample, save_audio, spectral_summary
+
+
+@dataclass(frozen=True)
+class DegradationConfig:
+    """One fully-specified telephony path. Frozen so it can be hashed for caching."""
+
+    codec: str = DEFAULT_CODEC
+    bitrate: int | None = None
+    packet_loss: float = 0.0
+    mean_burst_frames: float = 2.0
+    concealment: str = "fade"
+    jitter_rate: float = 0.0
+    snr_db: float | None = None
+    hum_db: float | None = None
+    hum_freq: float = 50.0
+    output_sample_rate: int = TARGET_SR
+    seed: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.codec not in CODECS:
+            raise ValueError(f"unknown codec {self.codec!r}; available: {sorted(CODECS)}")
+        if not 0.0 <= self.packet_loss < 1.0:
+            raise ValueError(f"packet_loss must be in [0, 1), got {self.packet_loss}")
+        if self.concealment not in imp.CONCEALMENT_MODES:
+            raise ValueError(f"concealment must be one of {imp.CONCEALMENT_MODES}")
+
+    def fingerprint(self) -> str:
+        payload = json.dumps(asdict(self), sort_keys=True, default=str)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+    def describe(self) -> str:
+        spec = get_codec(self.codec)
+        rate = spec.resolve_bitrate(self.bitrate)
+        parts = [spec.label if rate is None else f"{spec.label.split(' (')[0]} @ {rate // 1000} kbps"]
+        if self.packet_loss:
+            parts.append(f"{self.packet_loss:.0%} loss (burst {self.mean_burst_frames:g}, {self.concealment})")
+        if self.jitter_rate:
+            parts.append(f"{self.jitter_rate:.0%} jitter warp")
+        if self.snr_db is not None:
+            parts.append(f"{self.snr_db:g} dB SNR")
+        if self.hum_db is not None:
+            parts.append(f"{self.hum_freq:g} Hz hum")
+        return ", ".join(parts)
+
+
+# Presets chosen to span what an Indian caller actually traverses, from a clean landline
+# to a congested VoIP leg. Named so eval tables read plainly.
+PRESETS: dict[str, DegradationConfig] = {
+    "pstn_clean": DegradationConfig(codec="g711_alaw", snr_db=35.0),
+    "pstn_typical": DegradationConfig(
+        codec="g711_alaw", packet_loss=0.005, snr_db=28.0, hum_db=42.0
+    ),
+    "mobile_amr_good": DegradationConfig(
+        codec="amr_nb", bitrate=12200, packet_loss=0.01, snr_db=26.0
+    ),
+    "mobile_amr_poor": DegradationConfig(
+        codec="amr_nb", bitrate=5900, packet_loss=0.05, mean_burst_frames=3.0, snr_db=18.0
+    ),
+    "voip_congested": DegradationConfig(
+        codec="opus_nb",
+        bitrate=8000,
+        packet_loss=0.08,
+        mean_burst_frames=3.0,
+        jitter_rate=0.02,
+        snr_db=22.0,
+    ),
+    "legacy_2g": DegradationConfig(codec="gsm_fr", packet_loss=0.03, snr_db=20.0),
+}
+
+
+@dataclass
+class DegradationResult:
+    audio: np.ndarray
+    sample_rate: int
+    config: DegradationConfig
+    stats: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def duration_s(self) -> float:
+        return float(self.audio.size / self.sample_rate)
+
+
+class FFmpegError(RuntimeError):
+    """ffmpeg returned non-zero. Message carries stderr so failures are diagnosable."""
+
+
+class TelephonyDegrader:
+    """Applies a DegradationConfig to audio. Optionally caches file-level results.
+
+    Deterministic when config.seed is set: the same input and config always produce
+    byte-identical output, which is what makes eval reproducible.
+    """
+
+    def __init__(self, config: DegradationConfig | None = None, cache_dir: Path | None = None):
+        self.config = config or DegradationConfig()
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        if self.cache_dir:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    # -- public API ---------------------------------------------------------------
+
+    def process_array(
+        self, x: np.ndarray, sample_rate: int, seed: int | None = None
+    ) -> DegradationResult:
+        cfg = self.config
+        spec = get_codec(cfg.codec)
+        rng = np.random.default_rng(seed if seed is not None else cfg.seed)
+
+        audio = np.asarray(x, dtype=np.float32)
+        if audio.ndim > 1:
+            audio = audio.mean(axis=-1)
+        if sample_rate != TARGET_SR:
+            audio = resample(audio, sample_rate, TARGET_SR)
+
+        before = spectral_summary(audio, TARGET_SR)
+
+        if cfg.snr_db is not None or cfg.hum_db is not None:
+            audio = imp.add_line_noise(
+                audio, TARGET_SR, cfg.snr_db, cfg.hum_db, cfg.hum_freq, rng=rng
+            )
+            audio = imp.peak_normalise(audio)
+
+        coded = self._roundtrip_codec(audio, TARGET_SR, spec.key, cfg.bitrate)
+
+        loss_mask = np.zeros(0, dtype=bool)
+        if cfg.packet_loss > 0:
+            coded, loss_mask = imp.apply_packet_loss(
+                coded,
+                spec.sample_rate,
+                loss_rate=cfg.packet_loss,
+                frame_ms=spec.frame_ms,
+                mean_burst_frames=cfg.mean_burst_frames,
+                concealment=cfg.concealment,
+                rng=rng,
+            )
+        if cfg.jitter_rate > 0:
+            coded = imp.apply_jitter(
+                coded, spec.sample_rate, cfg.jitter_rate, frame_ms=spec.frame_ms, rng=rng
+            )
+
+        out = resample(coded, spec.sample_rate, cfg.output_sample_rate)
+        out = imp.peak_normalise(out)
+
+        after = spectral_summary(out, cfg.output_sample_rate)
+        stats = {
+            **{f"in_{k}": v for k, v in before.items()},
+            **{f"out_{k}": v for k, v in after.items()},
+            "measured_loss_rate": float(loss_mask.mean()) if loss_mask.size else 0.0,
+            "lost_frames": float(loss_mask.sum()) if loss_mask.size else 0.0,
+            # Per-band suppression. The above-cutoff figure is the one that proves a
+            # real 8 kHz codec happened; passband should stay near 0 dB.
+            "passband_suppression_db": _suppression_db(
+                before["energy_passband"], after["energy_passband"]
+            ),
+            "edge_suppression_db": _suppression_db(before["energy_edge"], after["energy_edge"]),
+            "highband_suppression_db": _suppression_db(
+                before["energy_above_cutoff"], after["energy_above_cutoff"]
+            ),
+        }
+        return DegradationResult(out, cfg.output_sample_rate, cfg, stats)
+
+    def process_file(
+        self, src: str | Path, dst: str | Path | None = None, use_cache: bool = True
+    ) -> DegradationResult:
+        src = Path(src)
+        cached = self._cache_path(src) if (use_cache and self.cache_dir) else None
+        if cached is not None and cached.exists():
+            audio, sr = load_audio(cached, target_sr=None)
+            result = DegradationResult(audio, sr, self.config, {"cache_hit": 1.0})
+        else:
+            audio, sr = load_audio(src, target_sr=TARGET_SR)
+            result = self.process_array(audio, sr)
+            if cached is not None:
+                save_audio(cached, result.audio, result.sample_rate)
+        if dst is not None:
+            save_audio(dst, result.audio, result.sample_rate)
+        return result
+
+    # -- internals ----------------------------------------------------------------
+
+    def _cache_path(self, src: Path) -> Path:
+        digest = hashlib.sha256(src.read_bytes()).hexdigest()[:16]
+        assert self.cache_dir is not None
+        return self.cache_dir / f"{src.stem}.{digest}.{self.config.fingerprint()}.wav"
+
+    def _roundtrip_codec(
+        self, audio: np.ndarray, sample_rate: int, codec_key: str, bitrate: int | None
+    ) -> np.ndarray:
+        """Encode to the codec bitstream and decode back. Returns PCM at the codec rate."""
+        spec = get_codec(codec_key)
+        with tempfile.TemporaryDirectory(prefix="kavach_codec_") as tmp:
+            tmpdir = Path(tmp)
+            src_wav = tmpdir / "in.wav"
+            encoded = tmpdir / f"coded{spec.suffix}"
+            decoded = tmpdir / "out.wav"
+            save_audio(src_wav, audio, sample_rate)
+            _run_ffmpeg(encode_cmd(spec, src_wav, encoded, bitrate), "encode")
+            _run_ffmpeg(decode_cmd(encoded, decoded, spec.sample_rate), "decode")
+            coded, sr = load_audio(decoded, target_sr=None)
+        if sr != spec.sample_rate:  # defensive: ffmpeg was told otherwise
+            coded = resample(coded, sr, spec.sample_rate)
+        return coded
+
+
+def _run_ffmpeg(cmd: list[str], stage: str) -> None:
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise FFmpegError(
+            f"ffmpeg {stage} failed (exit {proc.returncode})\n"
+            f"  command: {' '.join(cmd)}\n"
+            f"  stderr : {proc.stderr.strip()}"
+        )
+
+
+def _suppression_db(before: float, after: float) -> float:
+    """How much high-band energy the chain removed, in dB. Positive = removed."""
+    if before <= 0:
+        return 0.0
+    return float(10.0 * np.log10(before / max(after, 1e-20)))
+
+
+def get_preset(name: str) -> DegradationConfig:
+    try:
+        return PRESETS[name]
+    except KeyError:
+        raise KeyError(f"unknown preset {name!r}; available: {', '.join(PRESETS)}") from None
+
+
+def sample_config(rng: np.random.Generator, seed: int | None = None) -> DegradationConfig:
+    """Draw a random telephony path, for Phase 2 on-the-fly augmentation (p=0.7).
+
+    Perturbs a randomly chosen preset rather than sampling every parameter freely, so the
+    augmented distribution stays inside plausible real-world territory instead of drifting
+    into configurations no carrier would ever produce.
+    """
+    base = PRESETS[str(rng.choice(list(PRESETS)))]
+    spec = get_codec(base.codec)
+    bitrate = int(rng.choice(spec.bitrates)) if spec.bitrates else None
+    return replace(
+        base,
+        bitrate=bitrate,
+        packet_loss=float(np.clip(base.packet_loss * rng.uniform(0.0, 2.0), 0.0, 0.15)),
+        mean_burst_frames=float(rng.uniform(1.0, 4.0)),
+        concealment=str(rng.choice(imp.CONCEALMENT_MODES)),
+        snr_db=None if base.snr_db is None else float(base.snr_db + rng.uniform(-6.0, 6.0)),
+        seed=seed,
+    )
