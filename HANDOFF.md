@@ -2,10 +2,9 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated 2026-08-27. **Phase 2 is complete and accepted.** The held-out-codec
-> evaluation (task 1b) is coded, cached and tested; its final measurement was launched
-> and **its result is not recorded here yet** — see [TASKS.md](TASKS.md) "RIGHT NOW" for
-> how to check whether it finished and how to re-run it if not.
+> Last updated 2026-08-28. **Phase 2 is complete and accepted, and task 1b is done.**
+> The held-out-codec evaluation is measured: the honest telephony EER is **12.12%**, not
+> the matched-channel 4.88%. Next task is cross-dataset EER on In-the-Wild.
 
 ## Next session focus
 
@@ -27,19 +26,38 @@ codec-augmented training cuts EER from 32.06% to 4.88%, an 85% relative reductio
 non-overlapping CIs make it unambiguous. It costs 2.36 points on clean audio
 (4.02% -> 6.38%) - report that trade-off, do not hide it.
 
-**Do not quote 4.88% as a telephony number.** It beats the CLAUDE.md "realistic" target
-of 6-12% for codec-degraded in-domain EER, and a suspiciously good number means leakage
-until proven otherwise. The cause is Trap 7: the eval codec pool is the *same* 8 telephony
-paths the model trained on, so it is a matched-channel figure.
+**Do not quote 4.88% as a telephony number - it was matched-channel, and task 1b has now
+put a figure on how optimistic.** Scoring both checkpoints against two held-out telephony
+pools over all 71,237 eval utterances:
+
+| trained on \ evaluated on | **clean** | **codec** (matched) | **codec_unseen** | **codec_unseen_b** |
+|---|---|---|---|---|
+| **clean** | 4.02%  [3.82-4.22] | 32.06%  [31.39-32.77] | 36.55%  [35.98-37.16] | 23.03%  [22.47-23.66] |
+| **codec_augmented** | 6.38%  [6.17-6.61] | 4.88%  [4.68-5.06] | **12.12%**  [11.72-12.52] | **6.03%**  [5.76-6.31] |
+
+**The honest telephony number is 12.12%** (worst held-out pool), or 6.03-12.12% across
+held-out channel mixes. It lands at the top of the CLAUDE.md 6-12% realistic band, where
+4.88% sat implausibly below it - the "suspiciously good number means leakage" rule was
+right. All six cells overlapping the Phase 2 matrix reproduced to the digit, which is how
+we know eval determinism survived the `score_model` refactor.
+
+**The gap is genuine generalisation failure, not a harder pool.** The clean-trained row is
+the control - it never saw any augmentation pool, so its EER moves only with absolute
+channel difficulty. Normalised against it, the codec model keeps 15.2% of the control's
+error on the matched pool but 33.2% and 26.2% on the held-out ones: 2.18x and 1.72x worse
+after difficulty is accounted for. The decisive case is `codec_unseen_b`, which is
+*easier* than the training pool for the control (23.03% vs 32.06%) and yet **harder** for
+the codec model (6.03% vs 4.88%). Difficulty cannot explain that.
+
+**The central hypothesis is unharmed.** Codec augmentation still cuts EER by 67% and 74%
+on the two held-out pools, with non-overlapping CIs. It is a large real effect that simply
+costs more on channels it has not seen. A10 stays the hardest attack everywhere (28.5%
+for the codec model on `codec_unseen`).
 
 Do this, in order:
 
-1. **Codec-generalisation check — machinery DONE, result pending.** Two held-out eval
-   conditions now exist, `codec_unseen` (pool seed 20260827) and `codec_unseen_b`
-   (seed 4242), each with its own fully warmed degradation cache. The final measurement
-   was launched but is not recorded here. **[TASKS.md](TASKS.md) "RIGHT NOW" tells you how
-   to check whether it finished and how to re-run it.** The gap between matched 4.88% and
-   the held-out figure is the honest telephony number, and it is what a judge should see.
+1. ~~Codec-generalisation check.~~ **DONE** - see the matrix above and TASKS.md for the
+   difficulty-normalised breakdown.
 2. **Cross-dataset EER** on In-the-Wild (Avi approved the pull). Everything above is
    ASVspoof LA in-domain: same corpus, same recording conditions. Until a corpus we never
    trained on is scored, no general claim about real calls is defensible.
@@ -57,7 +75,7 @@ Do not start the frontend under any circumstances until the backend returns real
 
 ## Context
 
-- Repo: `D:\kavach` (git initialised, no remote). **Not** the OneDrive folder — C: had
+- Repo: `D:\kavach`, remote `github.com/xOAviOx/kavach` (private). **Not** the OneDrive folder — C: had
   23.9 GB free, ASVspoof alone is bigger than that, and OneDrive would try to sync a
   5 GB venv and a 9 GB cache. Open with `code D:\kavach`.
 - Smart India Hackathon PS 26104. Detect AI-cloned voices on live phone calls; a judge
@@ -77,6 +95,9 @@ Phases 0, 1 and most of 2 are done. Commits on the default branch:
 | `7f1c583` | Phase 1 — codec degradation pipeline, streaming chunker, VAD |
 | `4b1325d` | Phase 2 pt.1 — data, AASIST, metrics, training + eval harness |
 | `25c1536` | Shared variant selection, clean-baseline results, leakage investigation |
+| `4878e29` | Phase 2 accepted: the measured 2x2 codec matrix |
+| `21a36ee` | Refuse to share a degradation cache between two augmentation pools |
+| `787042d` | PR #1 — held-out codec conditions, resume support, warm_cache fixes |
 
 **Phase 1 — accepted.** Measured on real speech: passband (300–3400 Hz) preserved within
 1.6 dB, 3.4–4 kHz rolled off 3–13 dB, and **everything above 4 kHz removed by 95–103 dB**
@@ -162,8 +183,8 @@ Read these before touching the training path.
    unseen speakers, but **seen codec configurations**. It is an optimistic estimate of an
    arbitrary real carrier path, and it is the most likely reason the number beats the
    6-12% honest target. `scripts/evaluate.py` now prints this caveat into every report.
-   **Now measurable:** the `codec_unseen*` conditions exist precisely to put a number on
-   it (task 1b).
+   **Now measured (task 1b):** matched 4.88% vs 12.12% on a held-out pool. Roughly half
+   the apparent skill was matched-channel.
 8. **`EventAccumulator` silently merges every events file in a directory.** After the
    interrupted run, `models_store/codec_augmented/tb/` held three files and a naive read
    interleaved two different runs into a curve that never happened. Stale files are now
@@ -186,7 +207,13 @@ Read these before touching the training path.
     **the Phase 2 histories and TensorBoard scalars were written with the old behaviour**
     and are shifted one epoch late. It changed no result - only the label - but do not
     read those curves as exact.
-12. **`--limit` size estimates were computed against the whole cache directory.**
+12. **Mean SNR is a bad proxy for how hard a telephony pool is.** From pool statistics
+    alone, held-out pool 4242 (28.3 dB mean SNR) looked difficulty-matched to the training
+    pool (29.3 dB), and TASKS.md said so before the run. Measured against the clean-trained
+    control it is far *easier*: 23.03% vs 32.06%. Codec family, bitrate and packet-loss
+    burst structure matter more than mean SNR. Pick a pool by measuring the control's EER,
+    never by eyeballing its parameters.
+13. **`--limit` size estimates were computed against the whole cache directory.**
     `warm_cache.py` divided the entire directory's bytes by the sampled entry count, so
     re-measuring against an already-warm cache extrapolated 347.9 GB for a cache that is
     actually 2.93 GB. Its `entries/s` was also multiplied by the pool size in
