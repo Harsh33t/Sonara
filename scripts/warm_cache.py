@@ -82,17 +82,20 @@ def main() -> int:
     split = Manifest.load(manifest_path).for_split(args.split)
     variants = args.variants if args.variants is not None else list(range(args.pool_size))
 
+    # Also the authority on where a cached entry lives, so the size report below cannot
+    # drift from the layout the dataset actually writes.
+    resolver = SpoofDataset(
+        split,
+        DatasetConfig(
+            augment=True, augment_prob=1.0, random_crop=False,
+            pool_size=args.pool_size, seed=args.seed, cache_dir=cache_path,
+        ),
+    )
+
     if args.match_eval:
         # Ask the eval-mode dataset which single path each utterance will take, so we
         # build exactly what the 'codec' condition needs and nothing more.
-        planner = SpoofDataset(
-            split,
-            DatasetConfig(
-                augment=True, augment_prob=1.0, random_crop=False,
-                pool_size=args.pool_size, seed=args.seed, cache_dir=cache_path,
-            ),
-        )
-        jobs = [(u.utt_id, str(u.path), [planner.planned_variant(u.utt_id)]) for u in split]
+        jobs = [(u.utt_id, str(u.path), [resolver.planned_variant(u.utt_id)]) for u in split]
         n_entries = len(jobs)
         spread = sorted({v[0] for _, _, v in jobs})
         label = f"1 eval variant each (pool coverage: {spread})"
@@ -104,6 +107,10 @@ def main() -> int:
     if args.limit:
         jobs = jobs[: args.limit]
         n_entries = sum(len(v) for _, _, v in jobs)
+
+    # Entries actually built per utterance. In --match-eval mode this is 1, not the pool
+    # size, and reporting len(variants) there overstated the rate eightfold.
+    per_utt = n_entries / max(len(jobs), 1)
 
     print(f"split    : {args.split}  ({len(jobs)} utterances, {label} = {n_entries} entries)")
     print(f"cache    : {cache_path}")
@@ -126,7 +133,7 @@ def main() -> int:
                 elapsed = time.perf_counter() - started
                 rate = done / max(elapsed, 1e-9)
                 print(f"  {done:>6}/{len(jobs)} utts  {built:>7} built  {skipped:>7} cached  "
-                      f"{rate * len(variants):6.0f} entries/s  "
+                      f"{rate * per_utt:6.0f} entries/s  "
                       f"eta {(len(jobs) - done) / max(rate, 1e-9):5.0f}s", flush=True)
 
     elapsed = time.perf_counter() - started
@@ -135,10 +142,21 @@ def main() -> int:
     print(f"cache size: {total_bytes / 1024**3:.2f} GB over "
           f"{sum(1 for _ in cache_path.rglob('*.flac'))} files")
     if args.limit:
-        per_entry = total_bytes / max(built + skipped, 1)
-        full = per_entry * len(split) * len(variants)
-        print(f"[ESTIMATED] full {args.split} split would be {full / 1024**3:.1f} GB "
-              f"and take {elapsed / max(len(jobs), 1) * len(split) / 60:.0f} min")
+        # Measure only the entries this run was responsible for. total_bytes covers the
+        # whole directory, so dividing it by a --limit sample would extrapolate an
+        # already-warm cache into a wildly wrong figure.
+        sampled = [
+            path.stat().st_size
+            for utt_id, _, variants in jobs
+            for variant in variants
+            if (path := resolver.variant_path(utt_id, variant)) and path.exists()
+        ]
+        if sampled:
+            per_entry = sum(sampled) / len(sampled)
+            full = per_entry * len(split) * per_utt
+            print(f"[ESTIMATED] full {args.split} split would be {full / 1024**3:.1f} GB "
+                  f"and take {elapsed / max(len(jobs), 1) * len(split) / 60:.0f} min "
+                  f"(from {len(sampled)} sampled entries)")
     return 0
 
 
