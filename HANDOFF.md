@@ -2,9 +2,10 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated 2026-08-22 ~13:30 IST. **Phase 2 is complete and accepted** - the full
-> 2x2 codec matrix is measured over all 71,237 eval utterances. Read "Next session
-> focus" for the one number that needs scrutiny before it is quoted anywhere.
+> Last updated 2026-08-27. **Phase 2 is complete and accepted.** The held-out-codec
+> evaluation (task 1b) is coded, cached and tested; its final measurement was launched
+> and **its result is not recorded here yet** — see [TASKS.md](TASKS.md) "RIGHT NOW" for
+> how to check whether it finished and how to re-run it if not.
 
 ## Next session focus
 
@@ -26,23 +27,31 @@ codec-augmented training cuts EER from 32.06% to 4.88%, an 85% relative reductio
 non-overlapping CIs make it unambiguous. It costs 2.36 points on clean audio
 (4.02% -> 6.38%) - report that trade-off, do not hide it.
 
-**Before quoting 4.88% anywhere, do task 1 below.** It beats the CLAUDE.md "realistic"
-target of 6-12% for codec-degraded in-domain EER, and a suspiciously good number means
-leakage until proven otherwise. The known cause is Trap 7: the eval codec pool is the
-*same* 8 telephony paths the model trained on.
+**Do not quote 4.88% as a telephony number.** It beats the CLAUDE.md "realistic" target
+of 6-12% for codec-degraded in-domain EER, and a suspiciously good number means leakage
+until proven otherwise. The cause is Trap 7: the eval codec pool is the *same* 8 telephony
+paths the model trained on, so it is a matched-channel figure.
 
 Do this, in order:
 
-1. **Codec-generalisation check.** Add an eval condition whose augmentation pool is built
-   from a *different* seed, so the codec configurations are genuinely unseen. Re-run the
-   codec column. The gap between matched-pool 4.88% and held-out EER is the honest
-   telephony number, and it is what a judge should be shown.
+1. **Codec-generalisation check — machinery DONE, result pending.** Two held-out eval
+   conditions now exist, `codec_unseen` (pool seed 20260827) and `codec_unseen_b`
+   (seed 4242), each with its own fully warmed degradation cache. The final measurement
+   was launched but is not recorded here. **[TASKS.md](TASKS.md) "RIGHT NOW" tells you how
+   to check whether it finished and how to re-run it.** The gap between matched 4.88% and
+   the held-out figure is the honest telephony number, and it is what a judge should see.
 2. **Cross-dataset EER** on In-the-Wild (Avi approved the pull). Everything above is
    ASVspoof LA in-domain: same corpus, same recording conditions. Until a corpus we never
    trained on is scored, no general claim about real calls is defensible.
 3. **Phase 3 - secondary signals.** Prosody and silence forensics have no blockers.
    ECAPA speaker consistency waits on Avi's voice clips and must return `null`, never a
    fabricated score, when no enrollment exists.
+
+**Resume support now exists** (task 3, done and verified in real runs). Long Phase 3-4
+runs can be interrupted safely, and a fresh run can no longer silently destroy an existing
+`best.pt` - it refuses unless you pass `--force`. See TASKS.md for the two scheduler bugs
+that fell out of building it, one of which means the Phase 2 curves' logged `lr` column is
+shifted one epoch late.
 
 Do not start the frontend under any circumstances until the backend returns real scores.
 
@@ -56,7 +65,7 @@ Do not start the frontend under any circumstances until the backend returns real
 - Hardware: RTX 4070 SUPER (12 GB, the binding constraint), i9-14900K, 32 GB RAM.
   Measured training peak so far: **2.21 GB**, flat across 13 epochs, no creep.
 - Environment is verified: `uv run python scripts/doctor.py` → 8/8, including all five
-  ffmpeg telephony encoders. Test suite: **98 passing**, ruff clean.
+  ffmpeg telephony encoders. Test suite: **140 passing**, ruff clean.
 
 ## Progress
 
@@ -153,6 +162,8 @@ Read these before touching the training path.
    unseen speakers, but **seen codec configurations**. It is an optimistic estimate of an
    arbitrary real carrier path, and it is the most likely reason the number beats the
    6-12% honest target. `scripts/evaluate.py` now prints this caveat into every report.
+   **Now measurable:** the `codec_unseen*` conditions exist precisely to put a number on
+   it (task 1b).
 8. **`EventAccumulator` silently merges every events file in a directory.** After the
    interrupted run, `models_store/codec_augmented/tb/` held three files and a naive read
    interleaved two different runs into a curve that never happened. Stale files are now
@@ -162,6 +173,25 @@ Read these before touching the training path.
    the interrupted run's events file was missing epoch 6, which landed at 03:40. The
    sha256 guard caught it. Verify a backup covers what you think it does before deleting
    the original.
+10. **A resumed run used to ignore a changed `--epochs`.** `scheduler.load_state_dict`
+    restores `T_max` along with everything else, so resuming a finished 1-epoch run with
+    `--epochs 3` kept the old horizon: the cosine was already complete and every extra
+    epoch trained at `eta_min` while the log showed the run progressing normally. Caught
+    by reading the `lr` column of an actual resumed epoch, not by any test. Fixed - the
+    schedule is re-anchored to the current config through `cosine_lr()`, and it prints
+    what it changed. If you add another scheduler, re-anchor it too.
+11. **The `lr` column was the *next* epoch's rate.** `fit()` read
+    `optimizer.param_groups[0]["lr"]` *after* `scheduler.step()`, so every logged learning
+    rate belonged to the following epoch. Fixed by reading it before the epoch runs, but
+    **the Phase 2 histories and TensorBoard scalars were written with the old behaviour**
+    and are shifted one epoch late. It changed no result - only the label - but do not
+    read those curves as exact.
+12. **`--limit` size estimates were computed against the whole cache directory.**
+    `warm_cache.py` divided the entire directory's bytes by the sampled entry count, so
+    re-measuring against an already-warm cache extrapolated 347.9 GB for a cache that is
+    actually 2.93 GB. Its `entries/s` was also multiplied by the pool size in
+    `--match-eval` mode, an 8x overstatement. Both fixed. The lesson generalises: an
+    extrapolation must measure only what the sampling run itself touched.
 
 ## Open tasks
 
@@ -214,19 +244,31 @@ Open ASK AVI items, none currently blocking Phase 2 or 3 scaffolding:
 ```powershell
 cd D:\kavach
 .\make.ps1 doctor        # environment report, must be 8/8
-.\make.ps1 test          # 98 tests
+.\make.ps1 test          # 140 tests
 uv run python scripts/demo_degrade.py --all          # Phase 1 demo, wavs + spectrograms
 
 # Phase 2 reproduction (both already run; results in models_store/reports/).
 # Codec training: 17 epochs, ~55 min, warm train cache 8.90 GB.
+# NOTE: this now REFUSES if models_store/codec_augmented/best.pt exists, so that a rerun
+# cannot silently destroy a measured checkpoint (Trap 6). Add --force to mean it.
 uv run python scripts/train.py --config configs/train_codec.yaml --workers 12
 
-# The 2x2, all 71,237 eval utterances, ~5.2 min per model-condition pass
-# (~21 min total). Eval degradation cache is warm, so this is GPU-bound only.
+# Continue an interrupted run from <out-dir>/last.pt, optimizer and schedule intact.
+uv run python scripts/train.py --config configs/train_codec.yaml --resume
+
+# The full matrix, all 71,237 eval utterances, ~5.2 min per model-condition pass.
+# 2 models x 4 conditions is ~45 min. All three degradation caches are warm, so this is
+# GPU-bound only. It OVERWRITES models_store/reports/eval_test.md - the Phase 2 report is
+# preserved at eval_test.phase2.md.bak.
 uv run python scripts/evaluate.py `
   --checkpoint clean=models_store/clean/best.pt `
   --checkpoint codec_augmented=models_store/codec_augmented/best.pt `
-  --conditions clean codec
+  --conditions clean codec codec_unseen codec_unseen_b
+
+# Warming a held-out eval cache from scratch, if one is ever lost.
+# Measured 63-66 entries/s at 16 workers, ~19 min for 71,237 utterances.
+uv run python scripts/warm_cache.py --split test --match-eval `
+  --seed 20260827 --cache-dir data/cache/degraded_eval_seed20260827 --workers 16
 ```
 
 Monitoring a live run — **do not pipe it through plain `grep`** (Trap 2). Read epoch
@@ -252,7 +294,11 @@ metrics straight out of the TensorBoard events instead:
 | Training loop | `src/kavach/training/loop.py` |
 | Training configs | `configs/train_clean.yaml`, `configs/train_codec.yaml` |
 | Prepared dataset (121,461 utts) | `data/processed/asvspoof2019/manifest.csv` |
-| Degradation caches | `data/cache/degraded/` (8.72 GB), `data/cache/degraded_eval/` |
-| Checkpoints | `models_store/clean/best.pt` (final), `models_store/codec_augmented/best.pt` (stale, from the interrupted run) |
+| Degradation caches (train, pool 1234) | `data/cache/degraded/` (8.90 GB, 207,282 files) |
+| Degradation cache (eval, matched pool 1234) | `data/cache/degraded_eval/` (2.89 GB, 71,237 files) |
+| Degradation cache (eval, held-out pool 20260827) | `data/cache/degraded_eval_seed20260827/` (2.93 GB, 71,237 files) |
+| Degradation cache (eval, held-out pool 4242) | `data/cache/degraded_eval_seed4242/` (2.90 GB, 71,237 files) |
+| Checkpoints | `models_store/clean/best.pt` (epoch 5, dev EER 0.0093%), `models_store/codec_augmented/best.pt` (epoch 9, dev EER 0.3297% — **the final run**, verified 2026-08-27; an older note calling it stale was wrong) |
 | Interrupted-run reference curve | `models_store/_backup/codec_augmented_e4/` — `best.pt`, `tb/`, `history_partial.json` |
 | Eval reports | `models_store/reports/eval_test.md` and `.json` |
+| Phase 2 report, preserved | `models_store/reports/eval_test.phase2.md.bak` and `.phase2.json.bak` — the held-out run overwrites `eval_test.md` |

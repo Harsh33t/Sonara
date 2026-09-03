@@ -12,6 +12,7 @@ spoof, which is exactly the meaningless number CLAUDE.md forbids reporting.
 from __future__ import annotations
 
 import json
+import math
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -86,6 +87,81 @@ class History:
         return path
 
 
+def _normalise(value):
+    """Compare config values across a save/load round trip.
+
+    A tuple field such as class_weights comes back as a list from some serialisations, and
+    a spurious mismatch there would block a legitimate resume.
+    """
+    if isinstance(value, (list, tuple)):
+        return tuple(_normalise(v) for v in value)
+    return value
+
+
+# Config fields that define what the model is being trained *on*. Resuming across a
+# change in any of them would produce a model whose history is half one experiment and
+# half another, and whose reported dev EER belongs to neither.
+RESUME_CRITICAL = (
+    "augment",
+    "augment_prob",
+    "pool_size",
+    "crop_seconds",
+    "seed",
+    "ssl_model",
+    "ssl_layer",
+    "class_weights",
+)
+
+RESUME_REQUIRED_KEYS = ("optimizer", "scheduler", "scaler", "history")
+
+
+def cosine_lr(base_lr: float, eta_min: float, epoch: int, t_max: int) -> float:
+    """CosineAnnealingLR's closed form, so a resumed run can be re-anchored explicitly.
+
+    scheduler.load_state_dict restores T_max from the checkpoint, which means resuming
+    with a larger --epochs would otherwise keep the *old* horizon: the schedule would
+    already be finished and every extra epoch would train at eta_min while the log
+    happily showed the run continuing. Recomputing position directly avoids depending on
+    the scheduler's recursive update, which is not defined past its own horizon.
+    """
+    if t_max <= 0:
+        return eta_min
+    position = min(max(epoch, 0), t_max)
+    return eta_min + (base_lr - eta_min) * (1 + math.cos(math.pi * position / t_max)) / 2
+
+
+def validate_resume_payload(payload: dict, config: TrainConfig, path) -> None:
+    """Refuse a checkpoint that cannot honestly continue this run.
+
+    Two ways that goes wrong. A checkpoint written before resume support holds weights
+    only, so continuing from it would restart AdamW cold and re-enter the cosine schedule
+    at the wrong learning rate while reporting itself as epoch N. And a checkpoint from a
+    different data configuration would splice two experiments into one history.
+    """
+    missing = [k for k in RESUME_REQUIRED_KEYS if k not in payload]
+    if missing:
+        raise ValueError(
+            f"{path} predates resume support and is missing {missing}. It holds weights "
+            "only, so continuing from it would restart the optimiser cold at the wrong "
+            "learning rate. Train from scratch instead."
+        )
+
+    saved = payload.get("train_config", {})
+    drift = {
+        key: (saved.get(key), getattr(config, key))
+        for key in RESUME_CRITICAL
+        if key in saved and _normalise(saved[key]) != _normalise(getattr(config, key))
+    }
+    if drift:
+        detail = "\n".join(
+            f"  {k}: checkpoint {v[0]!r} != config {v[1]!r}" for k, v in drift.items()
+        )
+        raise ValueError(
+            f"cannot resume {path}: the config differs in fields that define the training "
+            f"data or the model.\n{detail}"
+        )
+
+
 def stratified_subset(manifest: Manifest, n: int, seed: int = 0) -> Manifest:
     """Label-stratified subsample, so a smaller dev set keeps its bonafide/spoof ratio."""
     if n <= 0 or n >= len(manifest):
@@ -144,6 +220,9 @@ class Trainer:
 
         self.history = History(config={**asdict(config), "ssl_hidden": self.extractor.hidden_size})
         self.writer = None
+        # Where fit() begins. Non-zero only after resume_from().
+        self.start_epoch = 0
+        self.bad_epochs = 0
 
     def _loader(self, manifest: Manifest, cache_dir: Path | None, train: bool) -> DataLoader:
         cfg = self.config
@@ -241,16 +320,29 @@ class Trainer:
         print(f"batch      : {cfg.batch_size} x {cfg.accum_steps} accum "
               f"= effective {cfg.effective_batch}")
         print(f"train/val  : {len(self.train_loader.dataset)} / {len(self.val_loader.dataset)}")
-        print(f"head params: {self.model.num_parameters():,}\n")
+        print(f"head params: {self.model.num_parameters():,}")
+        if self.start_epoch:
+            print(f"resumed    : starting at epoch {self.start_epoch}, best dev EER so far "
+                  f"{self.history.best_val_eer:.2%} at epoch {self.history.best_epoch}, "
+                  f"{self.bad_epochs}/{cfg.patience} epochs without improvement")
+        print()
 
         header = f"{'epoch':>5} {'loss':>9} {'val EER':>9} {'min-tDCF':>9} {'lr':>9} {'vram':>7} {'sec':>6}"
         print(header)
         print("-" * len(header))
 
-        bad_epochs = 0
-        for epoch in range(cfg.epochs):
+        if self.start_epoch >= cfg.epochs:
+            print(f"nothing to do: checkpoint is already at epoch {self.start_epoch - 1} "
+                  f"and epochs={cfg.epochs}. Raise --epochs to continue training.")
+            return self.history
+
+        for epoch in range(self.start_epoch, cfg.epochs):
             torch.cuda.reset_peak_memory_stats()
             started = time.perf_counter()
+
+            # Read before stepping: this is the rate the epoch actually trains at. Read
+            # after, and the column silently logs the *next* epoch's rate instead.
+            lr = self.optimizer.param_groups[0]["lr"]
 
             loss = self.train_epoch(epoch)
             val_eer, val_tdcf = self.validate()
@@ -258,7 +350,6 @@ class Trainer:
 
             elapsed = time.perf_counter() - started
             peak_vram = torch.cuda.max_memory_allocated() / 1024**3
-            lr = self.optimizer.param_groups[0]["lr"]
 
             record = EpochRecord(epoch, loss, val_eer, val_tdcf, lr, elapsed, peak_vram)
             self.history.records.append(record)
@@ -276,14 +367,19 @@ class Trainer:
                 self.history.best_val_eer = val_eer
                 self.history.best_epoch = epoch
                 self.save_checkpoint("best.pt", epoch, val_eer)
-                bad_epochs = 0
+                self.bad_epochs = 0
             else:
-                bad_epochs += 1
-                if bad_epochs >= cfg.patience:
-                    print(f"\nearly stop: no dev EER improvement for {cfg.patience} epochs")
-                    break
+                self.bad_epochs += 1
 
-        self.save_checkpoint("last.pt", len(self.history.records) - 1, self.history.records[-1].val_eer)
+            # Written every epoch, not only on improvement: last.pt is what --resume
+            # reads, so an interrupted run must be able to restart from the epoch it
+            # actually reached rather than from the last epoch that happened to improve.
+            self.save_checkpoint("last.pt", epoch, val_eer)
+
+            if self.bad_epochs >= cfg.patience:
+                print(f"\nearly stop: no dev EER improvement for {cfg.patience} epochs")
+                break
+
         self.history.to_json(self.out_dir / "history.json")
         if self.writer is not None:
             self.writer.close()
@@ -292,6 +388,13 @@ class Trainer:
         return self.history
 
     def save_checkpoint(self, filename: str, epoch: int, val_eer: float) -> Path:
+        """Persist everything a restart needs, not just the weights.
+
+        Optimizer, scheduler and GradScaler state are saved because a checkpoint without
+        them cannot resume: AdamW moments and the cosine schedule position are part of
+        the run, and reloading weights alone silently restarts the optimisation from a
+        cold start at the wrong learning rate.
+        """
         path = self.out_dir / filename
         torch.save(
             {
@@ -303,10 +406,69 @@ class Trainer:
                 "ssl_model": self.config.ssl_model,
                 "ssl_layer": self.config.ssl_layer,
                 "ssl_hidden": self.extractor.hidden_size,
+                # Resume state.
+                "optimizer": self.optimizer.state_dict(),
+                "scheduler": self.scheduler.state_dict(),
+                "scaler": self.scaler.state_dict(),
+                "bad_epochs": self.bad_epochs,
+                "history": {
+                    "best_epoch": self.history.best_epoch,
+                    "best_val_eer": self.history.best_val_eer,
+                    "records": [asdict(r) for r in self.history.records],
+                },
             },
             path,
         )
         return path
+
+    def resume_from(self, path: str | Path) -> int:
+        """Restore optimizer, scheduler, scaler and history. Returns the next epoch.
+
+        Not bit-exact: in training mode the augmentation RNG is seeded from OS entropy
+        per item (deliberately - see SpoofDataset.__getitem__), so a resumed run sees a
+        different augmentation draw than an uninterrupted one would have. It continues
+        the same optimisation; it does not reproduce it exactly.
+        """
+        path = Path(path)
+        payload = torch.load(path, map_location=self.device, weights_only=False)
+        validate_resume_payload(payload, self.config, path)
+
+        self.model.load_state_dict(payload["model"])
+        self.optimizer.load_state_dict(payload["optimizer"])
+        self.scheduler.load_state_dict(payload["scheduler"])
+        self.scaler.load_state_dict(payload["scaler"])
+
+        saved_history = payload["history"]
+        self.history.records = [EpochRecord(**r) for r in saved_history["records"]]
+        self.history.best_epoch = saved_history["best_epoch"]
+        self.history.best_val_eer = saved_history["best_val_eer"]
+        self.bad_epochs = payload.get("bad_epochs", 0)
+        self.start_epoch = int(payload["epoch"]) + 1
+        self._reanchor_schedule()
+        return self.start_epoch
+
+    def _reanchor_schedule(self) -> None:
+        """Make --epochs and --lr mean what they say on a resumed run.
+
+        Both live inside the restored scheduler state, so without this the flags would be
+        accepted, printed, and then quietly ignored - the worst of the three outcomes.
+        """
+        cfg = self.config
+        eta_min = cfg.lr * 0.01
+        old = (self.scheduler.T_max, list(self.scheduler.base_lrs))
+
+        self.scheduler.T_max = cfg.epochs
+        self.scheduler.eta_min = eta_min
+        self.scheduler.base_lrs = [cfg.lr for _ in self.optimizer.param_groups]
+
+        lr = cosine_lr(cfg.lr, eta_min, self.start_epoch, cfg.epochs)
+        for group in self.optimizer.param_groups:
+            group["lr"] = lr
+
+        if old != (cfg.epochs, self.scheduler.base_lrs):
+            print(f"resume     : re-anchored cosine schedule to epochs={cfg.epochs} "
+                  f"lr={cfg.lr:.2e} (was T_max={old[0]}, base lr={old[1][0]:.2e}); "
+                  f"epoch {self.start_epoch} will train at {lr:.2e}")
 
 
 def load_checkpoint(path: str | Path, device: str = "cuda") -> tuple[AASIST, dict]:
@@ -319,11 +481,14 @@ def load_checkpoint(path: str | Path, device: str = "cuda") -> tuple[AASIST, dic
 
 
 __all__ = [
+    "RESUME_CRITICAL",
     "EpochRecord",
     "History",
     "TrainConfig",
     "Trainer",
     "compute_eer",
+    "cosine_lr",
     "load_checkpoint",
     "stratified_subset",
+    "validate_resume_payload",
 ]

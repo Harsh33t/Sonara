@@ -4,9 +4,15 @@
     uv run python scripts/train.py --config configs/train_clean.yaml
     uv run python scripts/train.py --config configs/train_codec.yaml
     uv run python scripts/train.py --config configs/train_codec.yaml --epochs 1 --limit 2000
+    uv run python scripts/train.py --config configs/train_codec.yaml --resume
 
 --limit subsamples the training split, for smoke-testing the loop without committing to
 a full run. Any config field can be overridden from the command line.
+
+--resume continues from <out-dir>/last.pt with the optimizer, scheduler, GradScaler and
+epoch history intact. Without it, a run into a directory that already holds a best.pt is
+refused rather than silently overwriting it at epoch 0 - pass --force if that is really
+what you want.
 """
 
 from __future__ import annotations
@@ -38,6 +44,37 @@ def load_config(path: Path, overrides: dict) -> TrainConfig:
     return TrainConfig(**raw)
 
 
+def resolve_resume(flag: str | None, out_dir: Path) -> Path | None:
+    """Turn --resume into a checkpoint path, or None for a fresh run."""
+    if flag is None:
+        return None
+    path = (out_dir / "last.pt") if flag == "auto" else Path(flag)
+    if not path.exists():
+        raise SystemExit(
+            f"--resume: {path} does not exist. Runs before resume support wrote no "
+            "last.pt; drop --resume to train from scratch."
+        )
+    return path
+
+
+def guard_existing_best(out_dir: Path, force: bool) -> None:
+    """Refuse to start a fresh run on top of a best.pt that is still someone's result.
+
+    History.best_val_eer starts at infinity, so epoch 0 of any new run unconditionally
+    overwrites best.pt. That destroyed a measured checkpoint once already. A fresh run
+    into a directory that already holds one now has to be asked for explicitly.
+    """
+    best = out_dir / "best.pt"
+    if not best.exists() or force:
+        return
+    raise SystemExit(
+        f"{best} already exists and a fresh run would overwrite it at epoch 0.\n"
+        "  - continue that run instead:   --resume\n"
+        "  - keep the old result:         move or rename the directory first\n"
+        "  - overwrite on purpose:        --force"
+    )
+
+
 def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Train the Kavach spoof detector")
@@ -47,6 +84,18 @@ def main() -> int:
     parser.add_argument("--cache-dir", default=None)
     parser.add_argument("--limit", type=int, default=None, help="subsample the train split")
     parser.add_argument("--no-tensorboard", action="store_true")
+    parser.add_argument(
+        "--resume",
+        nargs="?",
+        const="auto",
+        default=None,
+        help="continue a run: 'auto' (default) reads <out-dir>/last.pt, or give a path",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="allow a fresh run to overwrite an existing best.pt in --out-dir",
+    )
     # Config overrides
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
@@ -86,11 +135,18 @@ def main() -> int:
     out_dir = Path(args.out_dir) if args.out_dir else models_dir() / config.name
     cache = Path(args.cache_dir) if args.cache_dir else cache_dir() / "degraded"
 
+    resume_path = resolve_resume(args.resume, out_dir)
+    if resume_path is None:
+        guard_existing_best(out_dir, force=args.force)
+
     print(f"manifest   : {manifest_path}")
     print(f"output     : {out_dir}")
     print(f"cache      : {cache if config.augment else '(unused, clean config)'}")
+    print(f"resume     : {resume_path if resume_path else 'no, fresh run'}")
 
     trainer = Trainer(config, manifest, out_dir, cache_dir=cache if config.augment else None)
+    if resume_path is not None:
+        trainer.resume_from(resume_path)
     trainer.fit(tensorboard=not args.no_tensorboard)
     return 0
 
