@@ -44,6 +44,17 @@ Never start Phase N+1 while Phase N's acceptance test fails.
 
 **Build order** — backend returns real scores before any frontend work.
 
+**Push protocol** — when Avi says "push", never commit straight to `main`. Every batch of
+new code goes in through a pull request, then gets merged:
+1. `git checkout -b <topic>` off an up-to-date `main`, commit the work there.
+2. `git push -u origin <topic>`
+3. `gh pr create --base main --title "<plain English>" --body "<what and why>"`
+4. `gh pr merge <n> --merge --delete-branch` — a **merge commit**, never `--squash`.
+   Squashing collapses the individual commits, which is the whole point of the exercise.
+5. `git checkout main && git pull`
+The repo is private, so the contribution graph only shows it while GitHub profile setting
+*Include private contributions on my profile* is enabled.
+
 ## Anti-patterns
 - Frontend before the backend returns real scores.
 - Downloading a full multi-hundred-GB dataset without asking.
