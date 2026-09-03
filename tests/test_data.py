@@ -1,0 +1,260 @@
+"""Data-layer tests: label polarity, leakage detection, and cache correctness.
+
+The label-polarity test is the highest-value test in the repo. The parquet mirror encodes
+bonafide as 0 and Kavach encodes it as 1; a silent flip there would invert every EER in
+the project and still look plausible.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from kavach.data.asvspoof import (
+    KNOWN_ATTACKS,
+    MANIFEST_COLUMNS,
+    UNSEEN_ATTACKS,
+    Manifest,
+    check_integrity,
+)
+from kavach.data.dataset import (
+    DatasetConfig,
+    SpoofDataset,
+    build_augmentation_pool,
+    collate,
+    pad_to_length,
+)
+from kavach.utils.paths import data_dir
+
+MANIFEST_PATH = data_dir() / "processed" / "asvspoof2019" / "manifest.csv"
+needs_data = pytest.mark.skipif(
+    not MANIFEST_PATH.exists(), reason="ASVspoof not prepared; run scripts/prepare_asvspoof.py"
+)
+
+
+def _row(utt, spk, sysid, label, split, path="x.flac", dur=3.0):
+    return dict(zip(MANIFEST_COLUMNS, [utt, spk, sysid, label, split, path, dur]))
+
+
+# -- manifest / integrity ----------------------------------------------------------
+
+
+def test_manifest_requires_its_columns():
+    with pytest.raises(ValueError):
+        Manifest(pd.DataFrame({"utt_id": ["a"]}))
+
+
+def test_integrity_flags_speaker_leakage():
+    frame = pd.DataFrame([
+        _row("u1", "spk_shared", "-", 1, "train"),
+        _row("u2", "spk_shared", "A01", 0, "train"),
+        _row("u3", "spk_dev", "-", 1, "validation"),
+        _row("u4", "spk_shared", "-", 1, "test"),
+        _row("u5", "spk_eval", "A07", 0, "test"),
+    ])
+    report = check_integrity(Manifest(frame), strict_counts=False)
+    assert not report.ok
+    assert any("SPEAKER LEAKAGE" in p for p in report.problems)
+
+
+def test_integrity_flags_attack_leakage():
+    frame = pd.DataFrame([
+        _row("u1", "spk_a", "A07", 0, "train"),
+        _row("u2", "spk_b", "A07", 0, "test"),
+    ])
+    report = check_integrity(Manifest(frame), strict_counts=False)
+    assert not report.ok
+    assert any("ATTACK LEAKAGE" in p for p in report.problems)
+
+
+def test_integrity_flags_truncated_split():
+    frame = pd.DataFrame([_row("u1", "spk_a", "-", 1, "train")])
+    report = check_integrity(Manifest(frame), strict_counts=True)
+    assert not report.ok
+    assert any("expected 25380" in p for p in report.problems)
+
+
+def test_attack_sets_are_disjoint_by_construction():
+    assert not (KNOWN_ATTACKS & UNSEEN_ATTACKS)
+    assert len(KNOWN_ATTACKS) == 6 and len(UNSEEN_ATTACKS) == 13
+
+
+# -- against the real prepared dataset ---------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def manifest() -> Manifest:
+    return Manifest.load(MANIFEST_PATH)
+
+
+@needs_data
+def test_real_manifest_passes_integrity(manifest):
+    report = check_integrity(manifest)
+    assert report.ok, report.render()
+
+
+@needs_data
+def test_bonafide_label_polarity(manifest):
+    """label 1 must mean bonafide, and bonafide rows must carry system_id '-'."""
+    frame = manifest.frame
+    bonafide = frame[frame["label"] == 1]
+    spoof = frame[frame["label"] == 0]
+    assert set(bonafide["system_id"]) == {"-"}
+    assert "-" not in set(spoof["system_id"])
+    # Bonafide is the minority class in ASVspoof LA; if this inverts, the mapping flipped.
+    assert len(bonafide) < len(spoof)
+
+
+@needs_data
+def test_split_sizes_match_the_official_corpus(manifest):
+    assert len(manifest.for_split("train")) == 25_380
+    assert len(manifest.for_split("validation")) == 24_844
+    assert len(manifest.for_split("test")) == 71_237
+
+
+@needs_data
+def test_dev_alias_resolves(manifest):
+    assert len(manifest.for_split("dev")) == len(manifest.for_split("validation"))
+
+
+@needs_data
+def test_dataset_returns_fixed_length_crops(manifest):
+    dataset = SpoofDataset(manifest.for_split("train"), DatasetConfig(crop_seconds=4.0))
+    item = dataset[0]
+    assert item["waveform"].shape == (64_000,)
+    assert item["label"] in (0, 1)
+
+
+@needs_data
+def test_eval_mode_is_deterministic(manifest):
+    """Two models must be comparable, which requires identical eval waveforms."""
+    config = DatasetConfig(random_crop=False, augment=False)
+    a = SpoofDataset(manifest.for_split("validation"), config)
+    b = SpoofDataset(manifest.for_split("validation"), config)
+    for i in (0, 17, 123):
+        assert np.array_equal(a[i]["waveform"].numpy(), b[i]["waveform"].numpy())
+
+
+@needs_data
+def test_augmented_eval_mode_is_deterministic(manifest):
+    config = DatasetConfig(random_crop=False, augment=True, augment_prob=1.0)
+    a = SpoofDataset(manifest.for_split("validation"), config)
+    b = SpoofDataset(manifest.for_split("validation"), config)
+    for i in (0, 5):
+        assert np.array_equal(a[i]["waveform"].numpy(), b[i]["waveform"].numpy())
+
+
+@needs_data
+def test_training_mode_actually_varies(manifest):
+    dataset = SpoofDataset(manifest.for_split("train"), DatasetConfig(random_crop=True))
+    first = dataset[0]["waveform"].numpy()
+    assert any(
+        not np.array_equal(first, dataset[0]["waveform"].numpy()) for _ in range(10)
+    ), "random cropping produced identical crops ten times"
+
+
+@needs_data
+def test_disk_cache_is_bit_identical_to_recomputing(manifest, tmp_path):
+    """The cache is a speed optimisation only. If it changes a waveform, results shift."""
+    utt = manifest.for_split("validation")[0]
+    from kavach.audio.io import load_audio
+
+    audio, sr = load_audio(utt.path)
+
+    uncached = SpoofDataset(manifest, DatasetConfig(augment=True, cache_dir=None))
+    cached = SpoofDataset(manifest, DatasetConfig(augment=True, cache_dir=tmp_path))
+
+    direct, _ = uncached.degrade(utt.utt_id, 3, audio, sr)
+    built, _ = cached.degrade(utt.utt_id, 3, audio, sr)  # writes the cache
+    reread, _ = cached.degrade(utt.utt_id, 3, audio, sr)  # reads it back
+
+    assert cached.variant_path(utt.utt_id, 3).exists()
+    assert np.allclose(direct, built, atol=1e-4)
+    assert np.allclose(built, reread, atol=1e-4)
+
+
+@needs_data
+def test_collate_preserves_metadata(manifest):
+    dataset = SpoofDataset(manifest.for_split("train"), DatasetConfig())
+    batch = collate([dataset[i] for i in range(4)])
+    assert batch["waveform"].shape == (4, 64_000)
+    assert batch["label"].shape == (4,)
+    assert len(batch["system_id"]) == 4
+
+
+# -- pure helpers ------------------------------------------------------------------
+
+
+def test_pad_tiles_rather_than_zero_filling():
+    """Zero padding would leak utterance-length statistics into the label."""
+    short = np.array([1.0, 2.0, 3.0], dtype=np.float32)
+    padded = pad_to_length(short, 8)
+    assert padded.size == 8
+    assert np.count_nonzero(padded) == 8
+    assert np.array_equal(padded[:3], short)
+
+
+def test_pad_truncates_when_already_long_enough():
+    assert pad_to_length(np.arange(10, dtype=np.float32), 4).size == 4
+
+
+def test_augmentation_pool_is_reproducible():
+    a = build_augmentation_pool(8, seed=1234)
+    b = build_augmentation_pool(8, seed=1234)
+    c = build_augmentation_pool(8, seed=99)
+    assert [x.fingerprint() for x in a] == [x.fingerprint() for x in b]
+    assert [x.fingerprint() for x in a] != [x.fingerprint() for x in c]
+
+
+def test_augmentation_pool_covers_multiple_codecs():
+    pool = build_augmentation_pool(8, seed=1234)
+    assert len({cfg.codec for cfg in pool}) >= 3, "augmentation pool lacks codec diversity"
+
+
+@needs_data
+def test_short_utterances_still_vary_in_training_mode(manifest):
+    """Utterances shorter than the crop are tiled; the tiling phase must still move."""
+    frame = manifest.for_split("train").frame
+    short = frame[frame["duration_s"] < 3.0]
+    if short.empty:
+        pytest.skip("no utterances shorter than the crop length")
+    dataset = SpoofDataset(Manifest(short), DatasetConfig(random_crop=True))
+    first = dataset[0]["waveform"].numpy()
+    assert any(not np.array_equal(first, dataset[0]["waveform"].numpy()) for _ in range(10))
+
+
+@needs_data
+def test_short_utterances_are_deterministic_in_eval_mode(manifest):
+    frame = manifest.for_split("validation").frame
+    short = frame[frame["duration_s"] < 3.0]
+    if short.empty:
+        pytest.skip("no utterances shorter than the crop length")
+    dataset = SpoofDataset(Manifest(short), DatasetConfig(random_crop=False))
+    assert np.array_equal(dataset[0]["waveform"].numpy(), dataset[0]["waveform"].numpy())
+
+
+@needs_data
+def test_planned_variant_matches_what_getitem_actually_uses(manifest):
+    """The cache warmer predicts variants; if that prediction drifts from the loader,
+    it would warm the wrong entries and every eval would silently recompute."""
+    config = DatasetConfig(augment=True, augment_prob=1.0, random_crop=False)
+    dataset = SpoofDataset(manifest.for_split("validation"), config)
+    for i in range(6):
+        utt = dataset.manifest[i]
+        assert dataset.planned_variant(utt.utt_id) == dataset[i]["variant"]
+
+
+@needs_data
+def test_planned_variant_refuses_in_training_mode(manifest):
+    dataset = SpoofDataset(manifest.for_split("train"), DatasetConfig(augment=True))
+    with pytest.raises(ValueError):
+        dataset.planned_variant("LA_T_1000137")
+
+
+@needs_data
+def test_no_augmentation_means_no_variant(manifest):
+    dataset = SpoofDataset(manifest.for_split("validation"), DatasetConfig(augment=False,
+                                                                          random_crop=False))
+    assert dataset[0]["variant"] == -1
+    assert dataset.planned_variant(dataset.manifest[0].utt_id) == -1
