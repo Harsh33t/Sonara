@@ -16,16 +16,48 @@
 
 ## RIGHT NOW — pick up here
 
-**Task 1b: the held-out-codec evaluation.** Code, caches and tests are done. The final
-measurement was **launched but its result is not yet recorded here.**
+**Task 1b is DONE.** The next task is **Task 2, cross-dataset EER on In-the-Wild.**
 
-### If you are a fresh session, do this first
+### Task 1b result — the honest telephony number is 12.12%, not 4.88%
 
-1. `cat models_store/reports/eval_test.md` — if it contains a "Codec generalisation"
-   section with `codec_unseen` rows, **the run finished**: transcribe the matrix into
-   this file and into HANDOFF.md, then move to Task 2.
-2. If it does not, the run did not complete. Re-run it (everything it needs is cached,
-   ~45 min, GPU-bound only):
+Measured over all 71,237 eval utterances, 2 models x 4 conditions, ~5.2 min per pass.
+`models_store/` is gitignored, so the numbers live here; the report itself is at
+`models_store/reports/eval_test.md`.
+
+| trained on \ evaluated on | clean | codec (matched) | codec_unseen | codec_unseen_b |
+| --- | --- | --- | --- | --- |
+| clean | 4.02% [3.82–4.22] | 32.06% [31.39–32.77] | 36.55% [35.98–37.16] | 23.03% [22.47–23.66] |
+| codec_augmented | 6.38% [6.17–6.61] | **4.88%** [4.68–5.06] | **12.12%** [11.72–12.52] | **6.03%** [5.76–6.31] |
+
+All six cells that overlap with the Phase 2 matrix reproduced **to the digit**, which is
+the check that eval determinism survived the refactor of `score_model`.
+
+**Quote 12.12%** — worst held-out pool — as the telephony EER, or the 6.03–12.12% range
+across held-out channel mixes. Do not quote 4.88%: that is matched-channel. Note 12.12%
+lands at the top of CLAUDE.md's realistic 6–12% band, where 4.88% sat implausibly below
+it. The build rule that a suspiciously good number means leakage until proven otherwise
+was correct here.
+
+**The gap is real generalisation failure, not a harder pool.** Normalising each held-out
+EER by the clean-trained model on the *same* pool — that model never saw any augmentation
+pool, so it measures only absolute channel difficulty:
+
+| pool | codec EER | control | ratio | vs matched | EER if generalisation were perfect |
+| --- | --- | --- | --- | --- | --- |
+| codec (matched, seed 1234) | 4.88% | 32.06% | 0.152 | 1.00x | 4.88% |
+| codec_unseen (seed 20260827) | 12.12% | 36.55% | 0.332 | **2.18x** | 5.56% |
+| codec_unseen_b (seed 4242) | 6.03% | 23.03% | 0.262 | **1.72x** | 3.51% |
+
+The cleanest single piece of evidence is `codec_unseen_b`: it is *easier* than the
+training pool for a model that never saw any pool (23.03% vs 32.06%), yet the codec model
+scores **worse** on it (6.03% vs 4.88%). Difficulty cannot explain that.
+
+**The central hypothesis survives intact.** Codec augmentation still cuts EER by 67% on
+`codec_unseen` and 74% on `codec_unseen_b`, with non-overlapping CIs. It is a large,
+real effect that simply costs more on channels it has not seen. A10 remains the hardest
+attack everywhere (28.5% for the codec model on `codec_unseen`).
+
+Reproduce with (everything cached, ~45 min, GPU-bound only):
 
 ```powershell
 uv run python scripts/evaluate.py `
@@ -34,10 +66,10 @@ uv run python scripts/evaluate.py `
   --conditions clean codec codec_unseen codec_unseen_b
 ```
 
-The Phase 2 report is backed up at `models_store/reports/eval_test.phase2.md.bak` and
-`.phase2.json.bak` — the command above overwrites `eval_test.md`, so keep those.
+The Phase 2 report is preserved at `models_store/reports/eval_test.phase2.md.bak` and
+`.phase2.json.bak` — that command overwrites `eval_test.md`.
 
-### What is already done
+### What was done
 
 - [x] **1a. Cache pool guard** — commit `21a36ee`. `SpoofDataset` stamps
       `(pool_size, seed, fingerprint)` into a cache dir and refuses a mismatched pool.
@@ -55,35 +87,37 @@ The Phase 2 report is backed up at `models_store/reports/eval_test.phase2.md.bak
       `degraded_eval_seed20260827` 2.93 GB (1132 s) and `degraded_eval_seed4242` 2.90 GB
       (1080 s). Measured ~63–66 entries/s at 16 workers, **not** the 119/s in the old
       note. Each stamped with its own `pool.json`.
-- [ ] **1b-result.** Transcribe the measured matrix here and into HANDOFF.md.
+- [x] **1b-result.** Measured and recorded above.
 
 ### Pool composition — needed to read the result honestly
 
-| pool | seed | codec mix | mean SNR | mean loss |
-| --- | --- | --- | --- | --- |
-| `codec` (training) | 1234 | g711×4, opus×2, gsm×1, amr×1 | 29.3 dB | 2.0% |
-| `codec_unseen` | 20260827 | amr×4, opus×2, gsm×1, g711×1 | 20.2 dB | 2.8% |
-| `codec_unseen_b` | 4242 | g711×5, amr×2, opus×1 | 28.3 dB | 1.8% |
+| pool | seed | codec mix | mean SNR | mean loss | measured difficulty |
+| --- | --- | --- | --- | --- | --- |
+| `codec` (training) | 1234 | g711×4, opus×2, gsm×1, amr×1 | 29.3 dB | 2.0% | 32.06% |
+| `codec_unseen` | 20260827 | amr×4, opus×2, gsm×1, g711×1 | 20.2 dB | 2.8% | 36.55% |
+| `codec_unseen_b` | 4242 | g711×5, amr×2, opus×1 | 28.3 dB | 1.8% | 23.03% |
 
-`codec_unseen_b` is **difficulty-matched** to the training pool, so its gap is the
-cleaner measure of pure generalisation to unseen configurations. `codec_unseen` is both
-unseen *and* harsher, so its gap mixes the two — read them together, not separately.
+"Measured difficulty" is the clean-trained model's EER on that pool — the only difficulty
+figure worth trusting, because that model never saw any augmentation pool.
+
+**Mean SNR is a bad difficulty proxy — do not repeat this mistake.** From the pool
+statistics alone, `codec_unseen_b` (28.3 dB) looked difficulty-matched to the training
+pool (29.3 dB), and that is what this file claimed before the run. The control says it is
+substantially *easier*: 23.03% vs 32.06%. The two held-out pools **bracket** the training
+pool rather than sitting beside it, which is a better experiment than the one intended,
+but it happened by luck. If a third pool is ever added, pick it by measuring the
+clean-trained EER, not by eyeballing SNR.
 
 A held-out pool differs in channel *configuration* (bitrate, loss, burst, concealment,
 SNR, hum), not in codec *family* — there are only six real telephony families and both
 pools sample from them. This measures generalisation to unseen channel conditions, not
 to an unseen codec. Say that out loud rather than implying more.
 
-**Why this is first:** the headline codec number (4.88% EER) is measured on the *same*
+**Why this was first:** the headline codec number (4.88% EER) was measured on the *same*
 8 telephony paths the model trained on — verified `IDENTICAL POOL: True`, recorded as
-Trap 7 in HANDOFF.md. It also beats CLAUDE.md's own "realistic" target of 6–12%, and the
-build rules say a suspiciously good number means leakage until proven otherwise.
-
-**A 200-utterance smoke run (noisy, CIs enormous, NOT quotable)** put the codec model at
-4.89% matched vs 17.90% on `codec_unseen` and 8.67% on `codec_unseen_b`, with the
-clean-trained control *better* on `codec_unseen` (41.82%) than on matched (47.55%). If
-the full run keeps that shape, much of the 4.88% is matched-channel optimism. Do not
-quote these numbers anywhere — they exist only to say what to expect.
+Trap 7 in HANDOFF.md. It also beat CLAUDE.md's own "realistic" target of 6–12%, and the
+build rules say a suspiciously good number means leakage until proven otherwise. It did:
+the honest figure is 12.12%.
 
 ---
 
