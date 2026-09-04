@@ -104,16 +104,155 @@ Deliberately *not* mitigated by oversampling the modern rows or reweighting them
 would change the recipe and confound the comparison against `codec_augmented`, which is
 the whole point of holding every other hyperparameter fixed.
 
+### Every clone set shares the same 16 sentences, training included
+
+Also found before the result. `generate_spoofs.py` defines 16 sentences and cycles them;
+`generate_spoofs_f5.py` imports the same list. Measured on the metadata: train, dev and
+test clone sets each use exactly those 16, and the overlap between train and test is
+**16 of 16**. Speakers are disjoint (verified: 20/20/25, all pairwise intersections empty)
+— the text is not.
+
+Two consequences, and the second is the one that could produce a wrong headline.
+
+**Within the modern-spoof eval set, text correlates perfectly with class.** Spoof rows say
+one of 16 fixed sentences; the genuine ASVspoof rows say arbitrary other things. XLS-R
+features are phonetically rich, so "recognise the 16 sentences" is an available shortcut
+to a low EER that has nothing to do with synthesis.
+
+**`codec_modern` trained on XTTS renderings of the very sentences it is evaluated on.**
+`codec_augmented` did not, so the comparison is not symmetric in the way "same recipe,
+different data" implies. Its 23.33% on XTTS stands unaffected — it never saw the
+sentences — but any gain `codec_modern` shows there is inflated by an unknown amount.
+
+The design already carries the controls; they just have to be read in order:
+
+| eval set | generator | text | speakers | corpus |
+| --- | --- | --- | --- | --- |
+| XTTS clones | **seen** | **seen** | unseen | seen |
+| F5 clones | unseen | **seen** | unseen | seen |
+| 2019 attacks (A07–A19) | unseen | unseen | unseen | seen |
+| In-the-Wild | unseen | unseen | unseen | unseen |
+
+**How to read the result.** A gain concentrated on XTTS that shrinks on F5 and vanishes on
+In-the-Wild is memorisation of generator-and-text, not progress against modern cloning.
+A gain that holds across F5 and In-the-Wild is real. Quote In-the-Wild as the honest
+figure; it is the only row sharing nothing with training.
+
+Fixing it properly means a larger, disjoint sentence pool split by split — a regeneration,
+not a patch, and a decision for Avi rather than something to do silently mid-experiment.
+
+### The F5 clean number is confounded by clipping; the codec number is not
+
+Found before the F5 result existed, so it cannot be a post-hoc excuse. F5-TTS returns
+samples above full scale — the smoke inference peaked at **1.361** — and `sf.write` clamps
+them to PCM_16, so the written clips carry genuine hard clipping: **0.036% of samples
+pinned at full scale in flat-topped runs of 3–11**, against genuine ASVspoof's 0.002% in
+runs of 1–2. Genuine audio is *peak-normalised*, which looks identical on a peak meter and
+is not a distortion; F5's is.
+
+That matters because clipping is a change of **shape**, and the SSL front-end normalises
+only **scale** (per-utterance zero mean, unit variance). Measured on 250 files per class:
+
+| feature | F5 vs genuine | XTTS vs genuine |
+| --- | --- | --- |
+| fraction of samples at full scale | **AUC 0.891** | 0.034 |
+| longest full-scale run | **AUC 0.879** | 0.030 |
+
+0.891 is trap-14 territory — as strong as the `speech_ratio` corpus artefact, and about how
+the file was written rather than how the audio was produced. XTTS's 0.034 is the same
+feature inverted and is pure loudness (peak 0.845 vs 1.000), which the front-end removes,
+so **the existing XTTS numbers are unaffected**.
+
+**Measured resolution: the telephony chain destroys it.** Passing both classes through the
+`codec_unseen` pool takes the AUC from 0.894 to **0.500 — exactly chance** — and the
+full-scale fraction to 0.0000% on both sides.
+
+- Quote the **`codec_unseen`** F5 number. It is uncontaminated, and it is the condition the
+  SIH demo actually is.
+- Do **not** headline the **clean** F5 number.
+- Regeneration was considered and is unnecessary. The generator should still be made to
+  scale below full scale before writing, but not mid-run: the second half of the set would
+  then differ from the first.
+
+### THE RESULT — modern-attack training helps in-domain and hurts cross-corpus
+
+Run 2026-08-29, `codec_modern` (epoch 17) against `codec_augmented` (epoch 9), same recipe,
+same seed, same pool, different training data. Reports in
+`models_store/reports/compare_{asvspoof,modern_spoofs,modern_spoofs_f5,in_the_wild}/`.
+
+**Determinism first.** `codec_augmented` reproduced its recorded numbers to the digit on
+ASVspoof (6.38% / 12.12%), In-the-Wild (25.44% / 34.12%) and XTTS clean (17.07%). One cell
+moved: XTTS `codec_unseen` gave 23.40% against 23.33% on record — a single trial out of
+1,500 flipping, consistent with AMP/cuDNN algorithm selection under a different batch
+composition. It is inside the CI and changes nothing, but it is not the digit-exact
+reproduction Phase 2 achieved and is recorded rather than glossed.
+
+Telephony column (`codec_unseen`), which is the one that matters:
+
+| eval set | shares with training | codec_augmented | codec_modern | change |
+| --- | --- | --- | --- | --- |
+| XTTS clones | generator + text + corpus | 23.40% | **5.27%** | −77% |
+| F5 clones | text + corpus | 20.00% | **12.60%** | −37% |
+| 2019 attacks A07–A19 | corpus only | 12.12% | **9.15%** | −24% |
+| **In-the-Wild** | **nothing** | **34.12%** | **37.24%** | **+9% WORSE** |
+
+Full cells with 95% bootstrap CIs:
+
+| set | condition | codec_augmented | codec_modern |
+| --- | --- | --- | --- |
+| ASVspoof (71,237) | clean | 6.38% [6.17–6.61] | 2.80% [2.60–2.96] |
+| ASVspoof | codec_unseen | 12.12% [11.72–12.52] | 9.15% [8.82–9.57] |
+| XTTS (3,000) | clean | 17.07% [15.73–18.47] | 0.47% [0.20–0.67] |
+| XTTS | codec_unseen | 23.40% [21.83–24.90] | 5.27% [4.60–6.27] |
+| F5 (3,000) | clean *(confounded)* | 4.33% [3.63–5.20] | 0.80% [0.53–1.20] |
+| F5 | codec_unseen | 20.00% [18.57–21.47] | 12.60% [11.40–13.73] |
+| In-the-Wild (31,779) | clean | 25.44% [24.91–25.84] | 29.09% [28.60–29.58] |
+| In-the-Wild | codec_unseen | 34.12% [33.57–34.63] | 37.24% [36.63–37.68] |
+
+**The gain is monotonic in how much each set shares with training, and the sign flips at
+the corpus boundary.** That is the whole finding. An earlier reading of this session called
+it overfitting to XTTS and the 16 sentences; the 2019-attack row refutes that, because
+A07–A19 share neither generator nor text and still improved by 24%. What the three improved
+sets have in common is the **ASVspoof recording chain**. Adding 2,500 modern clones made the
+model a better discriminator inside that chain — unseen attacks and an unseen generator
+included — by leaning harder on cues that do not survive a change of corpus.
+
+**Against the prediction.** The prediction was that ~10% modern spoofs would be too thin to
+move the model, and that a small gain should indict the fraction rather than the approach.
+Neither branch fits. The gain was large everywhere in-domain and negative out-of-corpus, so
+the lever the prediction pointed at — more modern data from the same source — is the wrong
+one. More clones of the same 25 speakers, one generator and 16 sentences would deepen the
+corpus specialisation that just cost 3.12 points.
+
+**Decision: `codec_augmented` stays the production checkpoint.** The SIH demo is a cloned
+voice over a phone path, on audio from neither corpus — that is the 34.12% cell, and
+`codec_modern` loses it at 37.24% with non-overlapping CIs. `codec_modern` is kept and
+reported, not deleted: 12.12% → 9.15% in-domain and 20.00% → 12.60% against a generator it
+never trained on are real measured gains, and they say something true about what modern
+training data buys and where it stops.
+
+**What the evidence actually argues for**, if this is picked up again: diversity across
+*corpora and recording chains*, not volume from one. That means clones built on top of
+varied source audio, not 6,300 more clips of the same 45 ASVspoof speakers.
+
 ### So the next work, in order
 
-1. **Train on the modern spoofs.** They now exist and are known to be ~11 points harder.
-   This is the highest-value change available: Phase 2 already proved that training through
-   a distribution shift closes most of that kind of gap, and this is the same move applied
-   to attack age rather than channel.
-2. **Generate a second modern system** (F5-TTS or OpenVoice) so "modern" is not synonymous
-   with "XTTS-v2". A detector trained on one generator and tested on it is back to the
-   matched-condition mistake Task 1b was built to catch.
-3. **Codec-adapt the speaker embedding.** Still worth doing, still the smaller effect.
+1. ~~Train on the modern spoofs.~~ **DONE, and the answer is above.** Helps in-domain
+   (12.12% → 9.15%), hurts cross-corpus (34.12% → 37.24%). `codec_augmented` stays.
+2. ~~Generate a second modern system so "modern" is not synonymous with XTTS-v2.~~
+   **DONE** — 1,500 F5-TTS clones, architecturally unrelated (flow-matching, not
+   autoregressive). It earned its keep immediately: it is the only reason we know the
+   XTTS gain was 77% and the held-out-generator gain only 37%.
+3. **Time-to-detection, measured.** Harness built and tested, never run. Use
+   `codec_augmented` on In-the-Wild's 3,481 files of 8 s or more. Headline metric.
+4. **Phase 10 — demo harness and eval report.** The SIH deliverable, still unbuilt, and
+   the head of the critical path. Everything above is measurement; this is the thing
+   being delivered.
+5. **Codec-adapt the speaker embedding.** Still the strongest remaining idea for the
+   cross-dataset number, and untouched. Speaker consistency is the one secondary signal
+   that transfers across corpora (35.55% on In-the-Wild) and it dies on telephony
+   (46.17%) — the same shape of gap Phase 2 closed for the artifact model by training
+   through the degradation chain.
 
 ### Task 1b result — the honest telephony number is 12.12%, not 4.88%
 
@@ -579,9 +718,34 @@ uv run python scripts/evaluate.py `
 - [ ] Add the speaker signal to fusion once ASVspoof speaker trials finish; it is the only
       secondary signal that transfers, so it is the one most likely to move the
       cross-dataset number.
-- [ ] EMA temporal aggregation.
-- [ ] **Time-to-detection** — seconds of speech to cross 90% confidence. The headline
-      metric nobody else reports, and what makes the ~3 s judge demo a measured fact.
+- [x] **EMA temporal aggregation — built and tested**, `src/kavach/fusion/streaming.py`,
+      37 tests. Bias-corrected exponential moving average of per-chunk risk, in log-odds,
+      clocked in speech seconds. Three decisions, each with a plausible wrong version:
+      it **averages rather than accumulates** (windows overlap 50%, so summing log-odds
+      as independent evidence would walk a steady 0.7 up to certainty on call length
+      alone — pinned by a test); it averages **in log-odds, not probability**; and a
+      VAD-rejected window never reaches it, so a caller who pauses does not drift toward
+      bonafide for pausing. Detection is timestamped when the dwell *completes*, not when
+      the run of high scores began — the earlier stamp flatters the metric by claiming a
+      decision the system had not yet made.
+- [~] **Time-to-detection — metric and harness built, not yet measured.**
+      `time_to_detection()` plus `scripts/measure_time_to_detection.py` (17 more tests).
+      Undetected calls are censored rather than dropped: a median over the successes alone
+      *improves* as the detector gets worse, because the slow calls fall out. The bonafide
+      false-alarm rate is returned in the same object, since any threshold detects
+      instantly if it will flag everybody.
+      - **It cannot be measured on ASVspoof utterances, and this was measured not assumed.**
+        Eval split median duration **2.82 s**, p90 5.06 s, 0.9% of files reach 8 s. At a
+        2 s window on a 1 s hop that is one or two chunks, so "did it cross within 3 s"
+        would be answering "was the file longer than 3 s".
+      - Measured on **In-the-Wild, 3,481 files ≥ 8 s, 54 speakers, 686 min** — real
+        continuous audio, not utterances spliced end to end, which would put a synthetic
+        discontinuity into the exact signal the detector reads.
+      - Calibration is fitted on half the speakers and reported on the other half, so the
+        0.9 threshold means something. Chunk-level EER at the chosen window is printed
+        beside the latency: the head trained on 4 s crops, and a fast detection from a
+        detector pushed off its training distribution is not a result.
+      - **Blocked on the GPU**, which is running codec_modern training and F5 generation.
 - [ ] Run `peer-review` against this design. A subtly wrong probability here poisons every
       downstream number.
 
@@ -619,7 +783,9 @@ uv run python scripts/evaluate.py `
 ## Environment snapshot (2026-08-27)
 
 - `uv run python scripts/doctor.py` → **8/8**, 0 warnings (last checked 2026-08-24).
-- **140 tests** passing, ruff clean (was 104; +8 held-out conditions, +28 resume).
+- **311 tests** passing, ruff clean (was 140 at the Phase 2 checkpoint; Phase 3-4
+  signals and fusion added most of the rest, +58 for streaming, time-to-detection and
+  the generator-name guard).
 - Caches, all stamped with their own `pool.json`:
 
   | cache | pool seed | files | size |
