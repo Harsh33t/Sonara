@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Extract prosody features for every split and condition Phase 3 needs.
+# Extract prosody and silence features for every split and condition Phase 3 needs.
 #
 #   bash scripts/extract_all_features.sh
 #

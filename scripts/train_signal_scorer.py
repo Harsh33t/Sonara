@@ -34,7 +34,15 @@ from kavach.utils.paths import data_dir, load_dotenv, models_dir
 FEATURE_SETS = {
     "prosody": list(PROSODY_FEATURES),
     "silence": list(SILENCE_FEATURES),
+    "both": list(PROSODY_FEATURES) + list(SILENCE_FEATURES),
 }
+
+# Silence features are NaN where an utterance has too little non-speech to describe. The
+# silence scorer is therefore trained and evaluated only on rows where it can answer -
+# see AVAILABILITY_COLUMN. Availability itself is never a feature: on ASVspoof it alone
+# separates the classes at AUC 0.78, because bonafide files there simply contain silence
+# and spoof files often do not.
+AVAILABILITY_COLUMN = "silence_available"
 
 # Features whose separation on ASVspoof is a property of the corpus rather than the voice.
 # speech_ratio alone reaches AUC 0.88 there because bonafide files simply carry more
@@ -46,8 +54,22 @@ LEAKY_FEATURES = ("speech_ratio", "voiced_ratio", "voiced_prob_mean", "voiced_pr
 def feature_path(corpus: str, split: str, condition: str) -> Path:
     return (
         data_dir() / "processed" / "features"
-        / f"{corpus}_{split}_{condition}_prosody_yin.parquet"
+        / f"{corpus}_{split}_{condition}_signals.parquet"
     )
+
+
+def restrict_to_available(frame: pd.DataFrame, label: str) -> pd.DataFrame:
+    """Keep only rows where silence forensics can actually answer.
+
+    Scoring an utterance with no non-speech would mean feeding the model NaN, and
+    imputing zero would hand it a noise floor that was never measured.
+    """
+    if AVAILABILITY_COLUMN not in frame.columns:
+        return frame
+    kept = frame[frame[AVAILABILITY_COLUMN]].reset_index(drop=True)
+    print(f"  {label}: {len(kept)}/{len(frame)} rows have usable non-speech "
+          f"({len(kept) / max(len(frame), 1):.1%})")
+    return kept
 
 
 def load_table(path: Path) -> pd.DataFrame:
@@ -106,6 +128,11 @@ def main() -> int:
     train = load_table(feature_path(args.corpus, "train", args.condition))
     validation = load_table(feature_path(args.corpus, "validation", args.condition))
 
+    needs_silence = any(f in SILENCE_FEATURES for f in features)
+    if needs_silence:
+        train = restrict_to_available(train, "train")
+        validation = restrict_to_available(validation, "validation")
+
     print(f"signal    : {args.signal}  ({len(features)} features"
           f"{', leaky family dropped' if args.drop_leaky else ''})")
     print(f"train     : {feature_path(args.corpus, 'train', args.condition).name}  "
@@ -130,7 +157,10 @@ def main() -> int:
         if not path.exists():
             print(f"  (skipping {spec} - {path.name} not extracted)")
             continue
-        rows.append(evaluate(scorer, load_table(path), spec, args.bootstrap))
+        table = load_table(path)
+        if needs_silence:
+            table = restrict_to_available(table, spec)
+        rows.append(evaluate(scorer, table, spec, args.bootstrap))
 
     report = pd.DataFrame(rows)
     if scorer.metadata is not None:

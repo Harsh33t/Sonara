@@ -268,7 +268,15 @@ Read these before touching the training path.
     called jitter and f0_cv "the real prosody signal" on the ASVspoof numbers alone; the
     cross-corpus check refutes that. Treat any single-corpus feature ranking as a
     hypothesis until it is checked on the other corpus.
-16. **`--limit` size estimates were computed against the whole cache directory.**
+16. **On ASVspoof, whether an utterance *has* silence is itself a class signal.**
+    Measured on 600 utterances per corpus: bonafide files have usable non-speech 100% of
+    the time (mean 1.94 s), spoof files 44.6% (mean 0.56 s). Availability alone reaches
+    AUC 0.78 there. On In-the-Wild it is 71.9% vs 62.8%, AUC 0.55 - near chance. So the
+    silence scorer is trained and evaluated only on rows where it can answer, and
+    `silence_available` is recorded but never offered as a model feature. A test asserts
+    it stays out of SILENCE_FEATURES. This is the same corpus artefact as trap 14, wearing
+    a different hat: first the *amount* of silence, now the *existence* of it.
+17. **`--limit` size estimates were computed against the whole cache directory.**
     `warm_cache.py` divided the entire directory's bytes by the sampled entry count, so
     re-measuring against an already-warm cache extrapolated 347.9 GB for a cache that is
     actually 2.93 GB. Its `entries/s` was also multiplied by the pool size in

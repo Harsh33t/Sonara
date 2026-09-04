@@ -329,3 +329,16 @@ def test_the_scorer_survives_a_class_imbalance_without_collapsing():
     probabilities = scorer.predict_proba(table)
     assert probabilities[table["label"] == 1].mean() > probabilities[table["label"] == 0].mean()
     assert probabilities.std() > 0.05, "a collapsed scorer outputs one constant value"
+
+
+def test_availability_is_not_a_silence_feature():
+    """On ASVspoof, whether an utterance *has* silence separates the classes at AUC 0.78.
+
+    Bonafide files there contain non-speech essentially always; spoof files do so 45% of
+    the time. That is corpus assembly, not voice production - on In-the-Wild the same
+    quantity sits at 0.55, near chance. So availability gates which rows the scorer is
+    evaluated on, and must never be a column it can fit.
+    """
+    assert "silence_available" not in SILENCE_FEATURES
+    assert "non_speech_seconds" not in SILENCE_FEATURES
+    assert not [f for f in SILENCE_FEATURES if "available" in f]

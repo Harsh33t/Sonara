@@ -31,6 +31,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
@@ -41,6 +42,11 @@ from kavach.data.asvspoof import Manifest
 from kavach.data.dataset import DatasetConfig, SpoofDataset
 from kavach.eval.matrix import CONDITIONS, condition_cache_dir
 from kavach.signals.prosody import PROSODY_FEATURES, extract_prosody
+from kavach.signals.silence import (
+    MIN_SILENCE_SAMPLES,
+    SILENCE_FEATURES,
+    extract_silence_features,
+)
 from kavach.utils.paths import cache_dir, data_dir, load_dotenv
 
 _WORKER: dict[str, object] = {}
@@ -90,13 +96,32 @@ def _extract_one(index: int) -> dict | None:
         vad_result = _WORKER["vad"].segment(audio, sample_rate)  # type: ignore[union-attr]
 
     features = extract_prosody(audio, sample_rate, vad_result)
+
+    # Silence forensics only where there is silence to analyse. `silence_available` is
+    # recorded so the scorer can be evaluated on the subset where it can actually answer -
+    # it must never become a model *feature*: on ASVspoof, availability alone separates
+    # the classes at AUC 0.78 (bonafide 100% usable, spoof 45%) purely because of how the
+    # corpus was assembled. On In-the-Wild the same quantity is 0.55, near chance.
+    non_speech = (
+        vad_result.non_speech_audio(audio) if vad_result is not None else np.zeros(0)
+    )
+    available = non_speech.size >= MIN_SILENCE_SAMPLES
+    silence = (
+        extract_silence_features(non_speech, sample_rate)
+        if available
+        else dict.fromkeys(SILENCE_FEATURES, float("nan"))
+    )
+
     return {
         "utt_id": item["utt_id"],
         "speaker_id": item["speaker_id"],
         "system_id": item["system_id"],
         "label": int(item["label"]),
         "variant": int(item["variant"]),
+        "silence_available": bool(available),
+        "non_speech_seconds": float(non_speech.size / sample_rate),
         **features,
+        **silence,
     }
 
 
@@ -127,7 +152,7 @@ def main() -> int:
     out_dir = Path(args.out).parent if args.out else data_dir() / "processed" / "features"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = Path(args.out) if args.out else (
-        out_dir / f"{args.corpus}_{args.split}_{args.condition}_prosody_yin.parquet"
+        out_dir / f"{args.corpus}_{args.split}_{args.condition}_signals.parquet"
     )
 
     # A subsample must never overwrite the full extraction it was sanity-checking.
