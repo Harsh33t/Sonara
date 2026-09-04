@@ -887,7 +887,17 @@ Two caveats to carry into any number produced from these clips:
       SUPER, where Qwen2.5 7B at Q4 (~4.5 GB) and the detector (2.2 GB) fit in 12 GB
       together. Same locked stack, different host, so no ASK AVI needed. Use the server
       when it is available, localhost otherwise.
-- [!] **9** — Indic spoof dataset. Needs AI4Bharat / IndicTTS access.
+- [ ] **9** — Indic spoof dataset. **Not blocked; that note was an assumption nobody
+      checked.** There is no institutional request form. `ai4bharat/IndicF5` is a
+      HuggingFace *gated* repo — one click to accept terms — MIT licensed, 11 Indian
+      languages, and it clones from **a reference clip plus its transcript**, which is the
+      identical interface to the F5-TTS already working in `.venv-f5`. Indic generation is
+      therefore a checkpoint swap in `generate_spoofs_f5.py`, not a new pipeline.
+      Access verified 2026-08-30 with `HF_TOKEN` in `.env` (untracked).
+      **Not** `ai4bharat/indic-parler-tts`: 21 languages and Apache 2.0, but it is
+      *described-voice* synthesis and cannot clone a specific person, which is the whole
+      attack. IndicF5's terms require cloning only voices you have permission for, so keep
+      this scoped to Avi's voice and public corpora.
 - [ ] **10** — demo harness + eval report. The SIH deliverable. Needs the clips (have them).
 
 ---
@@ -898,7 +908,7 @@ Two caveats to carry into any number produced from these clips:
 | --- | --- | --- |
 | Room-tone re-record | no | See Phase 3 above. Everything proceeds without it. |
 | Ollama LAN IP | no, until Phase 8 | |
-| AI4Bharat / IndicTTS access | no, until Phase 9 | |
+| ~~AI4Bharat / IndicTTS access~~ | **resolved** | Gated HF repo, one click; token in `.env`. Never needed a request form. |
 | Supabase project | no | Only when SQLite is outgrown |
 
 ---
