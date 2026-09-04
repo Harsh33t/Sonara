@@ -8,16 +8,38 @@
 > CLAUDE.md's 12-25% target. Phase 3-4 exist to close that gap; 34.12% is the baseline
 > to beat.
 
-## In flight as of 2026-08-29
+## Interrupted 2026-08-29 - the PC was switched off mid-run
 
-Two runs were left going deliberately and finish on their own. Check them first.
+Neither run below completed. Both are safe to continue; nothing is lost.
 
-1. **Training on modern attacks** — `models_store/codec_modern/`, log at
-   `train_modern.log`. Manifest `data/processed/asvspoof2019_modern/manifest.csv`
-   (INTEGRITY: PASS). Same recipe as `codec_augmented`, only the data differs, so the
-   comparison is controlled. If `best.pt` exists and the log ends with "best dev EER", it
-   finished.
-2. **F5-TTS generation** — queued behind training, writes
+**Training was interrupted, and this is exactly what resume support was built for.**
+`last.pt` is written every epoch with optimizer, scheduler, GradScaler and history intact,
+so continue rather than restart:
+
+```powershell
+uv run python scripts/train.py --config configs/train_codec_modern.yaml `
+  --manifest data/processed/asvspoof2019_modern/manifest.csv --workers 12 --resume
+```
+
+Without `--resume` it will refuse rather than silently overwrite `best.pt` at epoch 0 -
+trap 6, closed earlier this session.
+
+**F5-TTS generation never started.** It was queued behind training and the queue died with
+the process. Run it directly once training finishes:
+
+```powershell
+$env:HF_HOME="D:/kavach/data/cache/huggingface"
+.venv-f5\Scripts\python.exe scripts\generate_spoofs_f5.py --split test --speakers 25 --per-speaker 60
+```
+
+Everything else survives: all three venvs, the 3,300 generated XTTS spoofs, the merged
+manifest (INTEGRITY: PASS), and the 20,000 warmed degradation entries for the new audio.
+
+### What the two runs were for
+
+1. **Training on modern attacks** — `models_store/codec_modern/`. Same recipe as
+   `codec_augmented`, only the data differs, so the comparison is controlled.
+2. **F5-TTS generation** — writes
    `data/processed/modern_spoofs_f5/`, log at `generate_f5.log`. This is the *held-out
    generator*: the model trains on XTTS and must be tested on something else, or the
    result measures "can we detect this one generator" while reading as "can we detect
