@@ -16,7 +16,11 @@
 
 ## RIGHT NOW — pick up here
 
-**Task 1b is DONE.** The next task is **Task 2, cross-dataset EER on In-the-Wild.**
+**Tasks 1b and 2 are DONE.** The next task is **Phase 3, secondary signals** — and it now
+has a specific target rather than a vague one: cross-dataset telephony EER is **34.12%**
+(Task 2 below), which is what prosody, silence forensics, ECAPA and Phase 4 fusion have
+to beat. Measure fusion against that number on In-the-Wild, not against the in-domain
+4.88%.
 
 ### Task 1b result — the honest telephony number is 12.12%, not 4.88%
 
@@ -143,19 +147,79 @@ A10 is the hard attack everywhere (49.1% clean-trained on degraded; 19.1% codec-
 
 ---
 
-## Task 2 — cross-dataset EER (In-the-Wild)
+## Task 2 — cross-dataset EER (In-the-Wild) — DONE, and it is bad news
 
-Avi approved the ~8 GB pull. **Not started.**
+- [x] Downloaded In-the-Wild (7.6 GB, `mueller91/In-The-Wild`, CC-BY-SA-4.0).
+- [x] Manifest at `data/processed/in_the_wild/manifest.csv`, own schema-compatible file.
+- [x] Scored both checkpoints, all four conditions, over all 31,779 utterances.
 
-- [ ] Download In-the-Wild (~8 GB). D: has 928 GB free.
-- [ ] Build a manifest in the same schema as `data/processed/asvspoof2019/manifest.csv`.
-- [ ] Score both checkpoints on it, clean and codec conditions.
-- [ ] Report cross-dataset EER. CLAUDE.md target is 12–25%; **under 8% is not credible**
-      and would mean something is wrong.
+| trained on \ evaluated on | clean | codec (matched) | codec_unseen | codec_unseen_b |
+| --- | --- | --- | --- | --- |
+| clean | 17.69% [17.25–18.08] | 34.53% [33.95–35.03] | 40.70% [40.14–41.24] | 28.94% [28.45–29.43] |
+| codec_augmented | 25.44% [24.91–25.84] | **27.47%** [27.01–27.91] | **34.12%** [33.57–34.63] | **26.58%** [26.10–27.08] |
 
-**Why it matters:** everything measured so far is ASVspoof LA in-domain — same corpus,
-same recording conditions. No general claim about real calls is defensible until a corpus
-we never trained on is scored.
+### The three findings, stated plainly
+
+**1. Kavach misses its own cross-dataset target on telephony.** CLAUDE.md asks for
+12–25% EER on an unseen synthesiser. On unseen telephony the codec model gets
+**26.58–34.12%**, above the band on every pool. The only cell inside the band is the
+*clean-trained* model on *clean* In-the-Wild audio, 17.69%. Report the miss; do not
+quote the in-domain figure and let a reader assume it transfers.
+
+**2. Codec augmentation's advantage mostly evaporates cross-dataset.** Relative EER
+reduction versus the clean-trained model on the same condition:
+
+| condition | ASVspoof | In-the-Wild |
+| --- | --- | --- |
+| codec (matched) | 85% | **20%** |
+| codec_unseen | 67% | **16%** |
+| codec_unseen_b | 74% | **8%** |
+
+It still helps everywhere, and the CIs do not overlap, so the effect is real. But
+"85% relative reduction" is an in-domain statement, and saying it unqualified about
+real calls would be false.
+
+**3. The clean-audio trade-off is worse cross-dataset.** On ASVspoof, codec training
+costs 2.36 points on clean audio (4.02% → 6.38%). On In-the-Wild it costs 7.75 points
+(17.69% → 25.44%). If the incoming audio is *not* telephony, the codec model is the
+wrong one to use.
+
+### What this means for the SIH demo
+
+The judge demo — a judge speaks, then a clone of their voice speaks over a phone path —
+is an **unseen synthesiser on unseen telephony**. That is the 34.12% cell, not the 4.88%
+one. A single-model system is not good enough for the demo claim, which is precisely what
+Phases 3–4 exist to fix: prosody, silence forensics and ECAPA give independent evidence,
+and calibrated fusion is where the combined number has to come from. Treat 34.12% as the
+**baseline Phase 4 must beat**, and measure fusion against it on this same corpus.
+
+### Corpus notes, needed to read the numbers honestly
+
+- 31,779 utterances, 37.9 h, 16 kHz mono, matching the published figures exactly.
+  20.76 h bonafide / 17.09 h spoof against a published 20.7 / 17.2.
+- **All 54 speakers appear in both classes**, so EER cannot be inflated by the model
+  learning that a given speaker is always fake.
+- The release carries 54 distinct speaker names where the paper says 58. Counts and
+  duration match exactly, so this is a naming difference, not missing data.
+- **The audio is already lossy** — it was scraped from public video. Its `clean` column
+  is *not* comparable to ASVspoof's pristine `clean` column, and telephony degradation is
+  applied on top of existing compression. That is realistic for a call, but do not read
+  the two corpora's clean columns against each other.
+- The corpus does not identify the synthesiser, so `system_id` is a flat `itw_spoof` and
+  there is no per-attack breakdown. It is deliberately not an ASVspoof A-code.
+
+Reproduce (~50 min; the three codec caches are now warm under `data/cache/in_the_wild/`):
+
+```powershell
+uv run python scripts/prepare_in_the_wild.py
+uv run python scripts/evaluate.py `
+  --manifest data/processed/in_the_wild/manifest.csv `
+  --checkpoint clean=models_store/clean/best.pt `
+  --checkpoint codec_augmented=models_store/codec_augmented/best.pt `
+  --conditions clean codec codec_unseen codec_unseen_b `
+  --cache-root data/cache/in_the_wild `
+  --out-dir models_store/reports/in_the_wild
+```
 
 ---
 

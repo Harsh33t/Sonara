@@ -30,7 +30,7 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from kavach.data.asvspoof import Manifest
+from kavach.data.asvspoof import BONAFIDE_SYSTEM, UNSEEN_ATTACKS, Manifest
 from kavach.eval.matrix import (
     CONDITIONS,
     TRAINING_POOL_SEED,
@@ -53,14 +53,36 @@ def parse_checkpoint(spec: str) -> tuple[str, Path]:
     return name, Path(path)
 
 
+def describe_corpus(manifest) -> str:
+    """One line about what is being scored, derived from the manifest, not assumed.
+
+    The ASVspoof claim - unseen attacks A07-A19, unseen speakers - is a property of that
+    corpus's eval split, not of evaluation in general. Asserting it over a corpus that has
+    no A-codes would be a false statement in an otherwise honest report.
+    """
+    systems = set(manifest.systems)
+    asvspoof_attacks = sorted(systems & UNSEEN_ATTACKS)
+    if asvspoof_attacks:
+        return (
+            f"Attacks {asvspoof_attacks[0]}-{asvspoof_attacks[-1]} and the eval speakers "
+            "are unseen in training."
+        )
+    spoof_systems = sorted(s for s in systems if s != BONAFIDE_SYSTEM)
+    return (
+        f"**Cross-dataset**: no utterance, speaker or synthesiser here was seen in "
+        f"training. The corpus does not identify which system produced each spoof "
+        f"({', '.join(spoof_systems) or 'none'}), so there is no per-attack breakdown."
+    )
+
+
 def render_method(args, manifest) -> str:
     """The caveats that keep every number in this report honestly readable."""
     return "\n".join([
         "## Method and caveats",
         "",
         (
-            f"- Split `{args.split}`, {len(manifest)} utterances. Attacks A07-A19 and the "
-            "eval speakers are unseen in training."
+            f"- Split `{args.split}`, {len(manifest)} utterances. "
+            f"{describe_corpus(manifest)}"
         ),
         (
             "- Each utterance is scored on a **deterministic 4 s centre crop**, not the "
@@ -148,6 +170,10 @@ def main() -> int:
     parser.add_argument("--split", default="test", choices=["train", "validation", "test"])
     parser.add_argument("--manifest", default=None)
     parser.add_argument("--out-dir", default=None)
+    parser.add_argument(
+        "--cache-root", default=None,
+        help="root for degradation caches; give each corpus its own (default data/cache)",
+    )
     parser.add_argument("--limit", type=int, default=None, help="subsample for a quick check")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--workers", type=int, default=12)
@@ -165,7 +191,7 @@ def main() -> int:
 
     out_dir = Path(args.out_dir) if args.out_dir else models_dir() / "reports"
     out_dir.mkdir(parents=True, exist_ok=True)
-    cache_root = cache_dir()
+    cache_root = Path(args.cache_root) if args.cache_root else cache_dir()
 
     checkpoints = [parse_checkpoint(c) for c in args.checkpoint]
     for name, path in checkpoints:
