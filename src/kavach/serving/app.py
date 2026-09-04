@@ -159,9 +159,19 @@ def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
         STATE["calibrator"],
         prosody_scorer=STATE.get("prosody_scorer"),
         sample_rate=sample_rate,
-        window_s=2.0,
+        # The window must match the crop the head was trained on. Every training config
+        # in this repo - codec_augmented, modern_phone, call_robust - uses
+        # crop_seconds: 4.0, so a 2 s window scores the model off its own distribution.
+        # Measured on the demo clips: at 2 s the cloned call peaks at 0.646 and is MISSED,
+        # at 4 s it peaks at 0.862 and is flagged. Genuine audio is fine either way, so
+        # the shorter window bought responsiveness by quietly losing the attack.
+        window_s=4.0,
+        # The hop is what drives responsiveness, and it costs nothing: 0.5 s gives an
+        # update twice a second - 68 windows on the demo call against 35 at a 1 s hop -
+        # while every window the model sees is still 4 s.
         hop_s=0.5,
-        dwell=1,
+        # Two updates, so one noisy window cannot permanently raise a sticky band.
+        dwell=2,
     )
 
 

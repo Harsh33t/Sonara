@@ -54,7 +54,8 @@ class ChunkResult:
     speech_s: float
     instant: float
     smoothed: float
-    peak: float
+    peak: float           # highest smoothed value: what the verdict is based on
+    peak_instant: float   # loudest single window, which the verdict deliberately is not
     band: str
     declared_at: float | None
 
@@ -64,6 +65,7 @@ class SessionSummary:
     windows: int
     speech_s: float
     peak: float
+    peak_instant: float
     final: float
     band: str
     declared_at: float | None
@@ -107,6 +109,7 @@ class StreamingSession:
         )
         self.history: list[ChunkResult] = []
         self._peak = 0.0
+        self._peak_instant = 0.0
         self._runs = dict.fromkeys((floor for floor, _ in BANDS), 0)
 
     # -- scoring ----------------------------------------------------------------------
@@ -188,7 +191,14 @@ class StreamingSession:
         if speech_s > 0.0:
             update = self.aggregator.update(risk, speech_s)
             smoothed = update.smoothed
-            self._peak = max(self._peak, smoothed, risk if risk >= 0.70 else 0.0)
+            # Two different quantities, kept apart. `peak` is the highest *smoothed*
+            # value, which is what "sustained" means and what `_band` reads - conflating
+            # the raw per-chunk risk into it produced a call reporting "peak 0.910" beside
+            # "NO ACTION", because a single loud window pushed the number while the
+            # smoothed trace never crossed 0.70. A figure the verdict disagrees with is
+            # worse than no figure, so the loudest single window is reported separately.
+            self._peak = max(self._peak, smoothed)
+            self._peak_instant = max(self._peak_instant, risk)
         else:
             smoothed = self.aggregator.smoothed if self.aggregator.updates > 0 else 0.0
 
@@ -200,6 +210,7 @@ class StreamingSession:
             instant=round(risk, 4),
             smoothed=round(smoothed, 4),
             peak=round(self._peak, 4),
+            peak_instant=round(self._peak_instant, 4),
             band=band,
             declared_at=(
                 round(self.aggregator.declared_at, 2)
@@ -217,6 +228,7 @@ class StreamingSession:
             windows=len(self.history),
             speech_s=round(self.aggregator.speech_seconds, 2),
             peak=round(self._peak, 4),
+            peak_instant=round(self._peak_instant, 4),
             final=round(self.aggregator.smoothed, 4),
             band=self.history[-1].band if self.history else "NO ACTION",
             declared_at=(
