@@ -1774,6 +1774,40 @@ window.addEventListener('unhandledrejection', e => {
   toast(`Async error: ${e.reason?.message||e.reason}`, 'error', 5000);
 });
 
+/* ── Health Check ─────────────────────────────────────── */
+async function pollHealth() {
+  try {
+    const res = await fetch('/health');
+    const h = await res.json();
+    const ready = h.status === 'ready';
+    if (ready) {
+      if ($('gnav-dot')) $('gnav-dot').className = '';
+      if ($('gnav-status')) $('gnav-status').textContent = 'engine ready';
+      if ($('engine-banner')) $('engine-banner').className = 'ready';
+      if ($('banner-text')) $('banner-text').textContent = 'Engine online';
+      if ($('banner-meta')) $('banner-meta').textContent = `${h.checkpoint || 'best.pt'} · epoch ${h.epoch ?? 23} · ${h.calibrator || 'fused'}`;
+      if ($('btn-mic')) $('btn-mic').disabled = false;
+      if (liveState === 'connecting' || liveState === 'engine_unavailable') {
+        setLiveIdle();
+      }
+    } else {
+      if ($('gnav-dot')) $('gnav-dot').className = 'dim';
+      if ($('gnav-status')) $('gnav-status').textContent = 'engine offline';
+      if ($('engine-banner')) $('engine-banner').className = 'error';
+      if ($('banner-text')) $('banner-text').textContent = h.detail || 'Model not loaded';
+      if ($('btn-mic')) $('btn-mic').disabled = true;
+      setLiveError(h.detail || 'Model not loaded');
+    }
+  } catch (err) {
+    if ($('gnav-dot')) $('gnav-dot').className = 'dim';
+    if ($('gnav-status')) $('gnav-status').textContent = 'server unreachable';
+    if ($('engine-banner')) $('engine-banner').className = 'error';
+    if ($('banner-text')) $('banner-text').textContent = 'Server unreachable';
+    if ($('btn-mic')) $('btn-mic').disabled = true;
+    setLiveError('Server unreachable — check uvicorn process');
+  }
+}
+
 /* ── Boot ─────────────────────────────────────────────── */
 pollHealth();
 // Re-poll health every 60s
