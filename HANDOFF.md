@@ -452,11 +452,16 @@ Read these before touching the training path.
 
 Open ASK AVI items, none currently blocking Phase 2 or 3 scaffolding:
 
-- **Avi's voice recordings** — 3 clips, ~20–30 s each, into `data/samples/avi/`. Needed for
-  ECAPA enrollment (Phase 3) and as the clone source (Phase 10). Each clip must include
-  ~3 s of silence at start and end without stopping the recording — that room tone is the
-  literal input to the silence-forensics scorer. `data/samples/voices_reference.wav` is a
-  public VOiCES clip used as a stand-in; it is not part of any split.
+- ~~**Avi's voice recordings**~~ **DONE 2026-08-29.** Three clips, 36-37 s each, at
+  `data/samples/avi/avi_01-03.wav` (PCM_16 / 16 kHz / mono; 48 kHz AAC sources kept in
+  `raw/`). Room tone is present and measured: 3.4-3.7 s of lead-in, 6.6-8.2 s of
+  non-speech per clip, floor -41 dB with 0.3% exact zeros. Two earlier attempts were
+  wasted because phone recorders gate silence to digital zero - the first re-take
+  measured 97.4% exact zeros at -91 dB with perfect timing. Fixed by disabling Windows
+  audio enhancements and vendor DSP. **Verify a recording by measuring its noise floor,
+  not by trusting that the take followed instructions.** The floor is ~19 dB louder than
+  ASVspoof's because a hostel is not a studio; more realistic, but off-regime for the
+  silence scorer, which is at 44.94% EER anyway.
 - **In-the-Wild dataset** — yes/no on pulling it (~8 GB) for honest cross-dataset EER. The
   §9 target of 12–25% on unseen synthesizers is not credible without a corpus we did not
   train on.

@@ -615,21 +615,41 @@ uv run python scripts/evaluate.py `
   Codec-adapting the embedding is still worth doing, but it addresses the smaller of the
   two gaps.
 
-### Avi's voice clips — status
+### Avi's voice clips — DONE, room tone included
 
-- [x] `avi_01.wav` 24.11 s, `avi_02.wav` 21.78 s, `avi_03.wav` 31.45 s — converted to
-      PCM_16 / 16 kHz / mono. Originals preserved verbatim at `data/samples/avi/raw/*.m4a`.
-      **Good enough for ECAPA enrollment and Phase 10 cloning.**
-- [ ] **Room tone still missing.** All three clips start speaking at 0.25 s; the first
-      0.25 s is exact digital zero (AAC encoder priming), not room tone. Only `avi_01` has
-      a real tail: **2.86 s at −41.4 dBFS**, which is genuine and usable.
-      `avi_roomtone.wav` is **unusable** — Opus @ 17 kbps in an Ogg container (WhatsApp
-      signature), dead-flat at −20 dBFS across all 30 s, energy piled into 20–300 Hz.
-      That is AGC normalising a quiet input, so the level relationship between silence and
-      speech — the actual signal — is gone.
-      **Fix when convenient, non-blocking:** record and transfer exactly the way
-      `avi_01`–`avi_03` were done (131 kbps AAC over the cable, which worked fine), just
-      stay quiet for 30 s. Do not route through WhatsApp.
+Re-recorded 2026-08-29 on the PC with Windows audio enhancements disabled, after two
+earlier attempts were destroyed by noise suppression.
+
+- [x] `avi_01.wav` 36.48 s, `avi_02.wav` 36.84 s, `avi_03.wav` 37.10 s — canonical
+      PCM_16 / 16 kHz / mono at `data/samples/avi/`. 48 kHz AAC sources kept verbatim at
+      `data/samples/avi/raw/avi_0N_source.wav`.
+- [x] **Room tone present and verified.** 3.4–3.7 s of lead-in before VAD finds speech,
+      6.6–8.2 s of non-speech per clip — more usable silence than ASVspoof bonafide
+      averages (1.94 s). No clipping.
+
+| | phone take (rejected) | PC take (accepted) | ASVspoof bonafide |
+| --- | --- | --- | --- |
+| exact zeros in lead-in | 97.4% | **0.3%** | 4.3% |
+| noise floor | −91 dB | **−41 dB** | −59.8 dB |
+
+**What went wrong twice, so it is not repeated.** Phone recorders gate the noise floor to
+digital zero. The first re-take was measured at 97.4% exact zeros at −91 dB — the timing
+was perfect, 3 s lead-in and all, but there was literally nothing to measure. Room tone is
+the input to silence forensics, so a gate destroys precisely the signal being collected.
+The fix was disabling Windows audio enhancements plus any vendor DSP (Realtek/Nahimic),
+not changing the file format. **Verify a recording by measuring its noise floor, never by
+trusting that the take followed instructions.**
+
+Two caveats to carry into any number produced from these clips:
+
+- **The floor is ~19 dB louder than ASVspoof's** (−41 vs −59.8 dB) because a hostel is not
+  a studio. It is more realistic than the corpus, but the silence scorer sees a regime it
+  was not trained on, and that scorer is already at 44.94% EER. Treat its output on this
+  voice as unproven rather than trusted.
+- **Still AAC-sourced**, at 203 kbps mono, which is near-transparent and preserved the
+  −41 dB floor intact. Not worth re-recording, but if a clean-condition number on this
+  voice ever looks suspiciously good, suspect this first — the same reasoning that made
+  the F5 clean column unquotable.
 
 ---
 
