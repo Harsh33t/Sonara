@@ -50,8 +50,20 @@ logger = logging.getLogger(__name__)
 
 STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": None}
 
-DEFAULT_CHECKPOINT = "models_store/modern_phone/best.pt"
-DEFAULT_CALIBRATOR = "chunk_fused_telephony"
+# Defaults name artifacts that are actually in this repo, so a fresh clone starts.
+# `modern_phone` was the previous default and exists on one machine only; pointing at it
+# meant the server came up with an error state for everyone else. Both are overridable
+# with KAVACH_CHECKPOINT / KAVACH_CALIBRATOR.
+#
+# `chunk_clean` rather than one of the fused calibrators on purpose. Fitting artifact and
+# prosody together on held-out speakers moved EER not at all - 0.15% either way - and the
+# prosody coefficient changed sign between two fits on the same corpus (+0.274 with clean
+# and handset conditions, -0.296 once wideband Opus was added) while artifact stayed near
+# +5.5. A term worth a twentieth of the decision whose direction is not stable across
+# fits is fitting noise, and it made ECE slightly worse. Serving the simpler calibrator is
+# the measured choice, not a fallback.
+DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
+DEFAULT_CALIBRATOR = "chunk_clean"
 
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
