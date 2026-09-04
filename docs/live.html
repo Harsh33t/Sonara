@@ -169,13 +169,15 @@
 
     <div class="cbody" id="cbody" hidden>
       <div class="prompt" id="prompt"></div>
-      <div class="chint">
-        Read that aloud, then press record <em>as you finish</em> &mdash; response latency
-        is measured from the moment recording starts.
+      <div class="chint" id="chint">
+        The prompt is spoken aloud and recording starts the instant it ends, which is what
+        a real line does &mdash; <em>the caller never sees the digits</em>. Response latency
+        is measured from that moment.
       </div>
       <div class="crow">
-        <button class="act" id="rec" disabled>Record answer</button>
-        <span class="ctimer" id="ctimer">not recording</span>
+        <button class="act" id="speak" disabled>Speak prompt &amp; listen</button>
+        <button class="act" id="rec" disabled>Record manually</button>
+        <span class="ctimer" id="ctimer">idle</span>
       </div>
     </div>
 
@@ -369,11 +371,35 @@ $("issue").addEventListener("click", async () => {
     $("cbody").hidden = false;
     $("cresult").hidden = true;
     $("rec").disabled = false;
+    $("speak").disabled = false;
     $("issue").textContent = "New challenge";
-    $("ctimer").textContent = "not recording";
+    $("ctimer").textContent = "idle";
   } catch (e) {
     $("prompt").innerHTML = `<span class="err">could not reach the server</span>`;
   }
+});
+
+// Speak the prompt, then start listening the moment it ends. This is the real flow - a
+// line reads the challenge to the caller, who never sees it - and it removes the manual
+// timing seam, where a late click made a genuine caller look slow.
+$("speak").addEventListener("click", () => {
+  if (!("speechSynthesis" in window)) {
+    $("ctimer").innerHTML = `<span class="err">this browser cannot speak; use manual</span>`;
+    return;
+  }
+  const text = $("prompt").textContent;
+  $("speak").disabled = true;
+  $("rec").disabled = true;
+  $("ctimer").textContent = "speaking the prompt…";
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 0.95;
+  utterance.onend = () => { $("rec").disabled = false; $("rec").click(); };
+  utterance.onerror = () => {
+    $("ctimer").innerHTML = `<span class="err">speech failed; use manual</span>`;
+    $("rec").disabled = false;
+  };
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
 });
 
 $("rec").addEventListener("click", async () => {
@@ -410,6 +436,7 @@ async function stopAnswer() {
   $("rec").textContent = "Record answer";
   $("rec").classList.remove("stop");
   $("rec").disabled = true;
+  $("speak").disabled = false;
   $("ctimer").textContent = "scoring…";
 
   const total = cBuffers.reduce((n, b) => n + b.length, 0);
