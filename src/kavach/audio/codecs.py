@@ -139,11 +139,16 @@ def get_codec(key: str) -> CodecSpec:
 def ffmpeg_binary() -> str:
     exe = shutil.which("ffmpeg")
     if exe is None:
+        import os
+        winget_path = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe"
+        if winget_path.exists():
+            exe = str(winget_path)
+    if exe is None:
         raise RuntimeError(
             "ffmpeg not found on PATH. Kavach's degradation pipeline is ffmpeg-driven; "
             "run scripts/doctor.py for the full environment report."
         )
-    return exe
+    return str(exe)
 
 
 _BASE_ARGS = ("-y", "-hide_banner", "-loglevel", "error", "-nostdin")

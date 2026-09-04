@@ -130,6 +130,20 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Kavach", lifespan=lifespan)
 
 _DOCS = project_root() / "docs"
+_FRONTEND_DIST = project_root() / "frontend" / "dist"
+
+if (_FRONTEND_DIST / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="react-assets")
+
+@app.get("/kavach-logo.png")
+def kavach_logo() -> FileResponse:
+    logo_file = _FRONTEND_DIST / "kavach-logo.png"
+    if not logo_file.exists():
+        logo_file = project_root() / "frontend" / "public" / "kavach-logo.png"
+    if not logo_file.exists():
+        logo_file = project_root() / "ChatGPT Image Sep 1, 2026, 09_01_45 PM.png"
+    return FileResponse(logo_file, media_type="image/png")
+
 if _DOCS.exists():
     app.mount("/static", StaticFiles(directory=str(_DOCS)), name="static")
 
@@ -145,10 +159,30 @@ def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
         STATE["calibrator"],
         prosody_scorer=STATE.get("prosody_scorer"),
         sample_rate=sample_rate,
-        window_s=2.0,
+        # The window must match the crop the head was trained on. Every training config
+        # in this repo - codec_augmented, modern_phone, call_robust - uses
+        # crop_seconds: 4.0, so a 2 s window scores the model off its own distribution.
+        # Measured on the demo clips: at 2 s the cloned call peaks at 0.646 and is MISSED,
+        # at 4 s it peaks at 0.862 and is flagged. Genuine audio is fine either way, so
+        # the shorter window bought responsiveness by quietly losing the attack.
+        window_s=4.0,
+        # The hop is what drives responsiveness, and it costs nothing: 0.5 s gives an
+        # update twice a second - 68 windows on the demo call against 35 at a 1 s hop -
+        # while every window the model sees is still 4 s.
         hop_s=0.5,
-        dwell=1,
+        # Two updates, so one noisy window cannot permanently raise a sticky band.
+        dwell=2,
     )
+
+
+def _spa_response() -> FileResponse | JSONResponse:
+    if (_FRONTEND_DIST / "index.html").exists():
+        return FileResponse(_FRONTEND_DIST / "index.html")
+    for name in ("app.html", "live.html"):
+        page = _DOCS / name
+        if page.exists():
+            return FileResponse(page)
+    return JSONResponse({"status": "no_ui", "detail": "no UI page found in frontend/dist or docs/"}, 404)
 
 
 @app.get("/health")
@@ -167,10 +201,33 @@ def health() -> dict:
 
 @app.get("/", response_model=None)
 def index() -> FileResponse | JSONResponse:
-    page = _DOCS / "live.html"
-    if not page.exists():
-        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
-    return FileResponse(page)
+    return _spa_response()
+
+
+@app.get("/live", response_model=None)
+def live_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/history", response_model=None)
+def history_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/report/{call_id}", response_model=None)
+def report_page(call_id: str) -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/settings", response_model=None)
+def settings_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/app", response_model=None)
+def app_page() -> FileResponse | JSONResponse:
+    """Direct link to the SPA shell."""
+    return _spa_response()
 
 
 @app.get("/calls")
