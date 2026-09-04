@@ -2,34 +2,89 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated 2026-08-29. **Phases 2-3 and the core of Phase 4 are done, and the
-> modern-attack experiment has been run and is negative.** The numbers that matter:
+> Last updated 2026-08-30. **Every phase 0-10 now has working code**, 434 tests pass,
+> ruff clean. Branch `phase7-challenge-response`, 12 commits ahead of `main`, all pushed.
+> PR #6 is merged; **PR #7 is open and unmerged** — `gh` is not installed, so Avi opens and
+> merges it. Merge commit, never squash.
+>
+> The numbers that matter, and the only ones to quote:
 > in-domain held-out telephony EER **12.12%** (not the matched-channel 4.88%),
-> cross-dataset telephony on In-the-Wild **34.12%**, and fused on clean In-the-Wild
-> **23.03%** — the only figure inside CLAUDE.md's 12-25% band. `codec_augmented` is the
-> production checkpoint; `codec_modern` beats it in-domain (9.15%) and loses to it
-> cross-dataset (37.24%), so 34.12% is still the number to beat.
+> cross-dataset telephony **34.12%**, fused on clean In-the-Wild **23.03%** — the only
+> figure inside CLAUDE.md's 12-25% band. Time-to-detection at 90% on telephony is 6.42 s
+> and **only 1.0% of cloned calls ever get there**. Serving latency p95 ~46 ms against a
+> 300 ms target, capacity roughly 8-20 concurrent calls per GPU.
 
-## In flight right now
+## PICK THIS UP FIRST — the call demo false-positives on real speech
 
-Nothing. Both jobs finished on 2026-08-29 and the comparison they existed for has been
-run. See "The modern-attack experiment" below for the result, which is negative.
+`/call` connects two devices over WebRTC and scores the incoming leg. It flags Avi's own
+genuine voice, and the cause is measured rather than guessed. Same voice, same words, only
+the channel differs:
 
-- **codec_modern training** — early stopped at epoch 24, **best dev EER 0.31% at epoch 17**,
-  peak VRAM 2.21 GB flat. Two interruptions along the way, both survived by `--resume`:
-  an overnight shutdown at epoch 1, and a host-RAM exhaustion at epoch 13 that read as a
-  CUDA OOM (trap 18). Logs `train_modern.log`, `train_modern_resumed.log`,
-  `train_modern_resumed2.log`.
-- **F5-TTS generation** — 1,500 clips of 25 test speakers in 3,935 s, after the torchcodec
-  wall was cleared by dropping `.venv-f5` to torch 2.8 and uninstalling torchcodec. Manifest
-  and telephony cache both built. Log `generate_f5.log`; the crash that preceded it is
-  preserved at `generate_f5.crash.log`.
+| channel | risk | verdict |
+|---|---|---|
+| no codec | 0.343 | NO ACTION |
+| Opus **narrowband 8 kHz**, 12k | 0.404 | NO ACTION |
+| Opus **narrowband 8 kHz**, 16k | 0.453 | NO ACTION |
+| Opus **wideband 48 kHz**, 16k | **0.835** | **ELEVATED — false positive** |
+| Opus wideband 48 kHz, 24k | 0.573 | NO ACTION |
+| Opus wideband 48 kHz, 32k | 0.492 | NO ACTION |
 
-Be careful reading dev EER on this run. The validation subset carries ~596 bonafide trials,
-so differences of a few hundredths of a point are noise: epoch 17 beat epoch 13 by
-**0.33% -> 0.31%**, which bought seven more epochs of training. Which checkpoint got
-selected is close to arbitrary; the eval numbers, over 71,237 and 31,779 utterances with
-bootstrap CIs, are not.
+The augmentation pool contains `opus_nb` at `sample_rate=8000`; WebRTC sends Opus at
+48 kHz wideband. **Same codec, unseen regime** - and WebRTC drops toward 16-24 kbps under
+network load, which is exactly the failure zone. An earlier note in this session claiming
+the model had "never seen Opus" was wrong and is corrected here.
+
+Two ways forward, and Avi has not chosen yet:
+
+1. **Quick, for the demo.** Pin the WebRTC SDP bitrate above ~24 kbps so calls stay out of
+   the failure zone. One line. It is a mitigation and must be described as one.
+2. **The real fix.** Add a wideband Opus preset to `CODECS` in `src/kavach/audio/codecs.py`,
+   put it in the augmentation pool, and retrain `codec_augmented`. About an hour. This is
+   the project's own thesis applied to itself: Phase 2 already proved that training through
+   a degradation chain closes exactly this kind of gap, 32.06% -> 4.88%.
+
+Either way **it belongs in the eval report**, because it is a good finding rather than an
+embarrassment: a live-call demo was built, it false-positived on the codec live calls
+actually use, the failing regime was isolated, and the reason was understood.
+
+## What exists now, end to end
+
+**Detector.** Frozen XLS-R + AASIST head. `models_store/codec_augmented/best.pt` is the
+production checkpoint. `codec_modern` also exists and **must not ship** - it wins in-domain
+(9.15%) and loses cross-dataset (37.24% against 34.12%), see below.
+
+**Three independent signals**, which is the pitch: how the voice was made, whether the
+caller can answer live, and what they are actually asking for.
+
+| signal | phase | what it is worth |
+|---|---|---|
+| artifact model | 2 | 12.12% in-domain telephony, 34.12% cross-dataset |
+| challenge-response | 7 | defeats pre-rendered and slow-pipeline clones; **not** real-time voice conversion |
+| semantic layer | 8 | the only signal a codec cannot degrade; no EER, no corpus to fit one on |
+
+**Serving.** FastAPI in `src/kavach/serving/`: `/analyze`, `WS /stream`, `/challenge`,
+`/challenge/verify`, `/semantic`, `/calls`, `/call/{id}/report`, `WS /rtc/{room}`.
+Pages: `/` live analysis, `/ops` operator console, `/call` WebRTC call,
+`/static/console.html` judge-facing evidence. SQLite call store with **no audio column at
+all** and transcripts dropped by default.
+
+**Run it:**
+
+```powershell
+uv run uvicorn kavach.serving.app:app --host 0.0.0.0 --port 8443 `
+    --ssl-keyfile certs/key.pem --ssl-certfile certs/cert.pem
+```
+
+**HTTPS is not optional for the call demo.** `getUserMedia` only works in a secure
+context; browsers exempt `localhost` and nothing else, so a LAN IP over plain http is
+refused before any permission prompt appears - which presents as "microphone blocked"
+rather than "permission denied". Keys are gitignored; regenerate with `certs/openssl.cnf`.
+Warm the model with one `/analyze` before demoing: cold start is 700-1500 ms.
+
+**Demo-day warnings.** Hostel and venue wifi often has client isolation, which blocks both
+the page and the peer-to-peer audio; bring a phone hotspot. Two browser tabs on one laptop
+is the fallback and is still a real call. Individually only 1 of 6 clone clips fires, so
+demo with `avi_clone_call.wav`, the 25 s continuous call.
 
 ## The modern-attack experiment — a measured negative, and a useful one
 
@@ -467,6 +522,32 @@ Read these before touching the training path.
     `best dev EER N% at epoch M` at column 0. A queue gate matching the bare substring
     fired the moment training *resumed* and launched the next job alongside it. Match
     `^best dev EER`, or better, wait on the process rather than on log text.
+21. **`getUserMedia` needs a secure context, and a LAN IP over http is not one.**
+    Browsers exempt `localhost` and nothing else, so the two-device call demo failed with
+    "microphone blocked" - which reads like a permission problem and is not one. There is
+    no prompt to allow, because the call is refused before a prompt could appear. Serve
+    the demo over TLS (`certs/openssl.cnf` generates a certificate covering localhost and
+    both LAN interfaces) and accept the warning once per device.
+22. **Two `.md` claims sat on the blocked list for weeks and neither was ever true.**
+    Phase 8 "needs the Ubuntu server" - Ollama was already installed on this machine with
+    `qwen2.5:7b-instruct` already pulled. Phase 9 "needs AI4Bharat access" - it is a gated
+    HuggingFace repo, one click, no institutional form. A third, that IndicF5 was
+    therefore "a checkpoint swap", was also wrong: access being easy is not integration
+    being easy. **Check a blocker before recording it, and re-check it before believing
+    it.**
+23. **"It ran" is not "it produced what it claims", and this cost time twice.** The first
+    IndicF5 generation wrote twelve valid wav files containing saturated noise - rms
+    0.0 dB, peak exactly 1.000, zero VAD speech - because f5_tts casts to float16 on CUDA
+    and those weights go to NaN, which `sf.write` clamps silently. An eval against them
+    would have produced a confident, meaningless number. The demo verdict was likewise
+    called working while it was reading the final EMA value instead of the sustained one.
+    **Measure the output, do not infer success from the absence of an exception.**
+24. **A microphone recording a prompt played through speakers will pass any content
+    check.** The challenge-response page speaks the digits aloud and then listens, with
+    echo cancellation deliberately off for detector fidelity - so the answer contained the
+    digits before the caller spoke, content scored ~100%, and everything passed. Detected
+    server-side now and returned as `INVALID` rather than a verdict, because a
+    contaminated recording says nothing about the caller. Use headphones.
 
 ## Open tasks
 
@@ -527,6 +608,27 @@ Open ASK AVI items, none currently blocking Phase 2 or 3 scaffolding:
 
 ```powershell
 cd D:\kavach
+
+# The live demo. HTTPS is required: getUserMedia only works in a secure context, and a
+# LAN IP over plain http is refused before any permission prompt appears (trap 21).
+uv run uvicorn kavach.serving.app:app --host 0.0.0.0 --port 8443 `
+    --ssl-keyfile certs/key.pem --ssl-certfile certs/cert.pem
+# Regenerate the throwaway certificate if the .pem files are missing (they are gitignored):
+#   openssl req -x509 -newkey rsa:2048 -nodes -days 365 `
+#       -keyout certs/key.pem -out certs/cert.pem -config certs/openssl.cnf
+
+# Warm the model before demoing - the first call pays 700-1500 ms of CUDA setup.
+curl -k -X POST -F "file=@data/samples/avi/avi_03.wav" https://127.0.0.1:8443/analyze
+
+# The eval report, generated rather than written so it cannot drift from the runs.
+uv run python scripts/build_eval_report.py
+uv run python scripts/benchmark_latency.py --concurrency 1 4 8 16 24
+
+# Generators, each in its own venv because their torch versions cannot be reconciled.
+.venv-f5\Scripts\python.exe scripts/generate_avi_clone.py          # English, F5-TTS
+.venv-f5\Scripts\python.exe scripts/generate_spoofs_indic.py       # Hindi, IndicF5
+# Both need HF_HOME=D:/kavach/data/cache/huggingface and HF_TOKEN from .env.
+
 .\make.ps1 doctor        # environment report, must be 8/8
 .\make.ps1 test          # 311 tests
 uv run python scripts/demo_degrade.py --all          # Phase 1 demo, wavs + spectrograms

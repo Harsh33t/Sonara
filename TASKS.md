@@ -16,7 +16,49 @@
 
 ## RIGHT NOW — pick up here
 
-**Tasks 1b, 2, Phase 3 and the core of Phase 4 are DONE.**
+**Every phase 0-10 has working code.** 434 tests, ruff clean, tree clean. Branch
+`phase7-challenge-response`, 12 commits ahead of `main`, all pushed. **PR #7 is open and
+unmerged** — `gh` is not installed, so Avi opens and merges it. Merge commit, never squash.
+
+### 1. The call demo false-positives on genuine speech — decide this first
+
+Measured, not guessed. Same voice, same words, only the channel differs:
+
+| channel | risk | verdict |
+| --- | --- | --- |
+| no codec | 0.343 | NO ACTION |
+| Opus narrowband 8 kHz, 12k / 16k | 0.404 / 0.453 | NO ACTION |
+| **Opus wideband 48 kHz, 16k** | **0.835** | **ELEVATED — false positive** |
+| Opus wideband 48 kHz, 24k / 32k | 0.573 / 0.492 | NO ACTION |
+
+The pool has `opus_nb` at `sample_rate=8000`. WebRTC sends Opus at 48 kHz wideband, and
+drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regime.
+
+- [ ] **Choose:** (a) pin the WebRTC SDP bitrate above ~24 kbps — one line, a mitigation,
+      must be described as one; or (b) add a wideband Opus preset to `CODECS`, put it in
+      the pool, retrain `codec_augmented`. ~1 h, and it is this project's own thesis
+      applied to itself.
+- [ ] Either way, put it in the eval report. It is a good finding, not an embarrassment.
+
+### 2. The deliverable describes a one-signal system, and there are three
+
+- [ ] **Regenerate `models_store/reports/EVALUATION.md`.** Built by
+      `scripts/build_eval_report.py`, and it predates Phases 7, 8 and 9 — so the SIH
+      submission omits challenge-response, the semantic layer, Indic, and the Opus
+      finding. Carry the caveats: no calibrated probability for Phases 7 or 8, and **do
+      not quote the Indic 1.000**.
+- [ ] **Same gap in `docs/console.html`**, the judge-facing evidence page, published as an
+      artifact. It still tells the codec-collapse story alone. The new story is three
+      independent questions, one of which telephony cannot touch.
+- [ ] **Full demo dry-run**, start to finish, and fix what breaks. Every failure this
+      session came from something that "should" work.
+
+### 3. Then
+
+- [ ] Turn the Indic result into a measurement — needs genuine Hindi from the same
+      recording chain as the clones. A data question more than a code one.
+- [ ] Codec-adapt the ECAPA speaker embedding. Still the strongest untouched research
+      idea for the cross-dataset number.
 
 ### The headline: the architecture works, the channel is what breaks it
 
