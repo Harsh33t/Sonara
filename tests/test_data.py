@@ -317,3 +317,60 @@ def test_clean_dataset_does_not_stamp_a_cache(tmp_path):
     cache = tmp_path / "degraded"
     SpoofDataset(manifest, DatasetConfig(augment=False, cache_dir=cache))
     assert not (cache / CACHE_MARKER).exists()
+
+
+# -- locally generated training material ---------------------------------------------
+
+
+def test_locally_generated_training_systems_are_noted_not_flagged(tmp_path):
+    """Adding XTTS clones to training is deliberate, not a corpus fault.
+
+    The check hardcoded "training attacks are exactly A01-A06", which was right while the
+    corpus was pure ASVspoof and wrong once modern attacks were added on purpose. The
+    invariant that still matters for them - never appearing in eval - is the leakage check,
+    which is untouched.
+    """
+    real = tmp_path / "a.flac"
+    real.write_bytes(b"")
+    frame = pd.DataFrame([
+        _row("t1", "S1", "A01", 0, "train", str(real)),
+        _row("t2", "S1", "XTTS_v2", 0, "train", str(real)),
+        _row("t3", "S1", "-", 1, "train", str(real)),
+        _row("d1", "S2", "A02", 0, "validation", str(real)),
+        _row("d2", "S2", "-", 1, "validation", str(real)),
+        _row("e1", "S3", "A07", 0, "test", str(real)),
+        _row("e2", "S3", "-", 1, "test", str(real)),
+    ])
+    report = check_integrity(Manifest(frame), strict_counts=False)
+    assert report.ok, report.render()
+    assert any("locally generated training systems" in n for n in report.notes)
+
+
+def test_an_out_of_range_asvspoof_code_in_training_is_still_a_problem(tmp_path):
+    """A stray A-code means the split boundary moved - a corpus fault, not a choice."""
+    real = tmp_path / "a.flac"
+    real.write_bytes(b"")
+    frame = pd.DataFrame([
+        _row("t1", "S1", "A11", 0, "train", str(real)),
+        _row("t2", "S1", "-", 1, "train", str(real)),
+        _row("e1", "S3", "A07", 0, "test", str(real)),
+        _row("e2", "S3", "-", 1, "test", str(real)),
+    ])
+    report = check_integrity(Manifest(frame), strict_counts=False)
+    assert not report.ok
+    assert any("unexpected ASVspoof training attacks" in p for p in report.problems)
+
+
+def test_a_generated_system_appearing_in_eval_is_still_leakage(tmp_path):
+    """Relaxing the A-code rule must not relax the rule that matters."""
+    real = tmp_path / "a.flac"
+    real.write_bytes(b"")
+    frame = pd.DataFrame([
+        _row("t1", "S1", "XTTS_v2", 0, "train", str(real)),
+        _row("t2", "S1", "-", 1, "train", str(real)),
+        _row("e1", "S3", "XTTS_v2", 0, "test", str(real)),
+        _row("e2", "S3", "-", 1, "test", str(real)),
+    ])
+    report = check_integrity(Manifest(frame), strict_counts=False)
+    assert not report.ok
+    assert any("ATTACK LEAKAGE" in p for p in report.problems)
