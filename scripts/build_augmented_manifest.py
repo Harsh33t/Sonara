@@ -63,6 +63,24 @@ def generated_rows(root: Path, split: str) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
 
 
+def check_split_membership(rows: pd.DataFrame, base: pd.DataFrame, split: str) -> None:
+    """Refuse clones of speakers who do not belong to the split they are joining.
+
+    This is the guard that matters most in this script. A clone of a *test* speaker
+    entering training means the model is fitted on a voice it will later be judged on,
+    which is the usual cause of an implausibly good ASVspoof number and would invalidate
+    every eval figure downstream. It raises rather than warns because a warning in a long
+    build log is a finding nobody reads.
+    """
+    expected = set(base.loc[base.split == split, "speaker_id"])
+    stray = set(rows.speaker_id) - expected
+    if stray:
+        raise SystemExit(
+            f"clones of speakers absent from the {split} split: {sorted(stray)[:5]}. "
+            "Adding them would leak speakers across splits."
+        )
+
+
 def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Merge ASVspoof with modern spoofs")
@@ -89,15 +107,7 @@ def main() -> int:
         if rows.empty:
             print(f"  no generated spoofs under {root}")
             continue
-        # The invariant that matters: a clone may only join the split whose speakers it
-        # was made from, or the model trains on a speaker it will later be judged on.
-        expected = set(base.loc[base.split == split, "speaker_id"])
-        stray = set(rows.speaker_id) - expected
-        if stray:
-            raise SystemExit(
-                f"{root} contains clones of speakers absent from the {split} split: "
-                f"{sorted(stray)[:5]}. Adding them would leak speakers across splits."
-            )
+        check_split_membership(rows, base, split)
         print(f"  {len(rows)} {rows.system_id.iloc[0]} spoofs -> {split} "
               f"({rows.speaker_id.nunique()} speakers)")
         additions.append(rows)
