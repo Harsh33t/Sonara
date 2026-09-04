@@ -34,11 +34,55 @@ Measured, not guessed. Same voice, same words, only the channel differs:
 The pool has `opus_nb` at `sample_rate=8000`. WebRTC sends Opus at 48 kHz wideband, and
 drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regime.
 
-- [ ] **Choose:** (a) pin the WebRTC SDP bitrate above ~24 kbps — one line, a mitigation,
-      must be described as one; or (b) add a wideband Opus preset to `CODECS`, put it in
-      the pool, retrain `codec_augmented`. ~1 h, and it is this project's own thesis
-      applied to itself.
-- [ ] Either way, put it in the eval report. It is a good finding, not an embarrassment.
+- [x] **(a) done — SDP bitrate pinned.** `pinOpus` in `docs/call.html` sets
+      `maxaveragebitrate=48000`, `usedtx=0`, `stereo=0` on both offer and answer, matching
+      only the Opus fmtp line. Measured on one genuine clip through a real Opus round trip:
+      0.163 at 32 kbps versus 0.538 at 16 kbps, while clones sit at 0.923/0.925. A
+      mitigation, and named as one — the sending encoder decides, and an adversary owns theirs.
+- [x] **(b) code ready, retrain NOT run.** The diagnosis needed one correction: `opus_wb`
+      and `amr_wb` already existed in `codecs.py`. The gap was `sample_config`, which drew
+      only from the narrowband `PRESETS`; the wideband presets live in `SMARTPHONE_PRESETS`
+      and were reachable only by name. A 200-draw pool yields **zero** wideband paths, and
+      a test now says so. `preset_family` threads through `sample_config` →
+      `build_augmentation_pool` → `DatasetConfig` → `TrainConfig`; the default is
+      byte-identical (pool fingerprints unchanged for all three seeds), so no cache or
+      checkpoint is invalidated.
+- [!] **Run the retrain — needs Avi's go-ahead.** ~1 h of GPU:
+      `uv run python -u scripts/train.py --config configs/train_wideband.yaml`
+      (`-u`, or block buffering makes a healthy run look hung — trap 3). It differs from
+      `train_codec.yaml` in `preset_family` alone, so `codec_wideband` versus
+      `codec_augmented` is controlled. Run it **alone**: a second GPU or many-worker job
+      beside it is what killed the earlier run.
+      Expect a slow first epoch: the cache is keyed by pool fingerprint and must rebuild.
+- [ ] Put it in the eval report. It is a good finding, not an embarrassment.
+
+### 1b. Prosody fusion was tested and rejected — do not re-enable it
+
+- [x] Fitted `artifact + prosody` on held-out **speakers** (rows of one speaker share a
+      voice, so a row split would leak). Held-out EER did not move: 0.15% → 0.15% on
+      clean+handset, 0.15% → 0.00% once wideband was added, on a set already saturated.
+      The prosody coefficient **flipped sign between the two fits** (+0.274 → −0.296)
+      against artifact's ~+5.5, and ECE got slightly worse in one run. That is noise being
+      fitted, not a signal. `scripts/fit_fused_calibrator.py` also had to be fixed first:
+      it was reporting EER on the same clips it fitted on, and slicing 2 s against a 4 s
+      serving window.
+- [x] `app.py` defaults now point at artifacts that exist in this repo —
+      `codec_augmented/best.pt` and `chunk_clean`. The previous defaults named
+      `modern_phone/best.pt` and `chunk_fused_telephony`, so a fresh clone started in an
+      error state.
+
+### 1c. The call demo misses short clones — say this plainly in the demo
+
+Every local clip through the serving engine: **18/23**. No false positives (genuine 5/5,
+peaks 0.013–0.305). IndicF5 clones 10/10 at 1.000. The 25.6 s XTTS call 1/1 at 0.862.
+But **short XTTS clips are 2/6**, missing at 0.480, 0.546, 0.467 and 0.078.
+
+- [ ] Present the call demo as *needs several seconds of speech* — consistent with the
+      measured 6.42 s time-to-detection. A one-sentence caller is genuinely missed.
+- [ ] **Do not lower the threshold to fix this.** The worst genuine reading (0.538, Avi
+      through 16 kbps Opus) sits above three of the four missed clones. No threshold
+      separates them on this evidence, and tuning one on 23 clips is exactly the
+      overfitting CLAUDE.md warns about.
 
 ### 2. The deliverable describes a one-signal system, and there are three
 

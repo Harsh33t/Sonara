@@ -34,18 +34,68 @@ The augmentation pool contains `opus_nb` at `sample_rate=8000`; WebRTC sends Opu
 network load, which is exactly the failure zone. An earlier note in this session claiming
 the model had "never seen Opus" was wrong and is corrected here.
 
-Two ways forward, and Avi has not chosen yet:
+Two ways forward. **Option 1 is now done; option 2 is wired up and waiting on a retrain.**
 
-1. **Quick, for the demo.** Pin the WebRTC SDP bitrate above ~24 kbps so calls stay out of
-   the failure zone. One line. It is a mitigation and must be described as one.
-2. **The real fix.** Add a wideband Opus preset to `CODECS` in `src/kavach/audio/codecs.py`,
-   put it in the augmentation pool, and retrain `codec_augmented`. About an hour. This is
-   the project's own thesis applied to itself: Phase 2 already proved that training through
-   a degradation chain closes exactly this kind of gap, 32.06% -> 4.88%.
+1. **Quick, for the demo — DONE.** `docs/call.html` now munges the SDP on both offer and
+   answer (`pinOpus`), pinning `maxaveragebitrate=48000` and `usedtx=0`. Measured on one
+   genuine clip through a real Opus round trip: 32 kbps peaks at 0.163, 16 kbps at 0.538,
+   against a 0.70 threshold — while the clones barely move (0.923 vs 0.925). A starved line
+   costs almost all the margin on honest callers and buys nothing against a fake one.
+   It is a mitigation: the *sender's* encoder decides, and a hostile caller runs their own.
+2. **The real fix — code ready, retrain not run.** The diagnosis in the note above was
+   close but not exact, and the correction matters. `opus_wb` and `amr_wb` **already
+   existed** in `codecs.py`; the gap was that `sample_config` drew only from the narrowband
+   `PRESETS` dict, while the wideband presets sat in `SMARTPHONE_PRESETS`, reachable only
+   by explicit name lookup. **No training run has ever sampled them** — a 200-draw pool
+   from the default yields zero wideband paths, and `test_default_pool_family_is_narrowband_only`
+   now pins that fact down. `train_modern_phone.yaml` advertises "wideband VoLTE" in its
+   header and could not have trained on it.
+
+   `sample_config`, `build_augmentation_pool`, `DatasetConfig` and `TrainConfig` now take
+   a `preset_family` (`"narrowband"` default, `"all"` adds wideband). The default is
+   byte-identical — pool fingerprints for seeds 1234 / 20260827 / 4242 are unchanged, so
+   every existing cache and checkpoint stays valid. `configs/train_wideband.yaml` is ready
+   and differs from `train_codec.yaml` in that one key, so the comparison is controlled.
 
 Either way **it belongs in the eval report**, because it is a good finding rather than an
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
+
+### What the live path actually scores, measured 2026-09-02
+
+Two claims from earlier in this session were tested and one of them did not survive.
+
+**Prosody fusion buys nothing — do not enable it.** `StreamingSession` passes prosody to
+the calibrator only when the calibrator declares that signal, so with `chunk_clean` the
+branch is dead. Fitting `artifact + prosody` on held-out *speakers* moved held-out EER not
+at all (0.15% -> 0.15% on clean+handset; 0.15% -> 0.00% once wideband was added, on a set
+already saturated), and the prosody coefficient **changed sign between the two fits**
+(+0.274, then -0.296) while artifact sat near +5.5. A term worth a twentieth of the
+decision whose direction is not stable is fitting noise. ECE got slightly worse in one run.
+`chunk_fused_telephony.joblib` and `chunk_fused_live.joblib` exist as the record of the
+experiment; serving deliberately stays on `chunk_clean`.
+
+**A six-case probe was too small and gave a falsely clean answer.** Scoring every local
+clip through the serving engine gives **18/23**:
+
+| group | n | result |
+|---|---|---|
+| genuine, Avi | 3 | 3/3 — peaks 0.040-0.283 |
+| genuine, Indic | 2 | 2/2 — peaks 0.013, 0.305 |
+| clone, XTTS ~4.4 s | 6 | **2/6** — misses at 0.480, 0.546, 0.467, **0.078** |
+| clone, XTTS 25.6 s call | 1 | 1/1 — 0.862 |
+| clone, IndicF5 8-10 s | 10 | 10/10 — all 1.000 |
+
+No false positives anywhere. The whole weakness is **short XTTS clips**: two windows of
+evidence is not enough, and XTTS clones of Avi's voice cap around 0.86 while IndicF5 clones
+saturate at 1.000. This is consistent with the documented 6.42 s time-to-detection and with
+CLAUDE.md's honest 12-25% band for an unseen synthesizer — it is not a regression, but
+"the call demo detects AI voices" should be stated as *needs several seconds of speech*.
+
+Do **not** fix this by lowering the threshold. The worst genuine reading (0.538, Avi
+through 16 kbps Opus) sits above three of the four missed clones; on this evidence no
+threshold separates them, and tuning one on 23 clips is the overfitting CLAUDE.md warns
+about. The honest levers are the wideband retrain and more speech.
 
 ## What exists now, end to end
 

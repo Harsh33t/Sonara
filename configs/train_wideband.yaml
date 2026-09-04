@@ -1,0 +1,38 @@
+# codec_augmented, plus the wideband paths a WebRTC call actually uses.
+#
+# Why this config exists. `sample_config` draws from the narrowband `PRESETS` only, so
+# every checkpoint in `models_store` was trained on G.711, GSM-FR, AMR-NB and Opus
+# *narrowband*. `SMARTPHONE_PRESETS` - wideband Opus, AMR-WB, the WhatsApp path - has been
+# reachable only by explicit name lookup, never by the training sampler. Drawing a
+# 200-entry pool from the default produces zero wideband paths; there is a test that says
+# so. Meanwhile the live call page scores `pc.ontrack`, the *remote* stream, which browsers
+# send as wideband Opus at 48 kHz. The served detector therefore meets that codec for the
+# first time during the demo, and a genuine speaker measured 0.538 through Opus at 16 kbps
+# against a 0.70 alert threshold - correct, but with only 0.16 of headroom.
+#
+# Everything except `preset_family` matches train_codec.yaml, so the comparison against
+# `codec_augmented` is controlled: same seed, same pool size, same crop, same schedule.
+# Any change in eval EER is attributable to the augmentation family alone.
+#
+# The cache is keyed by pool fingerprint, which this changes, so the first epoch will be
+# slow while it rebuilds. That is expected, not a fault.
+name: codec_wideband
+augment: true
+augment_prob: 0.7
+pool_size: 8
+preset_family: all
+epochs: 40
+batch_size: 8
+accum_steps: 4          # effective batch 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+workers: 12
+val_subset: 6000
+patience: 7
+crop_seconds: 4.0
+seed: 1234
+ssl_model: facebook/wav2vec2-xls-r-300m
+ssl_layer: null
+amp: true
+grad_clip: 5.0
+class_weights: [0.1, 0.9]
