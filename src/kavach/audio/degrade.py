@@ -149,7 +149,30 @@ SMARTPHONE_PRESETS: dict[str, DegradationConfig] = {
     ),
 }
 
-ALL_PRESETS: dict[str, DegradationConfig] = {**PRESETS, **SMARTPHONE_PRESETS}
+# Consumer presets: MP3, AAC voice memos, podcasts, and streaming voice
+CONSUMER_PRESETS: dict[str, DegradationConfig] = {
+    "consumer_mp3_clean": DegradationConfig(
+        codec="mp3_standard",
+        bitrate=128000,
+    ),
+    "consumer_mp3_voice": DegradationConfig(
+        codec="mp3_low",
+        bitrate=64000,
+        snr_db=30.0,
+    ),
+    "consumer_aac_voicenote": DegradationConfig(
+        codec="aac_voice",
+        bitrate=64000,
+        noise_suppression_db=10.0,
+        agc=True,
+    ),
+    "consumer_ogg_stream": DegradationConfig(
+        codec="ogg_vorbis",
+        bitrate=96000,
+    ),
+}
+
+ALL_PRESETS: dict[str, DegradationConfig] = {**PRESETS, **SMARTPHONE_PRESETS, **CONSUMER_PRESETS}
 
 # Named families a training config can ask for by name. `narrowband` is what every
 # existing checkpoint was trained on; `all` adds the wideband Opus and AMR-WB paths.
