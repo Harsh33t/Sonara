@@ -385,3 +385,28 @@ def test_a_generated_system_appearing_in_eval_is_still_leakage(tmp_path):
     report = check_integrity(Manifest(frame), strict_counts=False)
     assert not report.ok
     assert any("ATTACK LEAKAGE" in p for p in report.problems)
+
+
+def test_default_pool_family_is_narrowband_only():
+    """The default draws no wideband path, which is why live WebRTC audio is off-domain.
+
+    Every checkpoint in `models_store` was trained on this default. Recording it as a test
+    keeps the fact visible: `opus_wb` and `amr_wb` exist as presets but a training run
+    reaches them only if a config asks for `preset_family: all`. A large draw is used
+    because the claim is about the sampler's support, not about one unlucky seed.
+    """
+    codecs = {cfg.codec for cfg in build_augmentation_pool(200, seed=1234)}
+    assert not codecs & {"opus_wb", "amr_wb"}
+
+
+def test_preset_family_all_reaches_wideband():
+    codecs = {cfg.codec for cfg in build_augmentation_pool(60, seed=1234, preset_family="all")}
+    assert codecs & {"opus_wb", "amr_wb"}, "preset_family='all' must reach the wideband paths"
+
+
+def test_preset_family_default_matches_explicit_narrowband():
+    """Adding the argument must not move an existing pool, or every cache is invalidated."""
+    for seed in (1234, 20260827, 4242):
+        assert pool_fingerprint(build_augmentation_pool(8, seed)) == pool_fingerprint(
+            build_augmentation_pool(8, seed, preset_family="narrowband")
+        )

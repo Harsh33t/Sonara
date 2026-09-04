@@ -25,7 +25,12 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from kavach.audio.degrade import DegradationConfig, TelephonyDegrader, sample_config
+from kavach.audio.degrade import (
+    PRESET_FAMILIES,
+    DegradationConfig,
+    TelephonyDegrader,
+    sample_config,
+)
 from kavach.audio.io import TARGET_SR, load_audio, save_audio
 from kavach.data.asvspoof import Manifest
 
@@ -39,6 +44,7 @@ class DatasetConfig:
     augment: bool = False
     augment_prob: float = 0.7
     pool_size: int = 8  # number of distinct telephony paths in the augmentation pool
+    preset_family: str = "narrowband"  # "all" adds the wideband Opus / AMR-WB paths
     random_crop: bool = True  # False gives a deterministic centre-anchored crop
     cache_dir: Path | None = None
     seed: int = 1234
@@ -48,14 +54,19 @@ class DatasetConfig:
         return int(self.crop_seconds * self.sample_rate)
 
 
-def build_augmentation_pool(size: int, seed: int) -> list[DegradationConfig]:
+def build_augmentation_pool(
+    size: int, seed: int, preset_family: str = "narrowband"
+) -> list[DegradationConfig]:
     """Deterministic set of telephony paths used for augmentation.
 
-    Fixed given (size, seed), so a training run's augmentation distribution can be
-    reproduced exactly and printed in the eval report.
+    Fixed given (size, seed, preset_family), so a training run's augmentation
+    distribution can be reproduced exactly and printed in the eval report. The default
+    family reproduces every pool built before this argument existed, so existing caches
+    and checkpoint fingerprints stay valid.
     """
     rng = np.random.default_rng(seed)
-    return [sample_config(rng) for _ in range(size)]
+    presets = PRESET_FAMILIES[preset_family]
+    return [sample_config(rng, presets=presets) for _ in range(size)]
 
 
 CACHE_MARKER = "pool.json"
@@ -136,7 +147,9 @@ class SpoofDataset(Dataset):
         self.manifest = manifest
         self.config = config or DatasetConfig()
         self.pool = (
-            build_augmentation_pool(self.config.pool_size, self.config.seed)
+            build_augmentation_pool(
+                self.config.pool_size, self.config.seed, self.config.preset_family
+            )
             if self.config.augment
             else []
         )
