@@ -73,6 +73,31 @@ MEASURED = {
             ("In-the-Wild", "nothing", 34.12, 37.24),
         ],
     },
+    "opus": {
+        "source": "measured 2026-08-30 on avi_03.wav, same voice and words per row",
+        "rows": [
+            ("no codec", None, 0.343),
+            ("Opus narrowband 8 kHz", "12 kbps", 0.404),
+            ("Opus narrowband 8 kHz", "16 kbps", 0.453),
+            ("Opus wideband 48 kHz", "16 kbps", 0.835),
+            ("Opus wideband 48 kHz", "24 kbps", 0.573),
+            ("Opus wideband 48 kHz", "32 kbps", 0.492),
+        ],
+    },
+    "defence_in_depth": {
+        "source": "Phases 2, 7 and 8",
+        "rows": [
+            ("Voice artifacts", "how the voice was made",
+             "12.12% in-domain telephony, 34.12% cross-dataset",
+             "weakest exactly where the system is meant to run"),
+            ("Live verification", "whether the caller can answer now",
+             "no EER; no labelled corpus of attacked responses exists",
+             "defeats pre-rendered and slow-pipeline clones, not real-time conversion"),
+            ("Request analysis", "what is actually being asked for",
+             "no EER; no labelled corpus of call transcripts exists",
+             "the only signal a codec cannot degrade"),
+        ],
+    },
     "time_to_detection": {
         "source": "models_store/reports/time_to_detection/, 3,481 In-the-Wild calls >= 8s",
         "clean": [(0.80, 4.71, 27.7, 2.1), (0.90, 4.77, 15.8, 1.0), (0.95, 4.81, 8.7, 0.3)],
@@ -131,9 +156,23 @@ def section_limits(latency: dict | None) -> list[str]:
         ),
         "",
         (
+            "**A known false-positive regime.** On Opus at 48 kHz wideband and 16 kbps - what "
+            "a WebRTC call sends under network load - a genuine recording scored 0.835 against "
+            "0.343 uncompressed. The augmentation pool contains Opus at 8 kHz narrowband only. "
+            "Section 10."
+        ),
+        "",
+        (
+            "**Two of the three signals have no EER**, because no labelled corpus exists to fit "
+            "one on. Challenge-response and request analysis report documented rules and are "
+            "labelled as rules. Section 9."
+        ),
+        "",
+        (
             "**Not measured, and therefore not claimed:** the fused score's time-to-detection, "
-            "performance on Indic languages or accents, and anything about real carrier "
-            "networks as opposed to simulated telephony pools."
+            "performance on Indic languages or accents beyond a single uncontrolled probe, and "
+            "anything about real carrier networks rather than simulated telephony pools. The "
+            "live-call demo is a wideband VoIP leg, not a PSTN line."
         ),
         "",
     ]
@@ -386,6 +425,82 @@ def section_latency(latency: dict | None, high: dict | None) -> list[str]:
     ]
 
 
+
+def section_defence() -> list[str]:
+    d = MEASURED["defence_in_depth"]
+    return [
+        "## 9. Three signals, and why there are three",
+        "",
+        (
+            "The artifact detector is weakest precisely where the system is meant to run - "
+            "an 8 kHz line against a corpus it has never seen. Two further signals exist "
+            "because of that, and they are independent of it rather than variations on it."
+        ),
+        "",
+        "| Signal | The question it asks | What it is worth | Where it fails |",
+        "| --- | --- | --- | --- |",
+        *[f"| {n} | {q} | {w} | {f} |" for n, q, w, f in d["rows"]],
+        "",
+        (
+            "**Only the first has an EER, and that is not an oversight.** Fitting a "
+            "probability for the other two needs a labelled corpus of genuine and attacked "
+            "challenge responses, and of genuine and fraudulent call transcripts. Neither "
+            "exists here, so both report a documented rule and say so. A number invented "
+            "from an unfitted blend would be worth less than no number."
+        ),
+        "",
+        (
+            "**Request analysis is the one telephony cannot touch.** Compression destroys "
+            "the vocoder artifacts the detector reads and leaves meaning entirely intact. "
+            "Measured on a live local model: a transcript containing no keywords at all - "
+            "\"could you do the same again today, and maybe not mention it to Dad\" - was "
+            "returned as notable by the language model where the pattern layer saw nothing. "
+            "A genuine emergency was returned as notable rather than high, with a plausible "
+            "innocent reading attached, which is the behaviour that matters most: a "
+            "frightened relative says the same words as a fraudster."
+        ),
+        "",
+    ]
+
+
+def section_opus() -> list[str]:
+    rows = [
+        f"| {ch} | {br or '—'} | {risk:.3f} | "
+        f"{'**false positive**' if risk >= 0.70 else 'no action'} |"
+        for ch, br, risk in MEASURED["opus"]["rows"]
+    ]
+    return [
+        "## 10. A false positive found by building the live demo",
+        "",
+        (
+            "Worth reporting because it was found the honest way and because it is the "
+            "project's own thesis turned on itself. The WebRTC call demo flagged a genuine "
+            "recording. Same voice, same words, same file - only the channel differs:"
+        ),
+        "",
+        "| Channel | Bitrate | Risk | |",
+        "| --- | --- | --- | --- |",
+        *rows,
+        "",
+        (
+            "The augmentation pool contains Opus at **8 kHz narrowband**, and the model "
+            "handles it. WebRTC sends Opus at **48 kHz wideband** and drops toward "
+            "16-24 kbps under network load, which is exactly the failing regime. The same "
+            "codec in an unseen band, and unseen channels are where section 3 already "
+            "measured this model losing roughly half its skill."
+        ),
+        "",
+        (
+            "It is not a surprise so much as a confirmation: a detector is only as good as "
+            "the channels it was shown, and the fix is the one that worked before - put "
+            "wideband Opus in the pool and retrain. Until that is done, **the live-call "
+            "demo is a wideband VoIP leg with a known false-positive regime**, and saying "
+            "so is the difference between a demonstration and a misrepresentation."
+        ),
+        "",
+    ]
+
+
 def section_demo(demo: list | None) -> list[str]:
     if not demo:
         return []
@@ -456,8 +571,10 @@ def build(report_dir: Path) -> str:
     lines += section_modern()
     lines += section_latency(latency, latency_high)
     lines += section_demo(demo)
+    lines += section_defence()
+    lines += section_opus()
     lines += [
-        "## 9. Method notes",
+        "## 11. Method notes",
         "",
         (
             "- **Every model sees byte-identical audio per condition.** Eval loaders use a "
@@ -475,7 +592,7 @@ def build(report_dir: Path) -> str:
         ),
         "- **Raw call audio is never stored.** Features and scores only.",
         "",
-        "## 10. Reproduction",
+        "## 12. Reproduction",
         "",
         "```",
         "uv run python scripts/evaluate.py --checkpoint codec_augmented=models_store/codec_augmented/best.pt \\",

@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -33,7 +34,7 @@ from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from kavach.audio.io import TARGET_SR, load_audio, resample
+from kavach.audio.io import TARGET_SR, load_audio
 from kavach.challenge.prompts import new_challenge
 from kavach.challenge.verify import transcribe
 from kavach.challenge.verify import verify as verify_challenge
@@ -44,6 +45,8 @@ from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import StreamingSession
 from kavach.serving.store import CallStore
 from kavach.utils.paths import models_dir, project_root
+
+logger = logging.getLogger(__name__)
 
 STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": None}
 
@@ -190,6 +193,49 @@ def call_report(call_id: str) -> JSONResponse:
     if record is None:
         return JSONResponse({"status": "unknown_call", "detail": call_id}, 404)
     return JSONResponse({"status": "ok", **record.as_dict()})
+
+
+def _lan_addresses() -> list[str]:
+    """Addresses another device on the same network could actually reach us on.
+
+    A machine has many interfaces and most of them are useless here - loopback, VirtualBox
+    host-only adapters, Bluetooth PANs, link-local 169.254 addresses left over from
+    interfaces with no DHCP lease. Handing the demo a list including those is how you end
+    up typing an address into a phone that was never going to answer, which is exactly
+    what happened once. The route-to-the-internet trick finds the interface the OS would
+    actually use, and that one is listed first.
+    """
+    import socket
+
+    found: list[str] = []
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # No packet is sent; connect() on UDP just picks the outbound interface.
+        probe.connect(("10.255.255.255", 1))
+        found.append(probe.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        probe.close()
+
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            address = info[4][0]
+            if address not in found:
+                found.append(address)
+    except OSError:
+        pass
+
+    return [
+        a for a in found
+        if not a.startswith(("127.", "169.254."))
+    ]
+
+
+@app.get("/net")
+def network() -> dict:
+    """Where to point the second device. Used by the call page to show a join URL."""
+    return {"status": "ok", "addresses": _lan_addresses()}
 
 
 @app.get("/ops", response_model=None)
@@ -465,8 +511,8 @@ async def stream(ws: WebSocket) -> None:
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:
         return
-    except Exception as exc:  # noqa: BLE001 - report and close rather than hang the socket
-        logger.exception("WebSocket stream error: %s", exc)
+    except Exception as exc:
+        logger.exception("WebSocket stream error")
         try:
             await ws.send_json({"status": "error", "detail": str(exc)})
         except Exception:  # noqa: BLE001, S110
