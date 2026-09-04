@@ -35,6 +35,7 @@ class TrainConfig:
     augment: bool = False
     augment_prob: float = 0.7
     pool_size: int = 8
+    preset_family: str = "narrowband"
     epochs: int = 40
     batch_size: int = 8
     accum_steps: int = 4  # effective batch 32, per the VRAM plan
@@ -105,6 +106,7 @@ RESUME_CRITICAL = (
     "augment",
     "augment_prob",
     "pool_size",
+    "preset_family",
     "crop_seconds",
     "seed",
     "ssl_model",
@@ -233,6 +235,7 @@ class Trainer:
                 augment=cfg.augment,
                 augment_prob=cfg.augment_prob,
                 pool_size=cfg.pool_size,
+                preset_family=cfg.preset_family,
                 random_crop=train,
                 cache_dir=cache_dir,
                 seed=cfg.seed,

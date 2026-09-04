@@ -32,6 +32,7 @@ Desktop.ini
 # node (phase 6)
 node_modules/
 .next/
+*.tsbuildinfo
 
 # agent local settings (machine-specific)
 .claude/settings.local.json

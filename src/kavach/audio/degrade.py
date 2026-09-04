@@ -151,6 +151,13 @@ SMARTPHONE_PRESETS: dict[str, DegradationConfig] = {
 
 ALL_PRESETS: dict[str, DegradationConfig] = {**PRESETS, **SMARTPHONE_PRESETS}
 
+# Named families a training config can ask for by name. `narrowband` is what every
+# existing checkpoint was trained on; `all` adds the wideband Opus and AMR-WB paths.
+PRESET_FAMILIES: dict[str, dict[str, DegradationConfig]] = {
+    "narrowband": PRESETS,
+    "all": ALL_PRESETS,
+}
+
 
 @dataclass
 class DegradationResult:
@@ -321,13 +328,24 @@ def get_preset(name: str) -> DegradationConfig:
         raise KeyError(f"unknown preset {name!r}; available: {', '.join(ALL_PRESETS)}") from None
 
 
-def sample_config(rng: np.random.Generator, seed: int | None = None) -> DegradationConfig:
+def sample_config(
+    rng: np.random.Generator,
+    seed: int | None = None,
+    presets: dict[str, DegradationConfig] | None = None,
+) -> DegradationConfig:
     """Draw a random telephony path, for on-the-fly training augmentation.
 
     Perturbs a randomly chosen preset rather than sampling every parameter freely, so the
     augmented distribution spans real PSTN, legacy 2G, modern VoLTE, and smartphone noise-cancelled VoIP.
+
+    `presets` selects which family to draw from and defaults to the narrowband `PRESETS`.
+    That default is deliberate: every checkpoint in `models_store` was trained against it,
+    and changing it silently would alter the pool fingerprint and invalidate the caches
+    those runs are reproducible from. Pass `ALL_PRESETS` to include the wideband paths -
+    which is what a WebRTC call actually uses, and what no run has trained on yet.
     """
-    base = PRESETS[str(rng.choice(list(PRESETS)))]
+    table = PRESETS if presets is None else presets
+    base = table[str(rng.choice(list(table)))]
     spec = get_codec(base.codec)
     bitrate = int(rng.choice(spec.bitrates)) if spec.bitrates else None
     ns_db = (
