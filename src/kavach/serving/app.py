@@ -135,13 +135,13 @@ def _not_trained() -> JSONResponse:
     return JSONResponse({"status": "model_not_trained", "detail": STATE["error"]}, status_code=503)
 
 
-def _session() -> StreamingSession:
+def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
     return StreamingSession(
         STATE["model"],
         STATE["extractor"],
         STATE["calibrator"],
         prosody_scorer=STATE.get("prosody_scorer"),
-        sample_rate=TARGET_SR,
+        sample_rate=sample_rate,
         window_s=2.0,
         hop_s=0.5,
         dwell=1,
@@ -441,6 +441,7 @@ async def stream(ws: WebSocket) -> None:
                 payload = json.loads(message["text"])
                 if payload.get("type") == "config":
                     source_rate = int(payload.get("sample_rate", TARGET_SR))
+                    session = _session(sample_rate=source_rate)
                     await ws.send_json({"status": "configured", "sample_rate": source_rate})
                 elif payload.get("type") == "end":
                     tail = session.flush()
@@ -460,8 +461,6 @@ async def stream(ws: WebSocket) -> None:
             if not data:
                 continue
             pcm = np.frombuffer(data, dtype=np.float32)
-            if source_rate != TARGET_SR:
-                pcm = resample(pcm, source_rate, TARGET_SR)
             for result in session.push(pcm):
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:

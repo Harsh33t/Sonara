@@ -23,7 +23,7 @@ import pandas as pd
 import torch
 
 from kavach.audio.chunker import StreamChunker
-from kavach.audio.io import TARGET_SR
+from kavach.audio.io import TARGET_SR, resample
 from kavach.audio.vad import SileroVAD
 from kavach.fusion.calibrate import ScoreFusion
 from kavach.fusion.streaming import (
@@ -150,9 +150,15 @@ class StreamingSession:
         return None if chunk is None else self._score_chunk(chunk)
 
     def _score_chunk(self, chunk) -> ChunkResult:
+        # Ensure 16 kHz sample rate for Wav2Vec2 and feature extractors
+        if self.sample_rate != TARGET_SR:
+            samples_16k = resample(chunk.samples, self.sample_rate, TARGET_SR)
+        else:
+            samples_16k = chunk.samples
+
         device = next(self.model.parameters()).device
         waveform = (
-            torch.from_numpy(np.ascontiguousarray(chunk.samples, dtype=np.float32))
+            torch.from_numpy(np.ascontiguousarray(samples_16k, dtype=np.float32))
             .unsqueeze(0)
             .to(device)
         )
@@ -160,14 +166,14 @@ class StreamingSession:
         with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
             logit = float(self.model.score(features).float().cpu().numpy()[0])
 
-        speech_s = self._speech_seconds(chunk.samples, chunk.duration_s)
+        speech_s = self._speech_seconds(samples_16k, len(samples_16k) / TARGET_SR)
 
         # Build feature dict for multi-signal calibrator
         row: dict[str, float] = {"artifact": logit}
         if hasattr(self.calibrator, "signals") and "prosody" in self.calibrator.signals:
             if self.prosody_scorer is not None and speech_s >= 0.4:
                 try:
-                    p_feats = extract_prosody(chunk.samples, self.sample_rate, method="yin")
+                    p_feats = extract_prosody(samples_16k, TARGET_SR, method="yin")
                     p_score = float(self.prosody_scorer.predict_proba(pd.DataFrame([p_feats]))[0])
                     row["prosody"] = p_score
                 except Exception:  # noqa: BLE001

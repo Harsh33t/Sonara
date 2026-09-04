@@ -302,7 +302,11 @@ $("mic").addEventListener("click", async () => {
     return;
   }
   reset("listening…");
-  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  } catch (e) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
   await ctx.resume();
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/stream");
   ws.binaryType = "arraybuffer";
