@@ -325,9 +325,17 @@ $("mic").addEventListener("click", async () => {
     $("mic").classList.add("stop");
   };
   ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
-    if (m.status === "chunk") apply(m);
-    else if (m.status === "model_not_trained") $("source").innerHTML = `<span class="err">model not trained</span>`;
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.status === "chunk") apply(m);
+      else if (m.status === "model_not_trained") $("source").innerHTML = `<span class="err">model not trained</span>`;
+      else if (m.status === "error") $("source").innerHTML = `<span class="err">${m.detail || "server error"}</span>`;
+    } catch (e) {
+      console.error("Message parse error", e);
+    }
+  };
+  ws.onerror = (ev) => {
+    console.error("WebSocket error", ev);
   };
   ws.onclose = () => stopMic();
 });

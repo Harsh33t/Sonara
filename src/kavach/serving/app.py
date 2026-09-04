@@ -462,12 +462,12 @@ async def stream(ws: WebSocket) -> None:
             pcm = np.frombuffer(data, dtype=np.float32)
             if source_rate != TARGET_SR:
                 pcm = resample(pcm, source_rate, TARGET_SR)
-            results = await asyncio.to_thread(session.push, pcm)
-            for result in results:
+            for result in session.push(pcm):
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:
         return
     except Exception as exc:  # noqa: BLE001 - report and close rather than hang the socket
+        logger.exception("WebSocket stream error: %s", exc)
         try:
             await ws.send_json({"status": "error", "detail": str(exc)})
         except Exception:  # noqa: BLE001, S110
