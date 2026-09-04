@@ -49,14 +49,24 @@ def load_audio(
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
             raise
+        if hasattr(path, "seek") and hasattr(path, "read"):
+            path.seek(0)
+            input_bytes = path.read()
+            input_arg = ["-i", "pipe:0"]
+        elif isinstance(path, (bytes, bytearray)):
+            input_bytes = bytes(path)
+            input_arg = ["-i", "pipe:0"]
+        else:
+            input_bytes = None
+            input_arg = ["-i", str(path)]
+
         cmd = [
             ffmpeg,
             "-y",
             "-loglevel",
             "error",
             "-hide_banner",
-            "-i",
-            str(path),
+            *input_arg,
             "-f",
             "f32le",
             "-ac",
@@ -65,7 +75,7 @@ def load_audio(
             str(target_sr or TARGET_SR),
             "-",
         ]
-        proc = subprocess.run(cmd, capture_output=True, check=True)
+        proc = subprocess.run(cmd, input=input_bytes, capture_output=True, check=True)
         audio = np.frombuffer(proc.stdout, dtype=np.float32)
         sr = target_sr or TARGET_SR
 
