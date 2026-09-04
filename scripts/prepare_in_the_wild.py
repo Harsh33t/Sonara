@@ -67,9 +67,7 @@ def download(raw_dir: Path) -> Path:
 
     raw_dir.mkdir(parents=True, exist_ok=True)
     print(f"downloading {HF_REPO}/{HF_FILE} (~7.6 GB, resumes if interrupted)")
-    path = Path(
-        hf_hub_download(HF_REPO, HF_FILE, repo_type="dataset", local_dir=str(raw_dir))
-    )
+    path = Path(hf_hub_download(HF_REPO, HF_FILE, repo_type="dataset", local_dir=str(raw_dir)))
     print(f"  archive: {path}  ({path.stat().st_size / 1024**3:.2f} GB)")
     return path
 

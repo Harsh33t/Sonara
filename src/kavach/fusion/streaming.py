@@ -43,7 +43,7 @@ from kavach.audio.chunker import DEFAULT_HOP_S
 from kavach.fusion.calibrate import to_logit
 
 DEFAULT_HALF_LIFE_S = 1.5
-DEFAULT_THRESHOLD = 0.9
+DEFAULT_THRESHOLD = 0.90
 DEFAULT_DWELL = 2
 
 
@@ -60,10 +60,10 @@ class RiskUpdate:
     """One step of the risk engine, tagged with where in the call it happened."""
 
     index: int
-    speech_s: float          # cumulative speech seconds behind this estimate
-    instant: float           # this chunk's own risk, unsmoothed
-    smoothed: float          # the number an operator would see
-    declared: bool           # the dwell has completed at or before this update
+    speech_s: float  # cumulative speech seconds behind this estimate
+    instant: float  # this chunk's own risk, unsmoothed
+    smoothed: float  # the number an operator would see
+    declared: bool  # the dwell has completed at or before this update
 
 
 class EmaRiskAggregator:
@@ -100,11 +100,11 @@ class EmaRiskAggregator:
         self.reset()
 
     def reset(self) -> None:
-        self._acc = 0.0        # decayed sum of log-odds
-        self._weight = 0.0     # decayed sum of the weights, for the bias correction
+        self._acc = 0.0  # decayed sum of log-odds
+        self._weight = 0.0  # decayed sum of the weights, for the bias correction
         self._speech_s = 0.0
         self._updates = 0
-        self._above = 0        # consecutive updates at or over the threshold
+        self._above = 0  # consecutive updates at or over the threshold
         self._declared_at: float | None = None
 
     # -- state ------------------------------------------------------------------------

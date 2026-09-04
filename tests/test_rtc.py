@@ -19,8 +19,9 @@ from kavach.serving import app as app_module
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(app_module, "_load", lambda: None)
-    app_module.STATE.update({"model": None, "extractor": None, "calibrator": None,
-                             "error": "not loaded in tests"})
+    app_module.STATE.update(
+        {"model": None, "extractor": None, "calibrator": None, "error": "not loaded in tests"}
+    )
     app_module.ROOMS.clear()
     with TestClient(app_module.app) as c:
         yield c
@@ -78,8 +79,7 @@ def test_rooms_do_not_leak_after_everyone_leaves(client):
 
 
 def test_separate_rooms_do_not_hear_each_other(client):
-    with client.websocket_connect("/rtc/alpha") as a, \
-         client.websocket_connect("/rtc/beta") as b:
+    with client.websocket_connect("/rtc/alpha") as a, client.websocket_connect("/rtc/beta") as b:
         a.receive_json()
         b.receive_json()
         a.send_text(json.dumps({"type": "offer", "sdp": "alpha-only"}))
@@ -93,6 +93,7 @@ def test_the_server_never_handles_media():
     fails - and it should, because peer-to-peer is the only version consistent with
     never storing call audio."""
     import inspect
+
     source = inspect.getsource(app_module.signalling)
     assert "receive_text" in source
     assert "receive_bytes" not in source

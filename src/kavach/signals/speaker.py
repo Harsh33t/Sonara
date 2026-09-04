@@ -71,9 +71,7 @@ class EcapaEmbedder:
         """Embedding for one utterance, L2-normalised. Shape (EMBEDDING_DIM,)."""
         return self.embed_batch([audio], sample_rate)[0]
 
-    def embed_batch(
-        self, batch: list[np.ndarray], sample_rate: int = TARGET_SR
-    ) -> np.ndarray:
+    def embed_batch(self, batch: list[np.ndarray], sample_rate: int = TARGET_SR) -> np.ndarray:
         """Embeddings for a list of equal-or-unequal length utterances.
 
         Shorter items are zero-padded to the longest and their true lengths passed to
@@ -179,19 +177,22 @@ class SpeakerConsistency:
         """
         if not self.enrollments:
             return SignalScore.unavailable(
-                self.name, NO_ENROLLMENT,
+                self.name,
+                NO_ENROLLMENT,
                 "no speaker has been enrolled; consistency is undefined",
             )
         if speaker_id is not None and speaker_id not in self.enrollments:
             return SignalScore.unavailable(
-                self.name, NO_ENROLLMENT,
+                self.name,
+                NO_ENROLLMENT,
                 f"speaker {speaker_id!r} is not enrolled",
             )
 
         flat = np.asarray(audio, dtype=np.float32).reshape(-1)
         if flat.size < MIN_AUDIO_SAMPLES:
             return SignalScore.unavailable(
-                self.name, INSUFFICIENT_AUDIO,
+                self.name,
+                INSUFFICIENT_AUDIO,
                 f"{flat.size / sample_rate:.2f}s of audio, need "
                 f"{MIN_AUDIO_SAMPLES / TARGET_SR:.1f}s",
             )
@@ -199,14 +200,10 @@ class SpeakerConsistency:
         embedding = self.embedder.embed(flat, sample_rate)
         return self.score_embedding(embedding, speaker_id)
 
-    def score_embedding(
-        self, embedding: np.ndarray, speaker_id: str | None = None
-    ) -> SignalScore:
+    def score_embedding(self, embedding: np.ndarray, speaker_id: str | None = None) -> SignalScore:
         """Score a precomputed embedding. Used by the batched offline evaluation."""
         if not self.enrollments:
-            return SignalScore.unavailable(
-                self.name, NO_ENROLLMENT, "no speaker has been enrolled"
-            )
+            return SignalScore.unavailable(self.name, NO_ENROLLMENT, "no speaker has been enrolled")
         if speaker_id is not None:
             if speaker_id not in self.enrollments:
                 return SignalScore.unavailable(
@@ -216,9 +213,7 @@ class SpeakerConsistency:
             similarity = enrollment.similarity(embedding)
         else:
             # No claimed identity: compare against the closest enrolled speaker.
-            best = max(
-                self.enrollments.values(), key=lambda e: e.similarity(embedding)
-            )
+            best = max(self.enrollments.values(), key=lambda e: e.similarity(embedding))
             enrollment, similarity = best, best.similarity(embedding)
 
         return SignalScore(

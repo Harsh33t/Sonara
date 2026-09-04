@@ -295,14 +295,19 @@ $("mic").addEventListener("click", async () => {
   if (ws) { stopMic(); return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
   } catch (e) {
     $("source").innerHTML = `<span class="err">microphone blocked</span> — allow access and try again`;
     return;
   }
   reset("listening…");
-  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  } catch (e) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  await ctx.resume();
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/stream");
   ws.binaryType = "arraybuffer";
 
@@ -310,18 +315,31 @@ $("mic").addEventListener("click", async () => {
     ws.send(JSON.stringify({ type: "config", sample_rate: ctx.sampleRate }));
     const src = ctx.createMediaStreamSource(stream);
     node = ctx.createScriptProcessor(4096, 1, 1);
+    // Route through a gain node of 0 to avoid howling/speaker feedback while keeping ScriptProcessor active
+    const silence = ctx.createGain();
+    silence.gain.value = 0;
     node.onaudioprocess = (ev) => {
       if (!ws || ws.readyState !== 1) return;
       ws.send(new Float32Array(ev.inputBuffer.getChannelData(0)).buffer);
     };
-    src.connect(node); node.connect(ctx.destination);
+    src.connect(node);
+    node.connect(silence);
+    silence.connect(ctx.destination);
     $("mic").textContent = "Stop microphone";
     $("mic").classList.add("stop");
   };
   ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
-    if (m.status === "chunk") apply(m);
-    else if (m.status === "model_not_trained") $("source").innerHTML = `<span class="err">model not trained</span>`;
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.status === "chunk") apply(m);
+      else if (m.status === "model_not_trained") $("source").innerHTML = `<span class="err">model not trained</span>`;
+      else if (m.status === "error") $("source").innerHTML = `<span class="err">${m.detail || "server error"}</span>`;
+    } catch (e) {
+      console.error("Message parse error", e);
+    }
+  };
+  ws.onerror = (ev) => {
+    console.error("WebSocket error", ev);
   };
   ws.onclose = () => stopMic();
 });

@@ -30,40 +30,73 @@ from dataclasses import dataclass, field
 # rather than hits.
 PATTERNS: dict[str, tuple[str, ...]] = {
     "payment": (
-        r"\btransfer(?:ring|red)?\b", r"\bsend (?:me )?(?:the )?money\b", r"\bwire\b",
-        r"\bpay(?:ment)?\b", r"\bupi\b", r"\bgift card\b", r"\bbitcoin\b|\bcrypto\b",
-        r"\b(?:rs\.?|inr|₹|\$|£)\s?\d", r"\b\d+\s?(?:thousand|lakh|crore|k)\b",
-        r"\baccount number\b", r"\bifsc\b",
+        r"\btransfer(?:ring|red)?\b",
+        r"\bsend (?:me )?(?:the )?money\b",
+        r"\bwire\b",
+        r"\bpay(?:ment)?\b",
+        r"\bupi\b",
+        r"\bgift card\b",
+        r"\bbitcoin\b|\bcrypto\b",
+        r"\b(?:rs\.?|inr|₹|\$|£)\s?\d",
+        r"\b\d+\s?(?:thousand|lakh|crore|k)\b",
+        r"\baccount number\b",
+        r"\bifsc\b",
     ),
     "urgency": (
-        r"\bright now\b", r"\bimmediately\b", r"\burgent(?:ly)?\b", r"\bquickly\b",
-        r"\bno time\b", r"\bbefore .{0,20}(?:closes|expires|too late)\b",
-        r"\bwithin (?:the next )?(?:\d+|a few) (?:minutes|hours)\b", r"\bhurry\b",
+        r"\bright now\b",
+        r"\bimmediately\b",
+        r"\burgent(?:ly)?\b",
+        r"\bquickly\b",
+        r"\bno time\b",
+        r"\bbefore .{0,20}(?:closes|expires|too late)\b",
+        r"\bwithin (?:the next )?(?:\d+|a few) (?:minutes|hours)\b",
+        r"\bhurry\b",
         r"\blast chance\b",
     ),
     "secrecy": (
-        r"\bdon'?t tell\b", r"\bdo not tell\b", r"\bbetween (?:you and me|us)\b",
-        r"\bkeep (?:this|it) (?:quiet|secret|between)\b", r"\bdon'?t mention\b",
+        r"\bdon'?t tell\b",
+        r"\bdo not tell\b",
+        r"\bbetween (?:you and me|us)\b",
+        r"\bkeep (?:this|it) (?:quiet|secret|between)\b",
+        r"\bdon'?t mention\b",
         r"\bnobody (?:else )?(?:needs to|should) know\b",
     ),
     "credentials": (
-        r"\botp\b", r"\bone[- ]time (?:password|code|pin)\b", r"\bpin\b",
-        r"\bcvv\b", r"\bpassword\b", r"\bverification code\b",
+        r"\botp\b",
+        r"\bone[- ]time (?:password|code|pin)\b",
+        r"\bpin\b",
+        r"\bcvv\b",
+        r"\bpassword\b",
+        r"\bverification code\b",
         r"\bread (?:me |out )?the code\b",
     ),
     "authority": (
-        r"\bthis is the bank\b", r"\bfrom the bank\b", r"\bpolice\b", r"\bcustoms\b",
-        r"\bincome tax\b", r"\bcyber ?crime\b", r"\barrest(?:ed|ing|_warrant)?\b",
-        r"\blegal action\b", r"\bfraud department\b",
+        r"\bthis is the bank\b",
+        r"\bfrom the bank\b",
+        r"\bpolice\b",
+        r"\bcustoms\b",
+        r"\bincome tax\b",
+        r"\bcyber ?crime\b",
+        r"\barrest(?:ed|ing|_warrant)?\b",
+        r"\blegal action\b",
+        r"\bfraud department\b",
     ),
     "distress": (
-        r"\bin trouble\b", r"\baccident\b", r"\bhospital\b", r"\bemergency\b",
-        r"\bstranded\b", r"\bi(?:'|')?m scared\b", r"\bplease help me\b",
+        r"\bin trouble\b",
+        r"\baccident\b",
+        r"\bhospital\b",
+        r"\bemergency\b",
+        r"\bstranded\b",
+        r"\bi(?:'|')?m scared\b",
+        r"\bplease help me\b",
     ),
     "avoid_verification": (
-        r"\bdon'?t (?:call|ring) (?:me |them )?back\b", r"\bcan'?t talk long\b",
-        r"\bno time to (?:check|verify|confirm)\b", r"\bmy phone (?:is )?(?:dying|broken)\b",
-        r"\bthis is a (?:different|new) number\b", r"\bdon'?t hang up\b",
+        r"\bdon'?t (?:call|ring) (?:me |them )?back\b",
+        r"\bcan'?t talk long\b",
+        r"\bno time to (?:check|verify|confirm)\b",
+        r"\bmy phone (?:is )?(?:dying|broken)\b",
+        r"\bthis is a (?:different|new) number\b",
+        r"\bdon'?t hang up\b",
     ),
 }
 
@@ -102,7 +135,7 @@ class MarkerReport:
 
     markers: list[Marker]
     families: list[str]
-    level: str                 # none | notable | elevated | high
+    level: str  # none | notable | elevated | high
     rationale: list[str]
     caveat: str = (
         "This describes the request, not the voice. A genuine caller in a real emergency "
@@ -169,5 +202,4 @@ def assess(transcript: str) -> MarkerReport:
     else:
         level = "none"
 
-    return MarkerReport(markers=markers, families=families, level=level,
-                        rationale=rationale)
+    return MarkerReport(markers=markers, families=families, level=level, rationale=rationale)

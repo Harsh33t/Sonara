@@ -36,13 +36,17 @@ CONDITION_TITLES = {
 
 def main() -> int:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     parser = argparse.ArgumentParser(description="Plot demo risk trajectories")
-    parser.add_argument("--reports", nargs="+",
-                        default=["clean", "codec_unseen"],
-                        help="condition names; reads demo_call_<name>.json")
+    parser.add_argument(
+        "--reports",
+        nargs="+",
+        default=["clean", "codec_unseen"],
+        help="condition names; reads demo_call_<name>.json",
+    )
     parser.add_argument("--report-dir", default=None)
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
@@ -55,8 +59,7 @@ def main() -> int:
         path = report_dir / f"demo_call_{name}.json"
         if not path.exists():
             raise SystemExit(
-                f"{path} not found; run scripts/demo_call.py --condition {name} "
-                f"--out {path} first"
+                f"{path} not found; run scripts/demo_call.py --condition {name} --out {path} first"
             )
         panels.append((name, json.loads(path.read_text(encoding="utf-8"))))
 
@@ -76,11 +79,12 @@ def main() -> int:
             smoothed = [r[2] for r in rows]
             clone = "clone" in result["file"].lower()
             ax.plot(
-                times, smoothed,
+                times,
+                smoothed,
                 color="#c62828" if clone else "#2e7d32",
                 lw=2.2,
                 label=f"{'cloned voice' if clone else 'genuine caller'} "
-                      f"- peak {result['peak_risk']:.2f}, {result['band'].lower()}",
+                f"- peak {result['peak_risk']:.2f}, {result['band'].lower()}",
             )
 
         ax.set_title(CONDITION_TITLES.get(name, name))
@@ -98,10 +102,13 @@ def main() -> int:
         fontsize=12,
     )
     fig.text(
-        0.5, 0.005,
+        0.5,
+        0.005,
         "Real scores from models_store/codec_augmented on Avi's voice and an F5-TTS clone "
         "of it. The system recommends verification, never rejection.",
-        ha="center", fontsize=7.5, color="#555555",
+        ha="center",
+        fontsize=7.5,
+        color="#555555",
     )
     fig.tight_layout(rect=(0, 0.03, 1, 0.95))
     out.parent.mkdir(parents=True, exist_ok=True)

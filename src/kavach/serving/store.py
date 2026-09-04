@@ -117,9 +117,17 @@ class CallStore:
                     semantic_level, semantic_detail, stores_transcript)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
-                    record.id, record.started_at, record.label, record.duration_s,
-                    record.windows, record.speech_s, record.peak_risk, record.final_risk,
-                    record.band, record.declared_at_s, record.challenge_verdict,
+                    record.id,
+                    record.started_at,
+                    record.label,
+                    record.duration_s,
+                    record.windows,
+                    record.speech_s,
+                    record.peak_risk,
+                    record.final_risk,
+                    record.band,
+                    record.declared_at_s,
+                    record.challenge_verdict,
                     json.dumps(self._scrub(record.challenge_detail)),
                     record.semantic_level,
                     json.dumps(self._scrub(record.semantic_detail)),
@@ -168,9 +176,7 @@ class CallStore:
     def counts(self) -> dict[str, int]:
         """Band tallies for the console header."""
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT band, COUNT(*) AS n FROM calls GROUP BY band"
-            ).fetchall()
+            rows = conn.execute("SELECT band, COUNT(*) AS n FROM calls GROUP BY band").fetchall()
         return {(r["band"] or "unscored"): r["n"] for r in rows}
 
     def clear(self) -> None:

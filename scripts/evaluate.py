@@ -77,37 +77,36 @@ def describe_corpus(manifest) -> str:
 
 def render_method(args, manifest) -> str:
     """The caveats that keep every number in this report honestly readable."""
-    return "\n".join([
-        "## Method and caveats",
-        "",
-        (
-            f"- Split `{args.split}`, {len(manifest)} utterances. "
-            f"{describe_corpus(manifest)}"
-        ),
-        (
-            "- Each utterance is scored on a **deterministic 4 s centre crop**, not the "
-            "full utterance. Identical across models so the comparison is fair, but it is "
-            "not full-utterance scoring."
-        ),
-        (
-            "- min-tDCF uses a **fixed ASV operating point**, not the organisers' per-trial "
-            "score file. Do not present it as the official metric."
-        ),
-        (
-            f"- The `codec` condition draws from the pool seeded {TRAINING_POOL_SEED}, which "
-            "is **the same pool a codec-augmented model trains on**. Its EER is therefore "
-            "*matched-channel*: unseen attacks and unseen speakers, but seen codec "
-            "configurations, and an optimistic estimate for an arbitrary carrier path. Each "
-            "`codec_unseen*` condition uses a different seed, so those paths are genuinely "
-            "held out - quote those."
-        ),
-        (
-            "- A held-out pool differs in its channel *configurations* (bitrate, packet "
-            "loss, burst length, concealment, SNR, hum), not in its codec families: there "
-            "are only six real telephony families and both pools sample from them. This "
-            "measures generalisation to unseen channel conditions, not to an unseen codec."
-        ),
-    ])
+    return "\n".join(
+        [
+            "## Method and caveats",
+            "",
+            (f"- Split `{args.split}`, {len(manifest)} utterances. {describe_corpus(manifest)}"),
+            (
+                "- Each utterance is scored on a **deterministic 4 s centre crop**, not the "
+                "full utterance. Identical across models so the comparison is fair, but it is "
+                "not full-utterance scoring."
+            ),
+            (
+                "- min-tDCF uses a **fixed ASV operating point**, not the organisers' per-trial "
+                "score file. Do not present it as the official metric."
+            ),
+            (
+                f"- The `codec` condition draws from the pool seeded {TRAINING_POOL_SEED}, which "
+                "is **the same pool a codec-augmented model trains on**. Its EER is therefore "
+                "*matched-channel*: unseen attacks and unseen speakers, but seen codec "
+                "configurations, and an optimistic estimate for an arbitrary carrier path. Each "
+                "`codec_unseen*` condition uses a different seed, so those paths are genuinely "
+                "held out - quote those."
+            ),
+            (
+                "- A held-out pool differs in its channel *configurations* (bitrate, packet "
+                "loss, burst length, concealment, SNR, hum), not in its codec families: there "
+                "are only six real telephony families and both pools sample from them. This "
+                "measures generalisation to unseen channel conditions, not to an unseen codec."
+            ),
+        ]
+    )
 
 
 def pool_difficulty(pool) -> str:
@@ -142,8 +141,10 @@ def render_pools(condition_names: list[str]) -> str:
             continue
         seen.add(condition.pool_seed)
         pool = build_augmentation_pool(8, condition.pool_seed)
-        status = "held out - unseen in training" if condition.is_held_out else (
-            "matched - this is the training pool"
+        status = (
+            "held out - unseen in training"
+            if condition.is_held_out
+            else ("matched - this is the training pool")
         )
         sections.append(
             "\n".join(
@@ -165,28 +166,33 @@ def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Kavach evaluation matrix")
     parser.add_argument("--checkpoint", action="append", required=True, help="name=path")
-    parser.add_argument("--conditions", nargs="+", default=["clean", "codec"],
-                        choices=sorted(CONDITIONS))
+    parser.add_argument(
+        "--conditions", nargs="+", default=["clean", "codec"], choices=sorted(CONDITIONS)
+    )
     parser.add_argument("--split", default="test", choices=["train", "validation", "test"])
     parser.add_argument("--manifest", default=None)
     parser.add_argument("--out-dir", default=None)
     parser.add_argument(
-        "--cache-root", default=None,
+        "--cache-root",
+        default=None,
         help="root for degradation caches; give each corpus its own (default data/cache)",
     )
     parser.add_argument("--limit", type=int, default=None, help="subsample for a quick check")
     parser.add_argument(
-        "--save-scores", action="store_true",
+        "--save-scores",
+        action="store_true",
         help="write per-utterance scores to parquet, which Phase 4 fusion needs to align "
-             "this model's output with the secondary signals on the same utterances",
+        "this model's output with the secondary signals on the same utterances",
     )
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--workers", type=int, default=12)
     parser.add_argument("--bootstrap", type=int, default=500)
     args = parser.parse_args()
 
-    manifest_path = Path(args.manifest) if args.manifest else (
-        data_dir() / "processed" / "asvspoof2019" / "manifest.csv"
+    manifest_path = (
+        Path(args.manifest)
+        if args.manifest
+        else (data_dir() / "processed" / "asvspoof2019" / "manifest.csv")
     )
     manifest = Manifest.load(manifest_path).for_split(args.split)
     if args.limit:
@@ -213,8 +219,10 @@ def main() -> int:
         condition = CONDITIONS[condition_name]
         cache_path = condition_cache_dir(condition, cache_root)
         tag = "HELD OUT" if condition.is_held_out else ("matched" if condition.augment else "-")
-        print(f"  {condition_name:<15} pool seed {condition.pool_seed:<9} {tag:<9} "
-              f"cache {cache_path.name if cache_path else '(none needed)'}")
+        print(
+            f"  {condition_name:<15} pool seed {condition.pool_seed:<9} {tag:<9} "
+            f"cache {cache_path.name if cache_path else '(none needed)'}"
+        )
     print()
 
     extractor = None
@@ -231,8 +239,13 @@ def main() -> int:
             condition = CONDITIONS[condition_name]
             started = time.perf_counter()
             scores, labels, systems, utt_ids = score_model(
-                model, extractor, manifest, condition, cache_root=cache_root,
-                batch_size=args.batch_size, workers=args.workers,
+                model,
+                extractor,
+                manifest,
+                condition,
+                cache_root=cache_root,
+                batch_size=args.batch_size,
+                workers=args.workers,
             )
             cell = build_cell(name, condition, scores, labels, systems, bootstrap=args.bootstrap)
             cells.append(cell)
@@ -243,32 +256,36 @@ def main() -> int:
                 # The corpus tag matters: two corpora share split and condition names,
                 # and without it a second run silently overwrites the first one's scores.
                 score_path = (
-                    out_dir
-                    / f"scores_{corpus_tag}_{name}_{args.split}_{condition_name}.parquet"
+                    out_dir / f"scores_{corpus_tag}_{name}_{args.split}_{condition_name}.parquet"
                 )
-                pd.DataFrame({
-                    "utt_id": list(utt_ids),
-                    "system_id": systems,
-                    "label": labels.astype(int),
-                    "score": scores.astype(float),
-                }).to_parquet(score_path, index=False)
+                pd.DataFrame(
+                    {
+                        "utt_id": list(utt_ids),
+                        "system_id": systems,
+                        "label": labels.astype(int),
+                        "score": scores.astype(float),
+                    }
+                ).to_parquet(score_path, index=False)
             lo, hi = cell.eer_ci
-            print(f"  {condition_name:<15} EER {cell.eer_pct:6.2f}%  "
-                  f"[{lo * 100:.2f}-{hi * 100:.2f}]  min-tDCF {cell.min_tdcf:.4f}  "
-                  f"({time.perf_counter() - started:.0f}s)", flush=True)
+            print(
+                f"  {condition_name:<15} EER {cell.eer_pct:6.2f}%  "
+                f"[{lo * 100:.2f}-{hi * 100:.2f}]  min-tDCF {cell.min_tdcf:.4f}  "
+                f"({time.perf_counter() - started:.0f}s)",
+                flush=True,
+            )
 
     matrix = render_matrix(cells)
     attacks = render_per_attack(cells)
 
-    method = "\n\n".join(
-        [render_method(args, manifest), render_pools(args.conditions)]
-    ).strip()
+    method = "\n\n".join([render_method(args, manifest), render_pools(args.conditions)]).strip()
 
     report = "\n\n".join(
         [
             "# Kavach evaluation report",
-            (f"Split: `{args.split}` ({len(manifest)} utterances). "
-            f"min-tDCF uses a fixed ASV operating point, not the official per-trial score file."),
+            (
+                f"Split: `{args.split}` ({len(manifest)} utterances). "
+                f"min-tDCF uses a fixed ASV operating point, not the official per-trial score file."
+            ),
             "## Codec matrix",
             matrix,
             method,
