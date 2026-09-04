@@ -81,6 +81,27 @@ refused before any permission prompt appears - which presents as "microphone blo
 rather than "permission denied". Keys are gitignored; regenerate with `certs/openssl.cnf`.
 Warm the model with one `/analyze` before demoing: cold start is 700-1500 ms.
 
+**Getting a second device connected.** Four things stack up and each is individually
+reasonable: `getUserMedia` needs HTTPS; no public CA will certify a private IP, so the
+certificate must be self-signed and warns once per device; that certificate names exact
+IPs, which change whenever the network does; and this machine is on several networks at
+once and cannot tell which one the phone is on. Then Windows Firewall and venue client
+isolation sit on top.
+
+Two routes, and **use the tunnel on demo day**:
+
+```powershell
+# One public link, real certificate, no firewall, works over mobile data.
+# cloudflared is already installed. The URL is random and changes every restart.
+cloudflared tunnel --url https://127.0.0.1:8443 --no-tls-verify
+```
+
+Media stays peer-to-peer; only the page and the signalling cross Cloudflare. The tunnel is
+useless without internet, so keep the LAN path as the fallback: run
+`uv run python scripts/make_cert.py` to regenerate the certificate for whatever interfaces
+are live now, restart, and open the address matching the phone's network — the call page
+lists every candidate because the machine's default route is often not the right one.
+
 **Demo-day warnings.** Hostel and venue wifi often has client isolation, which blocks both
 the page and the peer-to-peer audio; bring a phone hotspot. Two browser tabs on one laptop
 is the fallback and is still a real call. Individually only 1 of 6 clone clips fires, so

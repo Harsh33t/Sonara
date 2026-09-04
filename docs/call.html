@@ -142,11 +142,13 @@
   </div>
 
   <div class="join" id="joinCard">
-    <div>
-      <div class="k">Open this on the other device</div>
-      <div class="url" id="joinUrl">…</div>
-      <div class="why">Same room name on both. Accept the certificate warning once —
-        it is self-signed, and microphone access is impossible without HTTPS.</div>
+    <div style="flex:1 1 320px">
+      <div class="k">Open one of these on the other device</div>
+      <div id="joinUrls"></div>
+      <div class="why">Pick the one on the <b>same network as that device</b> — a phone on
+        your hotspot needs the hotspot address, not the wired one. Same room name on both.
+        Accept the certificate warning once: it is self-signed, and microphone access is
+        impossible without HTTPS.</div>
     </div>
     <div id="qr"></div>
   </div>
@@ -283,23 +285,34 @@ function status(text, cls) { $("state").innerHTML = `<span class="dot ${cls||""}
 
 // Tell the operator where to point the second device, using the interface the OS would
 // actually route from rather than whichever adapter enumerates first.
+// Every candidate, not just the first. The machine's default route goes to whichever
+// interface reaches the internet, which is not necessarily the one the phone is on - a
+// laptop wired to a router while the phone sits on a hotspot is exactly that case, and
+// showing only the routable address sends the phone to an address it cannot reach.
 async function showJoinUrl() {
-  const room = ($("room").value || "kavach").trim();
-  let host = location.host;
+  let addresses = [];
   try {
     const j = await (await fetch("/net")).json();
-    if (j.addresses && j.addresses.length && location.hostname.startsWith("127.")) {
-      host = `${j.addresses[0]}:${location.port}`;
-    }
+    addresses = j.addresses || [];
   } catch (e) { /* fall back to whatever host we were opened on */ }
-  const url = `${location.protocol}//${host}/call`;
-  $("joinUrl").textContent = url;
+  if (!addresses.length) addresses = [location.hostname];
+
+  const urls = addresses.map((a) => `${location.protocol}//${a}:${location.port}/call`);
+  $("joinUrls").innerHTML = urls
+    .map((u, i) => `<div class="url" data-url="${u}" style="cursor:pointer"
+         title="click to show its QR code">${u}${i === 0 ? "" : ""}</div>`)
+    .join("");
+  document.querySelectorAll("#joinUrls .url").forEach((el) =>
+    el.addEventListener("click", () => renderQr(el.dataset.url)));
+  renderQr(urls[0]);
+}
+
+function renderQr(url) {
   const box = $("qr");
   box.innerHTML = "";
-  if (window.QRCode) {
-    try { new QRCode(box, { text: url, width: 108, height: 108, correctLevel: QRCode.CorrectLevel.M }); }
-    catch (e) { /* offline: the printed URL is enough */ }
-  }
+  if (!window.QRCode) return;   // offline: the printed URLs are enough
+  try { new QRCode(box, { text: url, width: 108, height: 108, correctLevel: QRCode.CorrectLevel.M }); }
+  catch (e) { /* nothing to show, the URLs are still readable */ }
 }
 
 $("testTone").addEventListener("click", () => {
