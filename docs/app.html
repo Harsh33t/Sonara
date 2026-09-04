@@ -1142,9 +1142,9 @@ async function pollHealth() {
       setEngineBanner('ready', `Engine ready`, `${h.checkpoint} · epoch ${h.epoch} · EER ${h.dev_eer}`);
       setNavDot('green');
       setGnavStatus(`<b>${h.checkpoint}</b> · ep ${h.epoch}`);
-      $('btn-mic').disabled = false;
-      $('btn-issue').disabled = false;
-      $('btn-sem-run').disabled = false;
+      if ($('btn-mic')) $('btn-mic').disabled = false;
+      if ($('btn-issue')) $('btn-issue').disabled = false;
+      if ($('btn-sem-run')) $('btn-sem-run').disabled = false;
       setLiveIdle();
     } else {
       ENGINE.status = 'error';
@@ -1153,8 +1153,8 @@ async function pollHealth() {
       setGnavStatus('engine unavailable');
       setLiveError(h.detail || h.status);
     }
-    refreshEngineSettings();
-    refreshTranscriptStatus();
+    if ($('engine-settings-rows')) refreshEngineSettings();
+    if ($('settings-transcripts')) refreshTranscriptStatus();
   } catch (e) {
     ENGINE.status = 'error';
     setEngineBanner('error', 'Cannot reach server', 'Is uvicorn running?');
@@ -1773,40 +1773,6 @@ window.addEventListener('error', e => {
 window.addEventListener('unhandledrejection', e => {
   toast(`Async error: ${e.reason?.message||e.reason}`, 'error', 5000);
 });
-
-/* ── Health Check ─────────────────────────────────────── */
-async function pollHealth() {
-  try {
-    const res = await fetch('/health');
-    const h = await res.json();
-    const ready = h.status === 'ready';
-    if (ready) {
-      if ($('gnav-dot')) $('gnav-dot').className = '';
-      if ($('gnav-status')) $('gnav-status').textContent = 'engine ready';
-      if ($('engine-banner')) $('engine-banner').className = 'ready';
-      if ($('banner-text')) $('banner-text').textContent = 'Engine online';
-      if ($('banner-meta')) $('banner-meta').textContent = `${h.checkpoint || 'best.pt'} · epoch ${h.epoch ?? 23} · ${h.calibrator || 'fused'}`;
-      if ($('btn-mic')) $('btn-mic').disabled = false;
-      if (liveState === 'connecting' || liveState === 'engine_unavailable') {
-        setLiveIdle();
-      }
-    } else {
-      if ($('gnav-dot')) $('gnav-dot').className = 'dim';
-      if ($('gnav-status')) $('gnav-status').textContent = 'engine offline';
-      if ($('engine-banner')) $('engine-banner').className = 'error';
-      if ($('banner-text')) $('banner-text').textContent = h.detail || 'Model not loaded';
-      if ($('btn-mic')) $('btn-mic').disabled = true;
-      setLiveError(h.detail || 'Model not loaded');
-    }
-  } catch (err) {
-    if ($('gnav-dot')) $('gnav-dot').className = 'dim';
-    if ($('gnav-status')) $('gnav-status').textContent = 'server unreachable';
-    if ($('engine-banner')) $('engine-banner').className = 'error';
-    if ($('banner-text')) $('banner-text').textContent = 'Server unreachable';
-    if ($('btn-mic')) $('btn-mic').disabled = true;
-    setLiveError('Server unreachable — check uvicorn process');
-  }
-}
 
 /* ── Boot ─────────────────────────────────────────────── */
 pollHealth();
