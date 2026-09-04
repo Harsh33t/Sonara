@@ -316,10 +316,16 @@ uv run python scripts/evaluate.py `
   | condition | EER | mean cosine (bonafide / spoof) |
   | --- | --- | --- |
   | clean | **35.55%** [35.04–36.08] | 0.601 / 0.524 |
+  | codec (telephony) | **42.46%** [41.82–43.03] | 0.583 / 0.546 |
 
-  52 of 54 speakers enrolled, 31,462 trials. Compare prosody's 44% (near chance) on the
-  same corpus. It is weak standalone but genuinely informative, and it is cross-domain
-  twice over — ECAPA was trained on VoxCeleb, neither of our corpora.
+  52 of 54 speakers enrolled, 31,462 trials each. Compare prosody's 44% (near chance) on
+  the same corpus. It is weak standalone but genuinely informative, and cross-domain twice
+  over — ECAPA was trained on VoxCeleb, neither of our corpora.
+
+  **It degrades badly under telephony**, 35.55% → 42.46%. ECAPA is a wideband model and an
+  8 kHz path strips the speaker detail it depends on. That matters for the demo, which is
+  a phone call: the signal is strongest exactly where Kavach does not operate. A
+  telephony-adapted or codec-augmented speaker embedding is the obvious follow-up.
 
 ### Avi's voice clips — status
 
