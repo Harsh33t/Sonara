@@ -303,6 +303,7 @@ $("mic").addEventListener("click", async () => {
   }
   reset("listening…");
   ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/stream");
   ws.binaryType = "arraybuffer";
 

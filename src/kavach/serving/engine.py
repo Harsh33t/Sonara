@@ -167,7 +167,7 @@ class StreamingSession:
         if hasattr(self.calibrator, "signals") and "prosody" in self.calibrator.signals:
             if self.prosody_scorer is not None and speech_s >= 0.4:
                 try:
-                    p_feats = extract_prosody(chunk.samples, self.sample_rate)
+                    p_feats = extract_prosody(chunk.samples, self.sample_rate, method="yin")
                     p_score = float(self.prosody_scorer.predict_proba(pd.DataFrame([p_feats]))[0])
                     row["prosody"] = p_score
                 except Exception:  # noqa: BLE001

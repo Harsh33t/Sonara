@@ -462,7 +462,8 @@ async def stream(ws: WebSocket) -> None:
             pcm = np.frombuffer(data, dtype=np.float32)
             if source_rate != TARGET_SR:
                 pcm = resample(pcm, source_rate, TARGET_SR)
-            for result in session.push(pcm):
+            results = await asyncio.to_thread(session.push, pcm)
+            for result in results:
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:
         return
