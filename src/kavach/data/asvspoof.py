@@ -196,8 +196,19 @@ def check_integrity(manifest: Manifest, strict_counts: bool = True) -> Integrity
             f"attacks disjoint: train/dev {sorted(train_attacks)}, eval {sorted(test_attacks)}"
         )
 
-    if train_attacks and not train_attacks <= KNOWN_ATTACKS:
-        problems.append(f"unexpected training attacks: {sorted(train_attacks - KNOWN_ATTACKS)}")
+    # An ASVspoof A-code in training that is not one of A01-A06 means the split boundary
+    # has moved and the corpus is not what it claims to be. A non-A-code means locally
+    # generated material was added deliberately - which is the point of the modern-spoof
+    # work - and the invariant that matters for it, that it never appears in eval, is the
+    # leakage check above.
+    unexpected = {
+        s for s in train_attacks - KNOWN_ATTACKS if s.startswith("A") and s[1:].isdigit()
+    }
+    if unexpected:
+        problems.append(f"unexpected ASVspoof training attacks: {sorted(unexpected)}")
+    added = sorted(train_attacks - KNOWN_ATTACKS - unexpected)
+    if added:
+        notes.append(f"locally generated training systems: {added}")
     if test_attacks and not test_attacks <= UNSEEN_ATTACKS:
         problems.append(f"unexpected eval attacks: {sorted(test_attacks - UNSEEN_ATTACKS)}")
 

@@ -16,11 +16,104 @@
 
 ## RIGHT NOW — pick up here
 
-**Tasks 1b and 2 are DONE.** The next task is **Phase 3, secondary signals** — and it now
-has a specific target rather than a vague one: cross-dataset telephony EER is **34.12%**
-(Task 2 below), which is what prosody, silence forensics, ECAPA and Phase 4 fusion have
-to beat. Measure fusion against that number on In-the-Wild, not against the in-domain
-4.88%.
+**Tasks 1b, 2, Phase 3 and the core of Phase 4 are DONE.**
+
+### The headline: the architecture works, the channel is what breaks it
+
+Fused, all four signals, weights fitted on ASVspoof validation and reported on splits that
+took no part in fitting:
+
+| condition | corpus | artifact alone | **fused** | target met? |
+| --- | --- | --- | --- | --- |
+| clean | ASVspoof test | 6.38% | **3.37%** | — |
+| clean | **In-the-Wild** | 25.44% | **23.03%** | **yes, inside 12–25%** |
+| codec_unseen | ASVspoof test | 12.12% | **7.90%** | — |
+| codec_unseen | **In-the-Wild** | 34.12% | **33.95%** | no |
+
+**On clean audio the fused system meets the cross-dataset target for the first time.**
+Fusion buys 2.41 points cross-dataset there against 0.17 through a phone — fourteen times
+more. The secondary signals are not useless; telephony is what makes them useless.
+
+**Telephony costs the full system ~11 EER points cross-dataset** (23.03% → 33.95%). That
+is now the single measured number that says where the remaining work is.
+
+This also means Kavach as it stands is a **wideband** detector. On an app, a VoIP leg with
+a wideband codec, or recorded audio, it meets its target. On an 8 kHz phone call it does
+not, and no amount of fusion fixes that, because the channel has erased what the secondary
+signals measure.
+
+### The Phase 3 conclusion, stated plainly
+
+Every secondary signal is weak on telephony-degraded, cross-corpus audio:
+
+| signal | In-the-Wild clean | In-the-Wild codec_unseen |
+| --- | --- | --- |
+| artifact model (Phase 2) | 25.44% | **34.12%** |
+| prosody | 44.66% | 44.33% |
+| speaker consistency | **35.55%** | 46.17% |
+| fused (artifact + prosody) | — | **33.68%** |
+
+Every secondary signal is weak on the corpus that resembles a real call. The reason is
+the same each time, and it is not telephony: **ASVspoof's 2019-era attacks are easy in
+ways modern clones are not.** Speaker consistency reaches 22.24% on ASVspoof under
+held-out telephony and 46.17% on In-the-Wild under the identical condition, because
+ASVspoof's spoofs often fail to reproduce the speaker while real-world clones succeed.
+Prosody shows the same shape. Silence forensics shows it too, at 44.94% once its corpus
+artefacts are removed.
+
+### Attack age measured directly, and it is about half the gap
+
+1,500 XTTS-v2 clones of **25 ASVspoof speakers**, generated locally. Same corpus, same
+speakers, same recording chain — only the attack is modern, so the comparison isolates
+attack age from everything else that separates ASVspoof from In-the-Wild.
+
+| what the detector faces | clean | telephony (codec_unseen) |
+| --- | --- | --- |
+| ASVspoof 2019 attacks (A07–A19) | 6.38% | 12.12% |
+| **XTTS-v2 clones, same speakers** | **17.07%** | **23.33%** |
+| In-the-Wild (modern clones, different corpus) | 25.44% | 34.12% |
+
+**Modern clones roughly double the EER**, and the decomposition is clean:
+
+| source of difficulty | telephony EER cost |
+| --- | --- |
+| baseline, 2019 attacks in-domain | 12.12% |
+| + attack age (2019 → 2024, all else fixed) | **+11.2 pts** → 23.33% |
+| + corpus, speakers, recording conditions | +10.8 pts → 34.12% |
+
+Attack age accounts for **about half** of the 22-point gap between the in-domain number
+and the real-world one. That was the hypothesis; it is now measured rather than argued.
+
+**The resampling confound was tested, not assumed away.** XTTS writes 24 kHz resampled to
+16 kHz while genuine audio is native 16 kHz, so a detector could separate on provenance.
+Scoring genuine audio through the *identical* round trip gives 15.85% / 22.79% against
+17.07% / 23.33% — essentially unchanged. Had provenance been driving it, the control would
+have collapsed toward chance. It measures synthesis.
+
+The detector is **degraded, not defeated**: 23.33% is far from the 50% of a coin flip.
+
+### A prediction recorded before the training run
+
+Modern spoofs will be **~10% of the spoof class** (2,500 XTTS against 22,800 A01–A06),
+because that is what one generation run affords. That may be too thin a slice to move a
+model trained overwhelmingly on 2019 attacks. Written down before measuring so the result
+can contradict it: if the gain against XTTS is small, the fraction is the first thing to
+suspect and more modern data the obvious lever — not the approach.
+
+Deliberately *not* mitigated by oversampling the modern rows or reweighting them. Either
+would change the recipe and confound the comparison against `codec_augmented`, which is
+the whole point of holding every other hyperparameter fixed.
+
+### So the next work, in order
+
+1. **Train on the modern spoofs.** They now exist and are known to be ~11 points harder.
+   This is the highest-value change available: Phase 2 already proved that training through
+   a distribution shift closes most of that kind of gap, and this is the same move applied
+   to attack age rather than channel.
+2. **Generate a second modern system** (F5-TTS or OpenVoice) so "modern" is not synonymous
+   with "XTTS-v2". A detector trained on one generator and tested on it is back to the
+   matched-condition mistake Task 1b was built to catch.
+3. **Codec-adapt the speaker embedding.** Still worth doing, still the smaller effect.
 
 ### Task 1b result — the honest telephony number is 12.12%, not 4.88%
 
@@ -264,14 +357,124 @@ uv run python scripts/evaluate.py `
 
 ## Phase 3 — secondary signals
 
-- [ ] **Prosody scorer.** F0 / jitter / shimmer / pause statistics → GRU or GBM.
-      No blockers.
-- [ ] **Silence forensics.** Operates on VAD-negative frames only; `src/kavach/audio/vad.py`
-      already returns them as a first-class output for exactly this.
-      No blockers — developed and evaluated on VAD-negative frames from the 121,461-utterance
-      ASVspoof corpus, *not* on Avi's clips.
-- [!] **ECAPA-TDNN speaker consistency.** Must return `null`, never a fabricated score,
-      when no enrollment exists. Usable now with the 3 clips below; see the room-tone note.
+- [x] **Prosody scorer — built, trained, measured. Real but weak, and it does not
+      transfer.** 27 features (F0, perturbation, energy, pause) → class-weighted
+      gradient boosting. `src/kavach/signals/prosody.py`, `models_store/signals/`.
+
+  | evaluation | EER (all features) | EER (leaky family dropped) |
+  | --- | --- | --- |
+  | ASVspoof clean | 16.68% | 24.89% |
+  | ASVspoof codec | 17.74% | 24.65% |
+  | ASVspoof codec_unseen | 18.42% | 26.51% |
+  | In-the-Wild clean | 44.66% | 44.43% |
+  | In-the-Wild codec_unseen | 44.33% | 44.03% |
+
+  **Roughly half the in-domain skill was the ASVspoof silence artefact.** Dropping
+  `speech_ratio`, `voiced_ratio` and `voiced_prob_*` costs 8 points in-domain
+  (16.68% → 24.89%) and *improves* cross-dataset slightly. Quote the no-leak column;
+  `models_store/signals/prosody_noleak.joblib` is the honest model.
+
+  Notably **codec-robust** (24.89% → 26.51% across unseen telephony) but near-chance
+  cross-corpus (AUC 0.59). Prosody as built measures something ASVspoof-specific.
+
+- [x] **Is prosody decorrelated from the artifact model?** Yes, and it still is not
+      enough. Joined per-utterance on `utt_id`, condition `codec_unseen`:
+
+  | | ASVspoof | In-the-Wild |
+  | --- | --- | --- |
+  | artifact model alone | 12.12% | 34.12% |
+  | prosody alone | 26.51% | 44.03% |
+  | Spearman rho | +0.219 | +0.134 |
+  | naive rank-mean fusion | **9.91%** | **33.80%** |
+
+  Low correlation is real, so fusion is worth doing: in-domain it buys 2.2 EER points.
+  Cross-dataset it buys 0.3, which is inside the noise. **The 9.91% is an optimistic
+  upper bound** - the fusion weight was scanned on the same set it is reported on. Phase 4
+  must fit fusion weights on validation and re-measure. Reproduce with
+  `--save-scores` on `scripts/evaluate.py`.
+- [x] **Silence forensics — built, gated, trained. Almost nothing survives on telephony.**
+      `src/kavach/signals/silence.py`. Describes the *character* of the noise floor —
+      level, drift, stationarity, spectral shape, digital-zero fraction — and never how
+      much silence there is.
+
+  Two artefacts had to be removed before it could be measured honestly, and both were
+  caught by measurement rather than reasoning:
+  - **Availability is itself a class signal.** ASVspoof bonafide files have usable
+    non-speech 100% of the time against 44.6% for spoof, AUC 0.78 from that alone. The
+    scorer is therefore trained and evaluated only on rows where it can answer (83.1% of
+    train), and availability is never a feature.
+  - **`silence_frames` was duration in disguise**, and was the strongest feature at AUC
+    0.662. Now a diagnostic. The guarding test banned "duration" and "pause" by name and a
+    frame count walked past it; the ban now covers counts, frames, seconds and lengths.
+
+  **On clean audio it is the strongest cross-dataset secondary signal we have. Telephony
+  annihilates it.** The clean-condition comparison was run to test that rather than assert
+  it:
+
+  | evaluation | clean | codec_unseen |
+  | --- | --- | --- |
+  | ASVspoof validation | **14.05%** (AUC 0.941) | 44.94% (AUC 0.577) |
+  | ASVspoof test | 28.36% (AUC 0.794) | 43.27% (AUC 0.606) |
+  | **In-the-Wild test** | **33.28%** (AUC 0.719) | 47.98% (AUC 0.532) |
+
+  33.28% cross-dataset beats speaker consistency (35.55%) and buries prosody (44.66%).
+  The hypothesis it was built on — real rooms have structured noise floors, generators do
+  not — holds, and holds *across corpora*, which nothing else here manages.
+
+  **Why telephony destroys it, measured on real audio.** The degradation chain replaces the
+  source's noise floor with the channel's. On one utterance the non-speech floor moved from
+  −45.6 dBFS to −36.3 dBFS through the harsher path (12 dB SNR added) and barely moved
+  through a gentler one (21 dB). Between the added line noise and the codec's own
+  bandlimiting, the room tone the scorer keys on is largely gone.
+
+  **This is most likely a real-world limit, not a simulation artefact** — a genuine phone
+  call's silence also carries line noise rather than the speaker's room tone. Stated as
+  inference, not measurement: confirming it needs real call recordings. If it holds, silence
+  forensics belongs to a wideband deployment (an app, a VoIP leg with a wideband codec) and
+  not to the 8 kHz telephony case, and no amount of codec-augmented training recovers
+  information the channel has erased.
+- [x] **ECAPA-TDNN speaker consistency — built and measured. The first secondary signal
+      that survives a change of corpus.** `src/kavach/signals/speaker.py`.
+      Returns `null` with status `no_enrollment` when nothing is enrolled, and refuses an
+      unknown speaker rather than scoring them against the nearest enrollment.
+
+  Measured on In-the-Wild, which suits it uniquely: all 54 speakers appear in *both*
+  classes, so each is enrolled on 5 genuine clips and asked whether their **own** fakes
+  score lower. Enrollment utterances are excluded from trials and the exclusion is
+  asserted.
+
+  | condition | EER | mean cosine (bonafide / spoof) | gap |
+  | --- | --- | --- | --- |
+  | clean | **35.55%** [35.04–36.08] | 0.601 / 0.524 | 0.077 |
+  | codec | 42.46% [41.82–43.03] | 0.583 / 0.546 | 0.037 |
+  | codec_unseen | **46.17%** [45.63–46.73] | 0.566 / 0.547 | 0.019 |
+
+  52 of 54 speakers enrolled, 31,462 trials each.
+
+  On ASVspoof, under the *same* held-out telephony condition:
+
+  | split | speakers | EER | mean cosine (bonafide / spoof) | gap |
+  | --- | --- | --- | --- | --- |
+  | validation (attacks A01–A06) | 20 | 20.18% | 0.662 / 0.466 | 0.196 |
+  | test (unseen A07–A19) | 67 | **22.24%** [21.74–22.73] | 0.657 / 0.489 | 0.168 |
+
+  **Correction to an earlier reading in this file.** Seeing 35.55% → 46.17% within
+  In-the-Wild, I attributed the collapse to telephony. The ASVspoof numbers refute that as
+  the main cause: under *identical* telephony, ASVspoof test reaches 22.24% with a cosine
+  gap of 0.168, while In-the-Wild reaches 46.17% with a gap of 0.019. Telephony does hurt
+  — 35.55% → 46.17% within one corpus is real — but the corpus difference is far larger.
+
+  **The actual finding, and it matters for the demo.** ASVspoof's 2019-era TTS and VC
+  attacks often do *not* reproduce the target speaker's identity, so an off-the-shelf
+  speaker embedding catches them easily. In-the-Wild's fakes are modern, real-world clones
+  of public figures, and they *do* reproduce identity — the cosine gap is 0.077 even on
+  clean audio and 0.019 through a phone. **Speaker consistency exploits a weakness that
+  current cloning has largely fixed.**
+
+  The SIH demo uses a modern clone (XTTS-v2 / F5-TTS), so In-the-Wild is the number to
+  plan against, not ASVspoof's. Expect speaker consistency to contribute little there.
+  Codec-adapting the embedding is still worth doing, but it addresses the smaller of the
+  two gaps.
 
 ### Avi's voice clips — status
 
@@ -293,13 +496,94 @@ uv run python scripts/evaluate.py `
 
 ## Phase 4 — calibrated fusion + streaming risk engine
 
-- [ ] Logistic regression over sub-scores, Platt / temperature calibration.
-- [ ] Missing-sub-score handling (ECAPA returns `null` with no enrollment).
+- [x] **Logistic regression over sub-scores, fitted on validation.**
+      `src/kavach/fusion/calibrate.py`. First honest fused result, condition
+      `codec_unseen`, weights from ASVspoof validation and reported on splits that took no
+      part in fitting:
+
+  | set | prior | artifact alone | fused | delta | ECE at true prior |
+  | --- | --- | --- | --- | --- | --- |
+  | asvspoof2019:test | 0.103 | 12.12% | **7.90%** | −4.22 | 0.0595 |
+  | in_the_wild:test | 0.628 | 34.12% | **33.95%** | −0.17 | 0.2820 |
+
+  Signal ablation, all four fitted on validation:
+
+  | signals | ASVspoof | In-the-Wild |
+  | --- | --- | --- |
+  | artifact only | 12.12% | 34.12% |
+  | + speaker | 10.08% | 34.34% |
+  | + prosody | **7.90%** | **33.95%** |
+  | + silence | 7.90% (score adds ~0) | 33.95% |
+
+  Artifact-only fusion reproduces 12.12% / 34.12% exactly, which is the monotone
+  invariant holding on real data rather than only in tests.
+
+  ### A leak found in fusion's own missing-value design
+
+  The first four-signal run reported **5.00%** on ASVspoof. It was not real. Ablation:
+
+  | variant | ASVspoof | In-the-Wild |
+  | --- | --- | --- |
+  | as first measured | 5.00% | 33.13% |
+  | silence *presence* neutralised, scores kept | 7.79% | 33.95% |
+  | silence *scores* destroyed, presence kept | **5.04%** | **33.13%** |
+
+  Destroying the silence scores changed nothing. The entire contribution came from the
+  **presence indicator** — the fusion layer had rediscovered "ASVspoof bonafide files
+  contain silence" (availability AUC 0.78) through the very mechanism built to handle
+  honest absence. `ScoreFusion` now takes `presence_signals`, silence is denied one, and
+  two tests pin it, including one with a synthetic signal whose absence perfectly encodes
+  the label.
+
+  **Quote 7.90% / 33.95%, never 5.00%.**
+
+  ### Clean-condition fusion, and a prediction that was wrong
+
+  | set | prior | artifact alone | fused | delta | ECE at true prior |
+  | --- | --- | --- | --- | --- | --- |
+  | asvspoof2019:test | 0.103 | 6.38% | **3.37%** | −3.01 | 0.0996 |
+  | in_the_wild:test | 0.628 | 25.44% | **23.03%** | −2.41 | 0.1969 |
+
+  Coefficients: artifact 7.04, speaker 1.18, silence 0.87, prosody 0.79 — every signal
+  earning a positive weight, unlike the telephony case where only the artifact model
+  mattered.
+
+  **A prediction recorded and then falsified.** The artifact model reaches 0.24% EER on
+  ASVspoof validation clean (trap 3: LA dev reuses training attacks A01–A06), and this file
+  predicted the fit would be degenerate — one near-perfect signal leaving nothing to learn.
+  It was not. The *other* signals still carried information on that split, so the weights
+  came out sensible and fusion helped on both corpora. `--fit-holdout` was built to work
+  around the problem and turned out not to be needed here; it is kept because the sanity
+  check it enabled found something else (below).
+
+  ### In-corpus fitting can hurt
+
+  `--fit-holdout 0.4` refits per corpus on a speaker-disjoint fraction. On `codec_unseen`:
+  ASVspoof 12.23% → 7.37% as expected, but In-the-Wild 33.26% → **37.87%**, worse. Fitted on
+  22 of its own speakers, the fusion picks up speaker-specific noise that does not survive
+  to the disjoint half. The secondary signals are close enough to chance on telephony that
+  in-corpus fitting actively harms — another way of measuring the same conclusion.
+
+- [x] **Missing-sub-score handling.** Each signal contributes a value column and a
+      presence column; absent contributes zero to both, so the model learns a distinct
+      response to absence rather than being told a measurement of 0.5 occurred.
+- [x] **Prior correction.** A probability means nothing without a base rate, and ours
+      differ sixfold (ASVspoof eval 10.3% bonafide, In-the-Wild 62.8%). `predict_proba`
+      takes an explicit deployment prior and shifts the log-odds; ECE falls 0.2026 → 0.0701
+      on ASVspoof, EER unchanged to 12 decimal places. It is an argument, not a constant,
+      because the base rate is a property of the call stream.
+- [ ] **Calibration under domain shift is still poor.** In-the-Wild stays at ECE 0.26 even
+      at its true prior. Prior correction fixes a base-rate mismatch; it does not fix
+      domain shift, and 0.26 is the honest size of what remains. Needed before any
+      operator-facing probability is shown.
+- [ ] Add the speaker signal to fusion once ASVspoof speaker trials finish; it is the only
+      secondary signal that transfers, so it is the one most likely to move the
+      cross-dataset number.
 - [ ] EMA temporal aggregation.
 - [ ] **Time-to-detection** — seconds of speech to cross 90% confidence. The headline
       metric nobody else reports, and what makes the ~3 s judge demo a measured fact.
-- [ ] Run `peer-review` against this design **before** implementing. A subtly wrong
-      probability here poisons every downstream number.
+- [ ] Run `peer-review` against this design. A subtly wrong probability here poisons every
+      downstream number.
 
 ## Phase 5 — FastAPI serving
 

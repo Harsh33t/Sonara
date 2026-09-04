@@ -8,6 +8,51 @@
 > CLAUDE.md's 12-25% target. Phase 3-4 exist to close that gap; 34.12% is the baseline
 > to beat.
 
+## In flight right now
+
+Two jobs are running. Check them before starting anything else.
+
+1. **Training on modern attacks** — `models_store/codec_modern/`, log
+   `train_modern_resumed.log`. Was interrupted by a shutdown at epoch 1 and resumed with
+   `--resume`; `last.pt` carries optimizer, scheduler and history so it continued rather
+   than restarting. Finished when the log shows "best dev EER".
+2. **F5-TTS generation** — queued behind training, writes `data/processed/modern_spoofs_f5/`,
+   log `generate_f5.log`. If training died, this never starts; run it directly:
+   `.venv-f5\Scripts\python.exe scripts\generate_spoofs_f5.py --split test --speakers 25 --per-speaker 60`
+   (set `HF_HOME=D:/kavach/data/cache/huggingface` first).
+
+Restart either with:
+
+```powershell
+uv run python scripts/train.py --config configs/train_codec_modern.yaml `
+  --manifest data/processed/asvspoof2019_modern/manifest.csv --workers 12 --resume
+```
+
+### What they are for, and how to read the result
+
+The model trains on ASVspoof plus 2,500 XTTS clones of the **train** speakers. F5-TTS is
+the *held-out generator*: training on XTTS and testing on XTTS would measure "can we
+detect this one generator" while reading as "can we detect modern cloning" — the
+matched-condition mistake task 1b exists to catch, one level up.
+
+When both finish, compare the new model against `codec_augmented` on the same sets:
+
+```powershell
+uv run python scripts/evaluate.py `
+  --checkpoint codec_augmented=models_store/codec_augmented/best.pt `
+  --checkpoint codec_modern=models_store/codec_modern/best.pt `
+  --conditions clean codec_unseen
+uv run python scripts/build_spoof_manifest.py --generated data/processed/modern_spoofs_f5
+```
+
+**A prediction is on record in TASKS.md, made before the run:** modern spoofs are only
+~10% of the spoof class (2,500 against 25,300), possibly too thin to move the model. If
+the gain is small, suspect the fraction before the approach.
+
+One thing already gained regardless: 800 dev-speaker clones made validation discriminative
+again. Dev EER opened at 6.00% instead of saturating near 0.33%, so early stopping tracks
+something real — trap 3 addressed rather than tolerated.
+
 ## Next session focus
 
 > The granular checklist lives in [TASKS.md](TASKS.md) — start there for *what to do*.
@@ -86,11 +131,50 @@ Do this, in order:
 
    The SIH judge demo - a cloned voice over a phone path - is an unseen synthesiser on
    unseen telephony. That is the **34.12%** cell, not the 4.88% one.
-3. **Phase 3 - secondary signals**, now with a concrete target: beat 34.12% on
-   In-the-Wild. Prosody and silence forensics have no blockers. ECAPA speaker consistency
-   waits on Avi's voice clips and must return `null`, never a fabricated score, when no
-   enrollment exists. A single SSL+AASIST model is demonstrably not enough for the demo
-   claim, which is exactly what the secondary signals and Phase 4 fusion are for.
+3. **Phase 3 - secondary signals. Largely built and measured.** The target was to beat
+   34.12% on In-the-Wild. What the three signals are actually worth, measured rather than
+   hoped for:
+
+   | signal | In-the-Wild clean | In-the-Wild codec_unseen | verdict |
+   |---|---|---|---|
+   | artifact model (Phase 2) | 25.44% | **34.12%** | degraded, not defeated |
+   | prosody | 44.66% | 44.33% | never transfers |
+   | speaker consistency (ECAPA) | **35.55%** | 46.17% | transfers, dies on telephony |
+   | fused (artifact + prosody) | - | **33.68%** | helps, barely |
+
+   **Neither secondary signal works where Kavach operates.** Prosody works in-domain and
+   not across corpora. Speaker consistency works across corpora and not through a phone -
+   its mean cosine gap collapses from 0.077 clean to 0.019 on held-out telephony. The
+   artifact model is the only signal merely degraded by both at once rather than defeated.
+
+   So the next work is **not a fourth weak scorer**. It is codec-adapting the two
+   promising ones, starting with the speaker embedding: strongest cross-corpus, matches
+   the demo scenario exactly, and Phase 2 already demonstrated that training through the
+   degradation chain is what closes precisely this kind of gap. Building another signal
+   without that would repeat the mistake this table documents.
+
+   **Prosody does not transfer.** Only 4 of its 27 features clear chance on both corpora,
+   and half its in-domain skill was the silence artefact - dropping the
+   silence-proportion family costs 8 points in-domain and *improves* cross-dataset.
+   It is decorrelated from the artifact model (Spearman +0.13 to +0.22), which is the only
+   reason it is still worth fusing at all.
+
+   **Speaker consistency is the one that works.** 35.55% EER on In-the-Wild, mean cosine
+   0.601 bonafide against 0.524 spoof, 52 speakers, 31,462 trials with enrollment held
+   out. It is cross-domain twice over, since ECAPA was trained on VoxCeleb. It is also the
+   signal that matches the demo exactly - a judge speaks, then a clone of their voice
+   speaks - and unlike everything else in Kavach it asks about identity rather than
+   production artefacts, so it fails differently.
+
+4. **Phase 4 - calibrated fusion. Module built and tested; the fused number is the next
+   measurement.** `src/kavach/fusion/calibrate.py`. Logistic regression over sub-score
+   log-odds, each signal carrying an explicit presence indicator so a missing sub-score is
+   a state rather than a value of 0.5 - which is the normal case for ECAPA, because most
+   callers are not enrolled. Weights are fitted on the ASVspoof validation split and
+   reported on splits that took no part in fitting; an earlier rank-mean probe that scanned
+   its weight over the eval set produced 9.91% and that figure is an upper bound, not a
+   result. Calibration is measured with `expected_calibration_error`, because an operator
+   is shown a probability about a real caller, not a ranking.
 
 **Resume support now exists** (task 3, done and verified in real runs). Long Phase 3-4
 runs can be interrupted safely, and a fresh run can no longer silently destroy an existing
@@ -246,7 +330,37 @@ Read these before touching the training path.
     `curl -L -C -` against the `resolve/main` URL ran steadily at ~11 MB/s and finished in
     about 12 minutes. If a large HF download looks hung, check *disk* growth rather than
     the process being alive, and fall back to curl.
-14. **`--limit` size estimates were computed against the whole cache directory.**
+14. **ASVspoof 2019 LA separates bonafide from spoof by how much silence a file has.**
+    Measured on the eval split: `speech_ratio` reaches **AUC 0.88** on its own - bonafide
+    files average 0.53, spoof files 0.85. That is stronger than any genuine voice-quality
+    cue in the feature set, and it is a property of how the corpus was assembled, not of
+    how the audio was produced. Ruled out as *our* bug first: the 4 s crop tiles short
+    utterances, but the tiled fraction is nearly identical by class (0.78 spoof vs 0.76
+    bonafide) and the gap persists inside both the tiled and untiled groups.
+    Consequences, both acted on: silence forensics measures the *character* of the noise
+    floor and never its duration or proportion (there is a test forbidding such a
+    feature), and many ASVspoof spoof utterances contain **zero** non-speech, so the
+    silence scorer must return `INSUFFICIENT_AUDIO` rather than a row of zeros that a
+    model would happily read as "spoof".
+15. **Prosody features mostly do not transfer between corpora - measured, not assumed.**
+    Per-feature AUC on 3,000 utterances of each corpus, against a max-corrected shuffled-
+    label band: only **4 of 27** features separate above chance on both ASVspoof and
+    In-the-Wild in the same direction (`rms_std`, `shimmer_db_frame`, `speech_ratio`,
+    `f0_delta_abs_mean`), and the best of them reaches only AUC 0.65. Features that look
+    strong in-domain collapse: `jitter_local_frame` 0.642 -> 0.519, `rms_cv` 0.675 ->
+    0.528, and `f0_cv` 0.637 -> 0.487 actually *inverts*. An earlier note in this session
+    called jitter and f0_cv "the real prosody signal" on the ASVspoof numbers alone; the
+    cross-corpus check refutes that. Treat any single-corpus feature ranking as a
+    hypothesis until it is checked on the other corpus.
+16. **On ASVspoof, whether an utterance *has* silence is itself a class signal.**
+    Measured on 600 utterances per corpus: bonafide files have usable non-speech 100% of
+    the time (mean 1.94 s), spoof files 44.6% (mean 0.56 s). Availability alone reaches
+    AUC 0.78 there. On In-the-Wild it is 71.9% vs 62.8%, AUC 0.55 - near chance. So the
+    silence scorer is trained and evaluated only on rows where it can answer, and
+    `silence_available` is recorded but never offered as a model feature. A test asserts
+    it stays out of SILENCE_FEATURES. This is the same corpus artefact as trap 14, wearing
+    a different hat: first the *amount* of silence, now the *existence* of it.
+17. **`--limit` size estimates were computed against the whole cache directory.**
     `warm_cache.py` divided the entire directory's bytes by the sampled entry count, so
     re-measuring against an already-warm cache extrapolated 347.9 GB for a cache that is
     actually 2.93 GB. Its `entries/s` was also multiplied by the pool size in

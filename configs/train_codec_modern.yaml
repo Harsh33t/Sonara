@@ -1,0 +1,33 @@
+# Codec-augmented training, with modern attacks added to the 2019 ones.
+#
+# Identical to train_codec.yaml in every hyperparameter. The only difference is the
+# manifest: ASVspoof plus XTTS-v2 clones of the train and validation speakers. That makes
+# the comparison against `codec_augmented` a controlled one - same recipe, same seed, same
+# pool, different data - so any change in eval EER is attributable to the training
+# distribution rather than to tuning.
+#
+# Why: against XTTS clones of its own eval speakers the codec_augmented model goes from
+# 12.12% to 23.33% EER under held-out telephony. Attack age costs ~11 points, about half
+# the gap to the In-the-Wild number. Phase 2 showed training through a distribution shift
+# recovers most of a gap like that.
+#
+# Run with --manifest data/processed/asvspoof2019_modern/manifest.csv
+name: codec_modern
+augment: true
+augment_prob: 0.7
+pool_size: 8
+epochs: 40
+batch_size: 8
+accum_steps: 4          # effective batch 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+workers: 12
+val_subset: 6000
+patience: 7
+crop_seconds: 4.0
+seed: 1234
+ssl_model: facebook/wav2vec2-xls-r-300m
+ssl_layer: null
+amp: true
+grad_clip: 5.0
+class_weights: [0.1, 0.9]   # [spoof, bonafide]; bonafide is the rare class
