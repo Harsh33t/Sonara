@@ -73,6 +73,12 @@ def feature_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | No
         # Prefer a scorer trained on this very condition. Scoring clean audio with a
         # codec-trained scorer, or the reverse, would silently measure a domain mismatch
         # and report it as the signal's strength.
+        #
+        # The fallback is doing real work for `codec_unseen`, and deliberately: there is
+        # no scorer trained on a held-out pool, because training on the pool you intend to
+        # hold out would defeat the point. `prosody_noleak.joblib` is trained on the
+        # *training* pool and evaluated here against unseen telephony, exactly parallel to
+        # how the artifact model is treated.
         model_path = next(
             (
                 candidate
