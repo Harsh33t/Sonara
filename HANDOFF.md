@@ -241,6 +241,28 @@ Every median sits at the ~5 s floor set by the window plus dwell, which means de
 immediate or never - the system does not accumulate confidence over a call. Detection rate
 is the number that matters: 15.8% clean, 1.0% telephony.
 
+## Phase 5 - it serves, and there is a live demo
+
+`uv run uvicorn kavach.serving.app:app --port 8100` brings up `POST /analyze`,
+`WS /stream` and `GET /health`, all driven by one `StreamingSession` so an uploaded file
+and a live microphone cannot diverge. `docs/live.html` is the surface: drag a wav and the
+trajectory replays as it scores, or hit the microphone and watch a live voice update every
+second. `docs/console.html` is the judge-facing presentation console and is published as an
+artifact.
+
+Verified against the real checkpoint, and matching the offline harness through an entirely
+separate code path: **genuine call peaks 0.343 -> NO ACTION, the 25 s cloned call peaks
+0.862 -> ELEVATED.**
+
+Two things to know before demoing. **Individually only 1 of the 6 clone clips fires** -
+demo with `avi_clone_call.wav`, the 25 s continuous call, which is what a fraud call
+actually is. And the upload path uses the **clean** calibrator, so it is the wideband case;
+switch to the console page to show the telephony case, where the clone is missed.
+
+**Not done in Phase 5:** `POST /enroll`, `GET /call/{id}/report`, ONNX export, any latency
+measurement at all (the <300 ms target is unmeasured), and SQLite persistence - nothing is
+stored between calls.
+
 ## Context
 
 - Repo: `D:\kavach`, remote `github.com/xOAviOx/kavach` (private). **Not** the OneDrive folder — C: had
