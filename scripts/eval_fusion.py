@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Assemble every sub-score per utterance, fuse them, and report the fused number.
+
+    uv run python scripts/eval_fusion.py --condition codec_unseen
+
+Fusion weights are fitted on the ASVspoof **validation** split and reported on eval splits
+that had no part in fitting them. That separation is the whole point: an earlier rank-mean
+probe took ASVspoof from 12.12% to 9.91% EER, but its mixing weight was scanned over the
+same eval set, so 9.91% was an upper bound rather than a result.
+
+Sub-scores are joined on utt_id, never on row position. Three independent pipelines
+produce them - the artifact model, the feature scorers, and ECAPA - and each drops or
+reorders different utterances, so positional joins would silently misalign labels.
+
+A sub-score that is genuinely unavailable stays NaN and is carried through as an explicit
+absence. ECAPA has nothing to say about a caller nobody enrolled, and silence forensics
+has nothing to say about an utterance with no silence; the fusion layer is built to take
+that as a state rather than a value.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from kavach.eval.metrics import bootstrap_eer_ci, compute_eer
+from kavach.fusion.calibrate import ScoreFusion, expected_calibration_error
+from kavach.signals.scorer import SignalScorer
+from kavach.utils.paths import data_dir, load_dotenv, models_dir
+
+SIGNALS = ("artifact", "prosody", "silence", "speaker")
+
+
+def artifact_scores(corpus: str, split: str, condition: str, model: str) -> pd.DataFrame | None:
+    path = (
+        models_dir() / "reports" / "fusion_probe"
+        / f"scores_{corpus}_{model}_{split}_{condition}.parquet"
+    )
+    if not path.exists():
+        return None
+    frame = pd.read_parquet(path)
+    return frame[["utt_id", "label", "score"]].rename(columns={"score": "artifact"})
+
+
+def feature_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | None:
+    """Prosody and silence probabilities from the saved scorers, where they can answer."""
+    root = data_dir() / "processed" / "features"
+    # _signals tables carry prosody and silence; _prosody_yin is the earlier prosody-only
+    # generation, still usable for the prosody column while re-extraction catches up.
+    candidates = [
+        root / f"{corpus}_{split}_{condition}_signals.parquet",
+        root / f"{corpus}_{split}_{condition}_prosody_yin.parquet",
+    ]
+    path = next((c for c in candidates if c.exists()), None)
+    if path is None:
+        return None
+    frame = pd.read_parquet(path)
+    out = frame[["utt_id"]].copy()
+
+    for signal, model_name in (("prosody", "prosody_noleak"), ("silence", "silence")):
+        model_path = models_dir() / "signals" / f"{model_name}.joblib"
+        if not model_path.exists():
+            continue
+        scorer = SignalScorer.load(model_path)
+        if any(f not in frame.columns for f in scorer.features):
+            continue
+        values = np.full(len(frame), np.nan)
+        # Silence features are NaN where an utterance has no non-speech to describe;
+        # those rows stay unscored rather than being imputed.
+        usable = frame[scorer.features].notna().all(axis=1).to_numpy()
+        if usable.any():
+            values[usable] = scorer.predict_proba(frame.loc[usable])
+        out[signal] = values
+    return out
+
+
+def speaker_scores(corpus: str, condition: str) -> pd.DataFrame | None:
+    path = models_dir() / "reports" / "speaker" / f"trials_{corpus}_{condition}.parquet"
+    if not path.exists():
+        return None
+    frame = pd.read_parquet(path)
+    return frame[["utt_id", "score"]].rename(columns={"score": "speaker"})
+
+
+def assemble(corpus: str, split: str, condition: str, model: str) -> pd.DataFrame | None:
+    """Join every available sub-score on utt_id. Absent signals stay NaN columns."""
+    base = artifact_scores(corpus, split, condition, model)
+    if base is None:
+        return None
+    for extra in (feature_scores(corpus, split, condition), speaker_scores(corpus, condition)):
+        if extra is not None:
+            base = base.merge(extra, on="utt_id", how="left")
+    for signal in SIGNALS:
+        if signal not in base.columns:
+            base[signal] = np.nan
+    return base
+
+
+def measure(scores: np.ndarray, labels: np.ndarray, bootstrap: int) -> dict:
+    finite = np.isfinite(scores)
+    scores, labels = scores[finite], labels[finite]
+    eer, _ = compute_eer(scores[labels == 1], scores[labels == 0])
+    lo, hi = bootstrap_eer_ci(scores, labels, n_resamples=bootstrap) if bootstrap else (
+        float("nan"), float("nan")
+    )
+    return {"eer": float(eer), "lo": lo, "hi": hi, "n": int(finite.sum())}
+
+
+def main() -> int:
+    load_dotenv()
+    parser = argparse.ArgumentParser(description="Fuse sub-scores and report")
+    parser.add_argument("--condition", default="codec_unseen")
+    parser.add_argument("--model", default="codec_augmented")
+    parser.add_argument("--fit-corpus", default="asvspoof2019")
+    parser.add_argument("--fit-split", default="validation")
+    parser.add_argument("--bootstrap", type=int, default=500)
+    parser.add_argument("--signals", nargs="+", default=None)
+    args = parser.parse_args()
+
+    fitting = assemble(args.fit_corpus, args.fit_split, args.condition, args.model)
+    if fitting is None:
+        raise SystemExit(
+            f"no artifact scores for {args.fit_corpus}:{args.fit_split}:{args.condition}.\n"
+            "Produce them with:\n"
+            f"  uv run python scripts/evaluate.py --split {args.fit_split} "
+            f"--conditions {args.condition} --save-scores "
+            "--out-dir models_store/reports/fusion_probe "
+            f"--checkpoint {args.model}=models_store/{args.model}/best.pt"
+        )
+
+    available = [
+        s for s in (args.signals or SIGNALS) if np.isfinite(fitting[s].to_numpy()).any()
+    ]
+    print(f"condition : {args.condition}")
+    print(f"fitted on : {args.fit_corpus}:{args.fit_split}  ({len(fitting)} utterances)")
+    print(f"signals   : {', '.join(available)}")
+    for signal in available:
+        rate = float(np.isfinite(fitting[signal].to_numpy()).mean())
+        print(f"    {signal:<10} present on {rate:6.1%} of fitting rows")
+    print()
+
+    fusion = ScoreFusion(available).fit(fitting)
+    print("coefficients:", {k: round(v, 3) for k, v in fusion.metadata.coefficients.items()})
+    fusion.save(models_dir() / "fusion" / f"fusion_{args.condition}.joblib")
+
+    rows = []
+    for corpus, split in (("asvspoof2019", "test"), ("in_the_wild", "test")):
+        table = assemble(corpus, split, args.condition, args.model)
+        if table is None:
+            print(f"\n(skipping {corpus}:{split} - no artifact scores saved)")
+            continue
+        labels = table["label"].to_numpy().astype(int)
+        fused = fusion.predict_proba(table)
+        row = {"set": f"{corpus}:{split}"}
+        row.update({f"artifact_{k}": v for k, v in
+                    measure(table["artifact"].to_numpy(), labels, args.bootstrap).items()})
+        row.update({f"fused_{k}": v for k, v in measure(fused, labels, args.bootstrap).items()})
+        row["ece"] = expected_calibration_error(fused, labels)
+        rows.append(row)
+
+    report = pd.DataFrame(rows)
+    print(f"\n{'set':<22} {'artifact EER':>14} {'fused EER':>14} {'delta':>8} {'ECE':>7}")
+    print("-" * 70)
+    for row in report.itertuples(index=False):
+        delta = (row.fused_eer - row.artifact_eer) * 100
+        print(f"{row.set:<22} {row.artifact_eer * 100:13.2f}% {row.fused_eer * 100:13.2f}% "
+              f"{delta:+7.2f} {row.ece:7.4f}")
+
+    out = models_dir() / "reports" / f"fusion_{args.condition}.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    report.to_csv(out, index=False)
+    print(f"\nreport: {out}")
+    print("Negative delta means fusion helped. Weights came from "
+          f"{args.fit_corpus}:{args.fit_split}, which appears in neither row above.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
