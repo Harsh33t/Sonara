@@ -31,16 +31,22 @@ Every secondary signal is weak on telephony-degraded, cross-corpus audio:
 | speaker consistency | **35.55%** | 46.17% |
 | fused (artifact + prosody) | — | **33.68%** |
 
-Two of the three signals do something useful *somewhere*, and neither does it where
-Kavach actually operates. Prosody works in-domain and not across corpora. Speaker
-consistency works across corpora and not through a phone. The artifact model is the only
-one that is merely degraded rather than defeated by both at once.
+Every secondary signal is weak on the corpus that resembles a real call. The reason is
+the same each time, and it is not telephony: **ASVspoof's 2019-era attacks are easy in
+ways modern clones are not.** Speaker consistency reaches 22.24% on ASVspoof under
+held-out telephony and 46.17% on In-the-Wild under the identical condition, because
+ASVspoof's spoofs often fail to reproduce the speaker while real-world clones succeed.
+Prosody shows the same shape. Silence forensics shows it too, at 44.94% once its corpus
+artefacts are removed.
 
-**So the next work is not another signal — it is making the two promising ones survive
-telephony.** Codec-adapt the speaker embedding first: it is the strongest cross-corpus
-signal, it matches the demo scenario, and the Phase 2 result says codec augmentation is
-exactly what closes this kind of gap. Building a fourth weak scorer would repeat the
-mistake this table already documents.
+**So the next work is not a fourth weak scorer.** Two directions, in order:
+
+1. **Get modern spoofs into training.** Every signal above was tuned on attacks from 2019.
+   Phase 10 already plans local generation with XTTS-v2 / F5-TTS / OpenVoice — that
+   material is worth far more as *training and evaluation* data than as demo dressing,
+   and it addresses the gap all three signals share.
+2. **Codec-adapt the speaker embedding.** Worth doing, and Phase 2 shows codec
+   augmentation closes that kind of gap — but it is the smaller of the two effects.
 
 ### Task 1b result — the honest telephony number is 12.12%, not 4.88%
 
@@ -358,15 +364,30 @@ uv run python scripts/evaluate.py `
 
   52 of 54 speakers enrolled, 31,462 trials each.
 
-  **Telephony destroys it.** On clean audio it is the best secondary signal we have, and
-  the only one that survives a change of corpus. Through a phone path the cosine gap
-  collapses from 0.077 to 0.019 and the EER reaches near-chance. ECAPA is a wideband
-  VoxCeleb model; 8 kHz strips the speaker detail it depends on.
+  On ASVspoof, under the *same* held-out telephony condition:
 
-  This matters more than it sounds, because the demo *is* a phone call. The signal built
-  for the demo scenario is strongest exactly where Kavach does not operate. The obvious
-  follow-up is a codec-adapted speaker embedding — fine-tune ECAPA through the same
-  degradation chain, which is the Phase 2 lesson applied to a second model.
+  | split | speakers | EER | mean cosine (bonafide / spoof) | gap |
+  | --- | --- | --- | --- | --- |
+  | validation (attacks A01–A06) | 20 | 20.18% | 0.662 / 0.466 | 0.196 |
+  | test (unseen A07–A19) | 67 | **22.24%** [21.74–22.73] | 0.657 / 0.489 | 0.168 |
+
+  **Correction to an earlier reading in this file.** Seeing 35.55% → 46.17% within
+  In-the-Wild, I attributed the collapse to telephony. The ASVspoof numbers refute that as
+  the main cause: under *identical* telephony, ASVspoof test reaches 22.24% with a cosine
+  gap of 0.168, while In-the-Wild reaches 46.17% with a gap of 0.019. Telephony does hurt
+  — 35.55% → 46.17% within one corpus is real — but the corpus difference is far larger.
+
+  **The actual finding, and it matters for the demo.** ASVspoof's 2019-era TTS and VC
+  attacks often do *not* reproduce the target speaker's identity, so an off-the-shelf
+  speaker embedding catches them easily. In-the-Wild's fakes are modern, real-world clones
+  of public figures, and they *do* reproduce identity — the cosine gap is 0.077 even on
+  clean audio and 0.019 through a phone. **Speaker consistency exploits a weakness that
+  current cloning has largely fixed.**
+
+  The SIH demo uses a modern clone (XTTS-v2 / F5-TTS), so In-the-Wild is the number to
+  plan against, not ASVspoof's. Expect speaker consistency to contribute little there.
+  Codec-adapting the embedding is still worth doing, but it addresses the smaller of the
+  two gaps.
 
 ### Avi's voice clips — status
 
