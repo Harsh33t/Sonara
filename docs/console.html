@@ -1,0 +1,510 @@
+<title>Kavach Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+  /* Committed single-theme: this is an operator console, per the project's own build
+     rules. Every colour is painted explicitly so the page holds on either host ground. */
+  :root {
+    --ground:   #080C11;
+    --panel:    #101822;
+    --panel-2:  #16202C;
+    --line:     #1E2B37;
+    --ink:      #C4D2DD;
+    --ink-dim:  #93A8B8;
+    --muted:    #6C8394;
+    --accent:   #5BC8D6;
+    --safe:     #58B47C;
+    --elevated: #D99A3C;
+    --critical: #CF5C52;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --display: "Archivo", "IBM Plex Sans", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px 72px; }
+
+  /* ---------- masthead ---------- */
+  .masthead {
+    display: flex; flex-wrap: wrap; gap: 16px 28px;
+    align-items: baseline; justify-content: space-between;
+    padding: 26px 0 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand h1 {
+    font-family: var(--display); font-weight: 700; font-size: 26px;
+    letter-spacing: -0.015em; margin: 0; color: #E8F1F7;
+  }
+  .brand .tag {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--accent);
+  }
+  .meta {
+    font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+    display: flex; gap: 18px; flex-wrap: wrap;
+  }
+  .meta b { color: var(--ink-dim); font-weight: 500; }
+
+  .lede {
+    margin: 22px 0 30px; max-width: 68ch;
+    font-size: 15.5px; color: var(--ink-dim);
+  }
+  .lede strong { color: var(--ink); font-weight: 600; }
+
+  /* ---------- section furniture ---------- */
+  section { margin-top: 44px; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--accent); margin: 0 0 6px;
+  }
+  h2 {
+    font-family: var(--display); font-weight: 600; font-size: 21px;
+    margin: 0 0 6px; letter-spacing: -0.01em; color: #E2ECF3;
+    text-wrap: balance;
+  }
+  .sub { margin: 0 0 20px; color: var(--muted); max-width: 70ch; }
+
+  /* ---------- console ---------- */
+  .console {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    overflow: hidden;
+  }
+  .console-bar {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px; background: var(--panel-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .channel { display: flex; gap: 6px; }
+  .channel button {
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em;
+    color: var(--ink-dim); background: transparent;
+    border: 1px solid var(--line); border-radius: 3px;
+    padding: 6px 13px; cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+  }
+  .channel button:hover { border-color: var(--accent); color: var(--ink); }
+  .channel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .channel button[aria-pressed="true"] {
+    background: rgba(91,200,214,.13); border-color: var(--accent); color: #DFF4F8;
+  }
+  .console-note { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+  .chartwrap { padding: 18px 16px 6px; overflow-x: auto; }
+  svg.chart { display: block; width: 100%; min-width: 560px; height: 290px; }
+
+  .verdicts {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1px; background: var(--line);
+    border-top: 1px solid var(--line);
+  }
+  .verdict { background: var(--panel); padding: 15px 16px; }
+  .verdict .who {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 9px;
+  }
+  .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+  .verdict .peak {
+    font-family: var(--mono); font-size: 30px; font-weight: 500;
+    letter-spacing: -0.01em; font-variant-numeric: tabular-nums; line-height: 1;
+  }
+  .verdict .peak span { font-size: 12px; color: var(--muted); margin-left: 7px; letter-spacing: 0; }
+  .pill {
+    display: inline-block; margin-top: 11px;
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em;
+    text-transform: uppercase; padding: 4px 9px; border-radius: 3px;
+    border: 1px solid currentColor;
+  }
+  .pill.ok   { color: var(--safe); }
+  .pill.warn { color: var(--elevated); }
+  .pill.crit { color: var(--critical); }
+  .verdict .detail { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+
+  .readout {
+    padding: 13px 16px; border-top: 1px solid var(--line);
+    background: var(--panel-2);
+    font-size: 13px; color: var(--ink-dim);
+  }
+  .readout b { color: var(--ink); font-weight: 600; }
+
+  /* ---------- tables ---------- */
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; min-width: 480px; background: var(--panel); }
+  th, td {
+    text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  thead th {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.09em;
+    text-transform: uppercase; color: var(--muted); font-weight: 500;
+    background: var(--panel-2);
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  td.num {
+    font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink);
+  }
+  td.num.bad  { color: var(--critical); }
+  td.num.good { color: var(--safe); }
+  td.lab { color: var(--ink-dim); }
+  .footnote { font-size: 12px; color: var(--muted); margin-top: 10px; max-width: 72ch; }
+
+  /* ---------- stat strip ---------- */
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px;
+    overflow: hidden;
+  }
+  .stat { background: var(--panel); padding: 15px 16px; }
+  .stat .k {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.09em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .stat .v {
+    font-family: var(--mono); font-size: 25px; font-weight: 500; margin-top: 7px;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+  }
+  .stat .n { font-size: 12px; color: var(--muted); margin-top: 5px; }
+
+  /* ---------- limits ---------- */
+  .limits {
+    border: 1px solid var(--line); border-left: 2px solid var(--elevated);
+    border-radius: 6px; background: var(--panel); padding: 18px 20px;
+  }
+  .limits h3 {
+    font-family: var(--display); font-size: 15px; font-weight: 600;
+    margin: 0 0 10px; color: #E2ECF3;
+  }
+  .limits ul { margin: 0; padding-left: 18px; }
+  .limits li { margin-bottom: 9px; color: var(--ink-dim); max-width: 76ch; }
+  .limits li:last-child { margin-bottom: 0; }
+  .limits b { color: var(--ink); font-weight: 600; }
+
+  footer {
+    margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+    display: flex; flex-wrap: wrap; gap: 8px 22px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="brand">
+      <h1>Kavach</h1>
+      <span class="tag">Synthetic-voice detection &middot; SIH PS 26104</span>
+    </div>
+    <div class="meta">
+      <span>checkpoint <b>codec_augmented</b></span>
+      <span>eval <b>71,237 + 31,779 utterances</b></span>
+      <span>tests <b>314 passing</b></span>
+    </div>
+  </header>
+
+  <p class="lede">
+    Most deepfake-audio detectors report over 98% accuracy on clean studio audio and
+    collapse to 65&ndash;75% on real telephony, because 8&nbsp;kHz codec compression destroys the
+    high-frequency vocoder artifacts they depend on. <strong>Kavach trains and evaluates
+    through the codec chain</strong>, and reports cross-dataset numbers on a corpus it never
+    trained on. Every figure on this page is measured, including the ones that miss target.
+  </p>
+
+  <!-- ============ LIVE CONSOLE ============ -->
+  <section>
+    <p class="eyebrow">Call analysis</p>
+    <h2>The same two calls, wideband and through a phone</h2>
+    <p class="sub">
+      A genuine 37&nbsp;s call, then a 25&nbsp;s call in a voice cloned from it with F5-TTS.
+      Switch the channel to see what an 8&nbsp;kHz phone path costs. Scores come from the
+      trained model on the actual audio, one every second.
+    </p>
+
+    <div class="console">
+      <div class="console-bar">
+        <div class="channel" role="group" aria-label="Channel">
+          <button type="button" data-ch="clean" aria-pressed="true">Wideband &mdash; app / VoIP</button>
+          <button type="button" data-ch="codec_unseen" aria-pressed="false">8 kHz telephony &mdash; unseen channel</button>
+        </div>
+        <span class="console-note" id="chNote">4&nbsp;s window &middot; 1&nbsp;s hop &middot; EMA half-life 1.5&nbsp;s</span>
+      </div>
+
+      <div class="chartwrap">
+        <svg class="chart" id="chart" viewBox="0 0 900 290" preserveAspectRatio="none"
+             role="img" aria-label="Risk trajectory over the call"></svg>
+      </div>
+
+      <div class="verdicts" id="verdicts"></div>
+
+      <div class="readout" id="readout"></div>
+    </div>
+  </section>
+
+  <!-- ============ THE COLLAPSE ============ -->
+  <section>
+    <p class="eyebrow">The problem &middot; measured</p>
+    <h2>What a phone line does to a detector</h2>
+    <p class="sub">
+      Equal error rate over all 71,237 ASVspoof eval utterances, 95% bootstrap intervals.
+      The only difference between the rows is whether the model saw codec-degraded audio
+      during training.
+    </p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>Trained on</th><th>Clean audio</th><th>Telephony, matched channel</th><th>Telephony, held out</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="lab">Clean audio only</td>
+            <td class="num good">4.02%</td>
+            <td class="num bad">32.06%</td>
+            <td class="num bad">36.55%</td>
+          </tr>
+          <tr>
+            <td class="lab">Codec-augmented</td>
+            <td class="num">6.38%</td>
+            <td class="num good">4.88%</td>
+            <td class="num good">12.12%</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      Training through the codec chain cuts telephony EER by 85% relative, with
+      non-overlapping intervals. It costs 2.36 points on clean audio &mdash; a trade-off
+      we report rather than hide. <b>Quote 12.12%, not 4.88%:</b> the matched-channel number
+      reuses telephony configurations the model trained on, and roughly half its apparent
+      skill disappears on a channel it has not seen.
+    </p>
+  </section>
+
+  <!-- ============ CROSS-DATASET ============ -->
+  <section>
+    <p class="eyebrow">The honest numbers</p>
+    <h2>On a corpus we never trained on</h2>
+    <div class="stats">
+      <div class="stat">
+        <div class="k">In-domain telephony</div>
+        <div class="v" style="color:var(--safe)">12.12%</div>
+        <div class="n">held-out channel, ASVspoof eval</div>
+      </div>
+      <div class="stat">
+        <div class="k">Cross-dataset, wideband</div>
+        <div class="v" style="color:var(--safe)">23.03%</div>
+        <div class="n">fused signals, In-the-Wild &mdash; inside the 12&ndash;25% target</div>
+      </div>
+      <div class="stat">
+        <div class="k">Cross-dataset, telephony</div>
+        <div class="v" style="color:var(--critical)">34.12%</div>
+        <div class="n">In-the-Wild, unseen channel &mdash; misses target</div>
+      </div>
+      <div class="stat">
+        <div class="k">Attack age costs</div>
+        <div class="v" style="color:var(--elevated)">+11.2</div>
+        <div class="n">EER points, 2019 attacks &rarr; 2024 clones, all else fixed</div>
+      </div>
+    </div>
+    <p class="footnote">
+      31,779 utterances of In-the-Wild, a corpus outside training entirely. The gap between
+      23.03% and 34.12% is the price of the phone line, and it is the single measured number
+      that says where the remaining work is.
+    </p>
+  </section>
+
+  <!-- ============ SIGNALS ============ -->
+  <section>
+    <p class="eyebrow">What each signal is worth</p>
+    <h2>Three detectors, one of them useful</h2>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>Signal</th><th>Wideband</th><th>Telephony</th><th>Verdict</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="lab">Artifact model (XLS-R + AASIST)</td><td class="num">25.44%</td><td class="num">34.12%</td><td class="lab">degraded, not defeated</td></tr>
+          <tr><td class="lab">Speaker consistency (ECAPA)</td><td class="num">35.55%</td><td class="num bad">46.17%</td><td class="lab">transfers, dies on telephony</td></tr>
+          <tr><td class="lab">Prosody (F0, jitter, shimmer)</td><td class="num bad">44.66%</td><td class="num bad">44.33%</td><td class="lab">never transfers</td></tr>
+          <tr><td class="lab"><b>Fused, calibrated</b></td><td class="num good">23.03%</td><td class="num">33.95%</td><td class="lab">fusion buys 2.4 points wideband, 0.2 through a phone</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      Cross-dataset EER on In-the-Wild. Fusion weights are fitted on a validation split and
+      reported on splits that took no part in fitting &mdash; an earlier probe that tuned its
+      weight on the evaluation set produced 9.91%, and that figure is an upper bound, not a
+      result.
+    </p>
+  </section>
+
+  <!-- ============ LIMITS ============ -->
+  <section>
+    <p class="eyebrow">Where it fails</p>
+    <h2>What we cannot yet claim</h2>
+    <div class="limits">
+      <h3>Stated before anyone asks</h3>
+      <ul>
+        <li>
+          <b>On an 8&nbsp;kHz phone call against an unseen corpus, this is a weak detector.</b>
+          34.12% EER is meaningfully better than a coin flip and nowhere near deployable
+          confidence. Kavach is a wideband detector that degrades honestly on telephony.
+        </li>
+        <li>
+          <b>Time-to-detection misses its target.</b> At 90% confidence: 4.77&nbsp;s on
+          wideband with 15.8% of cloned calls detected, 6.42&nbsp;s on telephony with
+          <b>1.0%</b> detected. Detection is immediate or never &mdash; the system does not
+          accumulate confidence over a call &mdash; so the detection rate, not the latency,
+          is the number that matters.
+        </li>
+        <li>
+          <b>The probability is calibrated in-domain only.</b> Expected calibration error is
+          0.061 on the fitting split and 0.26 on In-the-Wild. Off-domain the score ranks
+          reliably and means less than it appears to.
+        </li>
+        <li>
+          <b>The call above is one pair.</b> The population figure is 34.12% EER, so roughly
+          one pair in three would rank the wrong way. A demo is an anecdote; the matrix is
+          the measurement.
+        </li>
+        <li>
+          <b>Training on modern clones did not help where it counts.</b> Adding 2,500 XTTS
+          clones improved every in-corpus set &mdash; 12.12% &rarr; 9.15% on 2019 attacks,
+          20.00% &rarr; 12.60% against a generator never trained on &mdash; and regressed
+          In-the-Wild from 34.12% to 37.24%. The gain tracks how much each set shares with
+          training, and the sign flips at the corpus boundary.
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ POSTURE ============ -->
+  <section>
+    <p class="eyebrow">Product posture</p>
+    <h2>Recommend verification, never reject</h2>
+    <p class="sub" style="max-width:76ch">
+      At 34.12% EER a confident automatic block would be wrong often, and being wrong means
+      refusing someone's grandmother because of her accent. Kavach raises a recommendation
+      to a human and never blocks a caller. The system also stores features and scores
+      only &mdash; never raw call audio.
+    </p>
+  </section>
+
+  <footer>
+    <span>ASVspoof 2019 LA &middot; In-the-Wild &middot; XTTS-v2 &middot; F5-TTS</span>
+    <span>frozen XLS-R 300M + AASIST head &middot; 430k trainable params</span>
+    <span>peak VRAM 2.21 GB</span>
+  </footer>
+</div>
+
+<script>
+const DATA = {"clean":[{"file":"avi_03.wav","peak":0.3653,"final":0.3653,"band":"NO ACTION","speaker":0.975009743480604,"dur":37.1,"speech":29.87,"t":[4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0],"smooth":[0.001,0.0013,0.0046,0.0087,0.0077,0.0058,0.0088,0.0152,0.0154,0.0166,0.0112,0.0131,0.0287,0.0442,0.0798,0.0651,0.1089,0.0818,0.0516,0.0472,0.0571,0.0776,0.0495,0.0309,0.0223,0.0207,0.0298,0.0755,0.233,0.3046,0.359,0.3653,0.3653,0.3653,0.3653],"inst":[0.001,0.0014,0.0121,0.0174,0.0065,0.0038,0.0167,0.0364,0.0157,0.0188,0.0049,0.0174,0.1396,0.09,0.2015,0.0457,0.2412,0.0495,0.0229,0.0406,0.0882,0.1282,0.0225,0.0137,0.0128,0.0181,0.06,0.3014,0.7397,0.4495,0.4598,0.4088,0.2584,0.3353,0.0031]},{"file":"avi_clone_call.wav","peak":0.8573,"final":0.2404,"band":"ELEVATED","speaker":0.947893032915475,"dur":25.57,"speech":22.98,"t":[4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0],"smooth":[0.8573,0.8415,0.7689,0.762,0.6653,0.3807,0.4655,0.5105,0.5329,0.6446,0.5903,0.4595,0.4214,0.516,0.5301,0.5801,0.6692,0.6513,0.6073,0.6517,0.6411,0.5291,0.2404],"inst":[0.8573,0.8038,0.6328,0.7513,0.4826,0.0699,0.7336,0.5846,0.5703,0.7986,0.458,0.2578,0.3589,0.6904,0.5662,0.6611,0.7948,0.6197,0.4932,0.7212,0.6229,0.3378,0.0049]}],"codec_unseen":[{"file":"avi_03.wav","peak":0.283,"final":0.2669,"band":"NO ACTION","speaker":0.84407429477125,"dur":37.1,"speech":29.24,"t":[4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0],"smooth":[0.0754,0.0035,0.0057,0.0196,0.0309,0.0249,0.0427,0.0579,0.0321,0.0207,0.0095,0.0091,0.0207,0.0404,0.0789,0.0875,0.1101,0.0687,0.044,0.0281,0.0243,0.0181,0.0203,0.0213,0.0198,0.0191,0.0228,0.0534,0.136,0.2193,0.283,0.2669,0.2669,0.2669,0.2669],"inst":[0.0754,0.0017,0.0082,0.0753,0.0626,0.0181,0.0961,0.0931,0.0119,0.0099,0.0023,0.0086,0.1095,0.1192,0.2231,0.1039,0.1685,0.0297,0.0174,0.0129,0.0173,0.011,0.0253,0.0231,0.0174,0.018,0.0351,0.2022,0.4744,0.4295,0.4404,0.175,0.0844,0.025,0.004]},{"file":"avi_clone_call.wav","peak":0.7116,"final":0.0981,"band":"NO ACTION","speaker":0.81368173284039,"dur":25.57,"speech":22.98,"t":[4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0],"smooth":[0.6917,0.6881,0.5844,0.5593,0.4997,0.2934,0.2604,0.1888,0.1787,0.1448,0.1811,0.2909,0.3514,0.5424,0.5594,0.5753,0.7116,0.6764,0.5936,0.4455,0.3389,0.189,0.0981],"inst":[0.6917,0.6809,0.427,0.5206,0.406,0.0841,0.1644,0.1045,0.1627,0.0998,0.28,0.5391,0.465,0.8801,0.6004,0.6019,0.8726,0.6118,0.3774,0.2251,0.1927,0.0574,0.0099]}]}
+;
+
+const COLORS = { genuine: "#58B47C", clone: "#CF5C52" };
+const els = {
+  chart: document.getElementById("chart"),
+  verdicts: document.getElementById("verdicts"),
+  readout: document.getElementById("readout"),
+};
+
+const W = 900, H = 290, PAD = { l: 44, r: 14, t: 14, b: 30 };
+const isClone = (f) => f.toLowerCase().includes("clone");
+
+function scaleX(t, tmax) {
+  return PAD.l + (t / tmax) * (W - PAD.l - PAD.r);
+}
+function scaleY(v) {
+  return PAD.t + (1 - v) * (H - PAD.t - PAD.b);
+}
+
+function render(channel) {
+  const series = DATA[channel];
+  const tmax = Math.max(...series.flatMap((s) => s.t)) + 1;
+  const parts = [];
+
+  // banded backdrop: the two advisory thresholds, drawn as regions not just lines
+  parts.push(`<rect x="${PAD.l}" y="${scaleY(1)}" width="${W - PAD.l - PAD.r}" height="${scaleY(0.9) - scaleY(1)}" fill="#CF5C52" opacity="0.09"/>`);
+  parts.push(`<rect x="${PAD.l}" y="${scaleY(0.9)}" width="${W - PAD.l - PAD.r}" height="${scaleY(0.7) - scaleY(0.9)}" fill="#D99A3C" opacity="0.08"/>`);
+
+  // gridlines + axis labels
+  [0, 0.25, 0.5, 0.7, 0.9, 1].forEach((v) => {
+    const y = scaleY(v);
+    const strong = v === 0.7 || v === 0.9;
+    parts.push(`<line x1="${PAD.l}" y1="${y}" x2="${W - PAD.r}" y2="${y}" stroke="${strong ? (v === 0.9 ? "#CF5C52" : "#D99A3C") : "#1E2B37"}" stroke-width="1" ${strong ? 'stroke-dasharray="5 4"' : ""} opacity="${strong ? 0.65 : 1}"/>`);
+    parts.push(`<text x="${PAD.l - 9}" y="${y + 4}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#6C8394">${v.toFixed(2)}</text>`);
+  });
+
+  for (let t = 0; t <= tmax; t += 5) {
+    if (t === 0) continue;
+    parts.push(`<text x="${scaleX(t, tmax)}" y="${H - 9}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#6C8394">${t}s</text>`);
+  }
+  parts.push(`<text x="${PAD.l}" y="${H - 9}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="10" fill="#6C8394" opacity="0.75">seconds into the call</text>`);
+
+  // trajectories, with an emphasized endpoint and a marked peak
+  series.forEach((s) => {
+    const colour = isClone(s.file) ? COLORS.clone : COLORS.genuine;
+    const d = s.t.map((t, i) => `${i ? "L" : "M"}${scaleX(t, tmax).toFixed(1)},${scaleY(s.smooth[i]).toFixed(1)}`).join("");
+    parts.push(`<path d="${d}" fill="none" stroke="${colour}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    const pi = s.smooth.indexOf(Math.max(...s.smooth));
+    parts.push(`<circle cx="${scaleX(s.t[pi], tmax)}" cy="${scaleY(s.smooth[pi])}" r="3.5" fill="${colour}"/>`);
+    parts.push(`<circle cx="${scaleX(s.t[s.t.length - 1], tmax)}" cy="${scaleY(s.smooth[s.smooth.length - 1])}" r="2.5" fill="${colour}" opacity="0.55"/>`);
+  });
+
+  els.chart.innerHTML = parts.join("");
+
+  // verdict cards
+  els.verdicts.innerHTML = series.map((s) => {
+    const clone = isClone(s.file);
+    const colour = clone ? COLORS.clone : COLORS.genuine;
+    const cls = s.band === "RECOMMEND VERIFICATION" ? "crit" : s.band === "ELEVATED" ? "warn" : "ok";
+    const correct = clone ? s.band !== "NO ACTION" : s.band === "NO ACTION";
+    return `<div class="verdict">
+      <div class="who"><span class="swatch" style="background:${colour}"></span>${clone ? "Cloned voice &mdash; F5-TTS" : "Genuine caller"}</div>
+      <div class="peak">${s.peak.toFixed(3)}<span>peak sustained risk</span></div>
+      <span class="pill ${cls}">${s.band}</span>
+      <div class="detail">${s.dur}s call, ${s.speech}s of speech analysed &middot;
+        speaker match ${(s.speaker).toFixed(3)} &middot;
+        ${correct ? "correct" : (clone ? "<b style='color:var(--critical)'>missed</b>" : "false alarm")}</div>
+    </div>`;
+  }).join("");
+
+  const clone = series.find((s) => isClone(s.file));
+  const real = series.find((s) => !isClone(s.file));
+  const caught = clone.band !== "NO ACTION";
+  els.readout.innerHTML = channel === "clean"
+    ? `The clone peaks at <b>${clone.peak.toFixed(3)}</b> and is flagged for verification; the genuine caller stays at <b>${real.peak.toFixed(3)}</b> and is left alone. This is the condition Kavach meets its cross-dataset target in.`
+    : `Through an unseen 8&nbsp;kHz channel the clone still separates visibly &mdash; <b>${clone.peak.toFixed(3)}</b> against <b>${real.peak.toFixed(3)}</b> &mdash; but never sustains the threshold, so it is <b style="color:var(--critical)">missed</b>. The codec has erased most of what the detector reads. That is the 34.12% cell, and it is the honest one for a phone demo.`;
+  if (!caught && channel === "clean") els.readout.innerHTML += " ";
+
+  document.getElementById("chNote").textContent =
+    channel === "clean"
+      ? "4 s window · 1 s hop · EMA half-life 1.5 s · no channel degradation"
+      : "4 s window · 1 s hop · EMA half-life 1.5 s · pool seed 20260827, unseen in training";
+}
+
+document.querySelectorAll(".channel button").forEach((b) => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll(".channel button").forEach((o) =>
+      o.setAttribute("aria-pressed", String(o === b)));
+    render(b.dataset.ch);
+  });
+});
+
+render("clean");
+</script>

@@ -1,0 +1,203 @@
+"""One call's worth of scoring state, driven a chunk at a time.
+
+The offline harnesses score a whole file and then aggregate. A live call arrives in
+arbitrarily-sized bursts of PCM and has to produce a number every second, so the same
+pipeline has to run incrementally: ring-buffer the audio, score each window as it
+completes, calibrate it, fold it into the risk estimate, and report.
+
+Everything here is shared by the upload endpoint and the WebSocket, so a file dropped in
+the browser and a live microphone go through exactly one implementation. If they diverged,
+the demo would be showing something the measurements do not describe.
+
+Nothing in this module invents a score. With no checkpoint or no calibrator the session
+refuses to start, because a plausible-looking number from an untrained model is worse than
+an error.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+import torch
+
+from kavach.audio.chunker import DEFAULT_HOP_S, StreamChunker
+from kavach.audio.io import TARGET_SR
+from kavach.audio.vad import SileroVAD
+from kavach.fusion.calibrate import ScoreFusion
+from kavach.fusion.streaming import (
+    DEFAULT_HALF_LIFE_S,
+    DEFAULT_THRESHOLD,
+    EmaRiskAggregator,
+)
+
+# Advisory labels over one calibrated number. Rejection is not an option the system
+# offers - at the measured cross-dataset error rate a confident block would be wrong
+# often, and being wrong means refusing a real caller.
+BANDS = [
+    (0.90, "RECOMMEND VERIFICATION"),
+    (0.70, "ELEVATED"),
+    (0.00, "NO ACTION"),
+]
+
+
+@dataclass
+class ChunkResult:
+    """What the operator sees after one window of speech."""
+
+    index: int
+    end_s: float
+    speech_s: float
+    instant: float
+    smoothed: float
+    peak: float
+    band: str
+    declared_at: float | None
+
+
+@dataclass
+class SessionSummary:
+    windows: int
+    speech_s: float
+    peak: float
+    final: float
+    band: str
+    declared_at: float | None
+    history: list[ChunkResult] = field(default_factory=list)
+
+
+class StreamingSession:
+    """Scores one call incrementally. Not thread-safe: one session per call."""
+
+    def __init__(
+        self,
+        model,
+        extractor,
+        calibrator: ScoreFusion,
+        vad: SileroVAD | None = None,
+        sample_rate: int = TARGET_SR,
+        window_s: float = 4.0,
+        hop_s: float = DEFAULT_HOP_S,
+        half_life_s: float = DEFAULT_HALF_LIFE_S,
+        threshold: float = DEFAULT_THRESHOLD,
+        dwell: int = 2,
+        use_vad: bool = True,
+    ):
+        if model is None or calibrator is None:
+            raise ValueError("a session needs both a checkpoint and a fitted calibrator")
+        self.model = model
+        self.extractor = extractor
+        self.calibrator = calibrator
+        self.vad = vad if (vad is not None or not use_vad) else SileroVAD()
+        self.use_vad = use_vad
+        self.sample_rate = sample_rate
+        self.window_s = window_s
+        self.hop_s = hop_s
+        self.dwell = dwell
+
+        self.chunker = StreamChunker(sample_rate, window_s, hop_s)
+        self.aggregator = EmaRiskAggregator(
+            half_life_s=half_life_s, threshold=threshold, dwell_updates=dwell
+        )
+        self.history: list[ChunkResult] = []
+        self._peak = 0.0
+        self._runs = dict.fromkeys((floor for floor, _ in BANDS), 0)
+
+    # -- scoring ----------------------------------------------------------------------
+
+    def _speech_seconds(self, samples: np.ndarray, window_s: float) -> float:
+        """Speech this window *adds*, which is one hop after the first window.
+
+        Windows overlap by `window - hop`, so charging each one its whole content would
+        count every second of the call several times over and inflate the clock the
+        latency is reported in.
+        """
+        added = window_s if not self.history else min(self.hop_s, window_s)
+        if not self.use_vad:
+            return added
+        tail = samples[-int(added * self.sample_rate):] if added < window_s else samples
+        result = self.vad.segment(tail, self.sample_rate)
+        return float(result.speech_duration_s)
+
+    def _band(self, smoothed: float) -> str:
+        """The highest band held for `dwell` consecutive updates.
+
+        Reading the current value would let a caller who says one incriminating sentence
+        and then chats benignly walk, because an EMA is recency-weighted.
+        """
+        for floor, label in BANDS:
+            self._runs[floor] = self._runs[floor] + 1 if smoothed >= floor else 0
+        best = "NO ACTION"
+        for floor, label in BANDS:
+            if self._runs[floor] >= self.dwell or (floor == 0.0):
+                best = label
+                break
+        # Once a band has been earned it sticks for the call, for the same reason the
+        # aggregator's declaration does: the evidence happened.
+        order = [label for _, label in BANDS]
+        previous = self.history[-1].band if self.history else "NO ACTION"
+        return best if order.index(best) <= order.index(previous) else previous
+
+    @torch.no_grad()
+    def push(self, pcm: np.ndarray) -> list[ChunkResult]:
+        """Feed PCM at the session's sample rate; get a result per completed window."""
+        out: list[ChunkResult] = []
+        for chunk in self.chunker.push(np.asarray(pcm, dtype=np.float32)):
+            out.append(self._score_chunk(chunk))
+        return out
+
+    def flush(self) -> ChunkResult | None:
+        """Score the trailing remainder at end of call, if there is enough of it."""
+        chunk = self.chunker.flush()
+        return None if chunk is None else self._score_chunk(chunk)
+
+    def _score_chunk(self, chunk) -> ChunkResult:
+        device = next(self.model.parameters()).device
+        waveform = torch.from_numpy(
+            np.ascontiguousarray(chunk.samples, dtype=np.float32)
+        ).unsqueeze(0).to(device)
+        features = self.extractor(waveform).float()
+        with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
+            logit = float(self.model.score(features).float().cpu().numpy()[0])
+
+        # P(bonafide) from the fitted calibrator; risk is its complement, flipped once.
+        risk = 1.0 - float(
+            self.calibrator.predict_proba(pd.DataFrame({"artifact": [logit]}))[0]
+        )
+        speech_s = self._speech_seconds(chunk.samples, chunk.duration_s)
+
+        if speech_s > 0.0:
+            update = self.aggregator.update(risk, speech_s)
+            smoothed = update.smoothed
+        else:
+            smoothed = self.aggregator.smoothed
+
+        self._peak = max(self._peak, smoothed)
+        result = ChunkResult(
+            index=chunk.index,
+            end_s=round(chunk.end_s, 2),
+            speech_s=round(speech_s, 2),
+            instant=round(risk, 4),
+            smoothed=round(smoothed, 4),
+            peak=round(self._peak, 4),
+            band=self._band(smoothed),
+            declared_at=(round(self.aggregator.declared_at, 2)
+                         if self.aggregator.declared_at is not None else None),
+        )
+        self.history.append(result)
+        return result
+
+    # -- reporting --------------------------------------------------------------------
+
+    def summary(self) -> SessionSummary:
+        return SessionSummary(
+            windows=len(self.history),
+            speech_s=round(self.aggregator.speech_seconds, 2),
+            peak=round(self._peak, 4),
+            final=round(self.aggregator.smoothed, 4),
+            band=self.history[-1].band if self.history else "NO ACTION",
+            declared_at=(round(self.aggregator.declared_at, 2)
+                         if self.aggregator.declared_at is not None else None),
+            history=list(self.history),
+        )

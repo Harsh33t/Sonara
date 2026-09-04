@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kavach Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ground:#080C11; --panel:#101822; --panel-2:#16202C; --line:#1E2B37;
+    --ink:#C4D2DD; --ink-dim:#93A8B8; --muted:#6C8394; --accent:#5BC8D6;
+    --safe:#58B47C; --elevated:#D99A3C; --critical:#CF5C52;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+    --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --display:"Archivo","IBM Plex Sans",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink);
+         font-family:var(--sans); font-size:14px; line-height:1.55; }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 20px 60px; }
+
+  header { display:flex; flex-wrap:wrap; gap:14px 26px; align-items:baseline;
+           justify-content:space-between; padding:24px 0 16px; border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:baseline; gap:11px; }
+  h1 { font-family:var(--display); font-weight:700; font-size:24px; margin:0;
+       letter-spacing:-0.015em; color:#E8F1F7; }
+  .tag { font-family:var(--mono); font-size:11px; letter-spacing:.08em;
+         text-transform:uppercase; color:var(--accent); }
+  #health { font-family:var(--mono); font-size:11.5px; color:var(--muted); }
+  #health b { color:var(--ink-dim); font-weight:500; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%;
+         background:var(--muted); margin-right:6px; vertical-align:middle; }
+  .dot.ok { background:var(--safe); }
+  .dot.bad { background:var(--critical); }
+
+  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:22px 0 18px; }
+  button.act {
+    font-family:var(--mono); font-size:12px; letter-spacing:.04em;
+    color:#DFF4F8; background:rgba(91,200,214,.12);
+    border:1px solid var(--accent); border-radius:3px; padding:9px 16px; cursor:pointer;
+    transition:background .15s;
+  }
+  button.act:hover { background:rgba(91,200,214,.22); }
+  button.act:disabled { opacity:.4; cursor:not-allowed; border-color:var(--line); color:var(--muted); background:transparent; }
+  button.act:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button.act.stop { border-color:var(--critical); color:#F3C9C6; background:rgba(207,92,82,.14); }
+  .drop {
+    flex:1 1 260px; min-width:220px; border:1px dashed var(--line); border-radius:4px;
+    padding:9px 14px; font-family:var(--mono); font-size:11.5px; color:var(--muted);
+    text-align:center; cursor:pointer; transition:border-color .15s,color .15s;
+  }
+  .drop:hover, .drop.over { border-color:var(--accent); color:var(--ink-dim); }
+  .drop input { display:none; }
+
+  .console { background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .bar { display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between; align-items:center;
+         padding:11px 15px; background:var(--panel-2); border-bottom:1px solid var(--line);
+         font-family:var(--mono); font-size:11.5px; color:var(--muted); }
+  #source { color:var(--ink-dim); }
+  .chartwrap { padding:16px 14px 4px; overflow-x:auto; }
+  svg { display:block; width:100%; min-width:520px; height:250px; }
+
+  .readouts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+              gap:1px; background:var(--line); border-top:1px solid var(--line); }
+  .ro { background:var(--panel); padding:13px 15px; }
+  .ro .k { font-family:var(--mono); font-size:10px; letter-spacing:.09em;
+           text-transform:uppercase; color:var(--muted); }
+  .ro .v { font-family:var(--mono); font-size:24px; font-weight:500; margin-top:6px;
+           font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+  #verdict { font-family:var(--mono); font-size:12px; letter-spacing:.07em;
+             text-transform:uppercase; padding:5px 10px; border-radius:3px;
+             border:1px solid currentColor; display:inline-block; margin-top:7px; }
+  .ok{color:var(--safe)} .warn{color:var(--elevated)} .crit{color:var(--critical)}
+
+  .note { padding:12px 15px; border-top:1px solid var(--line); background:var(--panel-2);
+          font-size:12.5px; color:var(--muted); }
+  .note b { color:var(--ink-dim); }
+  .err { color:var(--critical); }
+  footer { margin-top:28px; font-family:var(--mono); font-size:11px; color:var(--muted); }
+  a { color:var(--accent); }
+  @media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Kavach</h1>
+      <span class="tag">Live call analysis</span>
+    </div>
+    <div id="health"><span class="dot"></span>connecting&hellip;</div>
+  </header>
+
+  <div class="controls">
+    <button class="act" id="mic">Start microphone</button>
+    <label class="drop" id="drop">
+      Drop a .wav here, or click to choose one
+      <input type="file" id="file" accept="audio/*">
+    </label>
+  </div>
+
+  <div class="console">
+    <div class="bar">
+      <span id="source">no audio yet</span>
+      <span>4&nbsp;s window &middot; 1&nbsp;s hop &middot; EMA half-life 1.5&nbsp;s</span>
+    </div>
+    <div class="chartwrap">
+      <svg id="chart" viewBox="0 0 900 250" preserveAspectRatio="none"
+           role="img" aria-label="Live risk trajectory"></svg>
+    </div>
+    <div class="readouts">
+      <div class="ro"><div class="k">Current risk</div><div class="v" id="cur">&mdash;</div></div>
+      <div class="ro"><div class="k">Peak sustained</div><div class="v" id="pk">&mdash;</div></div>
+      <div class="ro"><div class="k">Speech analysed</div><div class="v" id="sp">&mdash;</div></div>
+      <div class="ro"><div class="k">Recommendation</div><div id="verdict" class="ok">no action</div></div>
+    </div>
+    <div class="note" id="note">
+      Scores are produced by <b>codec_augmented</b> on the audio you provide. The probability
+      is calibrated in-domain &mdash; ECE 0.061 on the fitting split, 0.26 cross-dataset &mdash;
+      so off-domain it ranks reliably and means less than it appears to.
+      <b>Kavach recommends verification and never rejects a caller.</b>
+    </div>
+  </div>
+
+  <footer>Raw audio is never stored. Features and scores only.</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const W = 900, H = 250, PAD = { l: 42, r: 12, t: 12, b: 26 };
+let points = [];      // {t, smoothed}
+let tmax = 20;
+
+function sy(v) { return PAD.t + (1 - v) * (H - PAD.t - PAD.b); }
+function sx(t) { return PAD.l + (t / tmax) * (W - PAD.l - PAD.r); }
+
+function draw() {
+  const p = [];
+  p.push(`<rect x="${PAD.l}" y="${sy(1)}" width="${W-PAD.l-PAD.r}" height="${sy(.9)-sy(1)}" fill="#CF5C52" opacity=".09"/>`);
+  p.push(`<rect x="${PAD.l}" y="${sy(.9)}" width="${W-PAD.l-PAD.r}" height="${sy(.7)-sy(.9)}" fill="#D99A3C" opacity=".08"/>`);
+  [0, .25, .5, .7, .9, 1].forEach((v) => {
+    const strong = v === .7 || v === .9;
+    p.push(`<line x1="${PAD.l}" y1="${sy(v)}" x2="${W-PAD.r}" y2="${sy(v)}" stroke="${strong?(v===.9?"#CF5C52":"#D99A3C"):"#1E2B37"}" stroke-width="1" ${strong?'stroke-dasharray="5 4"':""} opacity="${strong?.65:1}"/>`);
+    p.push(`<text x="${PAD.l-8}" y="${sy(v)+4}" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="10" fill="#6C8394">${v.toFixed(2)}</text>`);
+  });
+  const step = tmax > 60 ? 15 : tmax > 30 ? 10 : 5;
+  for (let t = step; t <= tmax; t += step) {
+    p.push(`<text x="${sx(t)}" y="${H-8}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="10" fill="#6C8394">${t}s</text>`);
+  }
+  if (points.length) {
+    const d = points.map((q, i) => `${i?"L":"M"}${sx(q.t).toFixed(1)},${sy(q.smoothed).toFixed(1)}`).join("");
+    const last = points[points.length - 1];
+    const colour = last.smoothed >= .9 ? "#CF5C52" : last.smoothed >= .7 ? "#D99A3C" : "#5BC8D6";
+    p.push(`<path d="${d}" fill="none" stroke="${colour}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    p.push(`<circle cx="${sx(last.t)}" cy="${sy(last.smoothed)}" r="4" fill="${colour}"/>`);
+  }
+  $("chart").innerHTML = p.join("");
+}
+
+const VERDICT_CLASS = { "NO ACTION": "ok", "ELEVATED": "warn", "RECOMMEND VERIFICATION": "crit" };
+function apply(r) {
+  points.push({ t: r.end_s, smoothed: r.smoothed });
+  tmax = Math.max(20, Math.ceil(r.end_s / 10) * 10);
+  $("cur").textContent = r.smoothed.toFixed(3);
+  $("pk").textContent = r.peak.toFixed(3);
+  $("sp").textContent = points.length ? `${r.end_s.toFixed(0)}s` : "—";
+  const v = $("verdict");
+  v.textContent = r.band.toLowerCase();
+  v.className = VERDICT_CLASS[r.band] || "ok";
+  draw();
+}
+function reset(label) {
+  points = []; tmax = 20;
+  $("source").textContent = label;
+  $("cur").textContent = $("pk").textContent = $("sp").textContent = "—";
+  $("verdict").textContent = "no action"; $("verdict").className = "ok";
+  draw();
+}
+
+// ---------- health ----------
+fetch("/health").then((r) => r.json()).then((h) => {
+  const ready = h.status === "ready";
+  $("health").innerHTML = ready
+    ? `<span class="dot ok"></span>checkpoint <b>${h.checkpoint}</b> &middot; epoch <b>${h.epoch}</b> &middot; calibrator <b>${h.calibrator}</b>`
+    : `<span class="dot bad"></span><span class="err">${h.status}</span> &mdash; ${h.detail || ""}`;
+  if (!ready) { $("mic").disabled = true; }
+}).catch((e) => { $("health").innerHTML = `<span class="dot bad"></span>server unreachable`; });
+
+// ---------- file upload ----------
+const drop = $("drop"), fileInput = $("file");
+drop.addEventListener("click", () => fileInput.click());
+["dragenter", "dragover"].forEach((e) => drop.addEventListener(e, (ev) => {
+  ev.preventDefault(); drop.classList.add("over");
+}));
+["dragleave", "drop"].forEach((e) => drop.addEventListener(e, () => drop.classList.remove("over")));
+drop.addEventListener("drop", (ev) => { ev.preventDefault(); if (ev.dataTransfer.files[0]) send(ev.dataTransfer.files[0]); });
+fileInput.addEventListener("change", () => { if (fileInput.files[0]) send(fileInput.files[0]); });
+
+async function send(f) {
+  reset(`scoring ${f.name}…`);
+  const body = new FormData(); body.append("file", f);
+  try {
+    const res = await fetch("/analyze", { method: "POST", body });
+    const j = await res.json();
+    if (j.status !== "ok") {
+      $("source").innerHTML = `<span class="err">${j.status}</span> — ${j.detail || ""}`;
+      return;
+    }
+    $("source").textContent = `${j.filename} · ${j.duration_s}s`;
+    // replay the trajectory so judges watch it build rather than seeing a finished line
+    for (const h of j.history) { apply(h); await new Promise((r) => setTimeout(r, 45)); }
+  } catch (e) {
+    $("source").innerHTML = `<span class="err">upload failed</span> — ${e}`;
+  }
+}
+
+// ---------- live microphone ----------
+let ws = null, ctx = null, node = null, stream = null;
+$("mic").addEventListener("click", async () => {
+  if (ws) { stopMic(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (e) {
+    $("source").innerHTML = `<span class="err">microphone blocked</span> — allow access and try again`;
+    return;
+  }
+  reset("listening…");
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/stream");
+  ws.binaryType = "arraybuffer";
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: "config", sample_rate: ctx.sampleRate }));
+    const src = ctx.createMediaStreamSource(stream);
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = (ev) => {
+      if (!ws || ws.readyState !== 1) return;
+      ws.send(new Float32Array(ev.inputBuffer.getChannelData(0)).buffer);
+    };
+    src.connect(node); node.connect(ctx.destination);
+    $("mic").textContent = "Stop microphone";
+    $("mic").classList.add("stop");
+  };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.status === "chunk") apply(m);
+    else if (m.status === "model_not_trained") $("source").innerHTML = `<span class="err">model not trained</span>`;
+  };
+  ws.onclose = () => stopMic();
+});
+
+function stopMic() {
+  if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify({ type: "end" })); } catch (e) {} }
+  if (node) { node.disconnect(); node = null; }
+  if (ctx) { ctx.close(); ctx = null; }
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  ws = null;
+  $("mic").textContent = "Start microphone";
+  $("mic").classList.remove("stop");
+  if ($("source").textContent === "listening…") $("source").textContent = "stopped";
+}
+
+draw();
+</script>
+</body>
+</html>

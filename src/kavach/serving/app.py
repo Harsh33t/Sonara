@@ -1,0 +1,226 @@
+"""FastAPI serving for the live demo.
+
+    uv run uvicorn kavach.serving.app:app --host 127.0.0.1 --port 8100
+
+Three ways in, one scoring path behind them:
+
+- `POST /analyze` - upload a wav, get the whole trajectory back at once.
+- `WS /stream` - push PCM as it is captured, get a result per second of speech.
+- `GET /health` - what is loaded, so a demo can check before it starts rather than
+  discovering a missing checkpoint on stage.
+
+The model and the calibrator are loaded once at startup and shared. If either is missing
+every scoring route returns `model_not_trained` rather than a number: an untrained model
+that produces plausible output is the one failure this project refuses to ship.
+
+Raw audio is never written to disk. Uploads are decoded in memory and discarded once
+scored, and the WebSocket keeps only the ring buffer the chunker needs. What persists is
+features and scores, which is the storage rule the whole system is built to.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import numpy as np
+from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from kavach.audio.io import TARGET_SR, load_audio, resample
+from kavach.fusion.calibrate import ScoreFusion
+from kavach.serving.engine import StreamingSession
+from kavach.utils.paths import models_dir, project_root
+
+STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": None}
+
+DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
+DEFAULT_CALIBRATOR = "chunk_clean"
+
+# Module-level so it is not a call in a default argument, which ruff flags as B008.
+_UPLOAD = File(...)
+
+
+def _load() -> None:
+    """Load once at startup. Failure is recorded, not raised: /health must stay up."""
+    from kavach.features.ssl import FrozenSslExtractor, SslConfig
+    from kavach.training.loop import load_checkpoint
+
+    checkpoint = Path(os.environ.get("KAVACH_CHECKPOINT", DEFAULT_CHECKPOINT))
+    if not checkpoint.is_absolute():
+        checkpoint = project_root() / checkpoint
+    name = os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
+    calibrator_path = models_dir() / "calibrators" / f"{name}.joblib"
+
+    try:
+        if not checkpoint.exists():
+            raise FileNotFoundError(f"checkpoint not found: {checkpoint}")
+        if not calibrator_path.exists():
+            raise FileNotFoundError(
+                f"calibrator not found: {calibrator_path}. Fit one with "
+                f"scripts/fit_chunk_calibrator.py"
+            )
+        model, payload = load_checkpoint(checkpoint)
+        STATE["model"] = model
+        STATE["extractor"] = FrozenSslExtractor(
+            SslConfig(model_name=payload["ssl_model"], layer=payload["ssl_layer"])
+        )
+        STATE["calibrator"] = ScoreFusion.load(calibrator_path)
+        STATE["meta"] = {
+            "checkpoint": checkpoint.name,
+            "epoch": payload["epoch"],
+            "dev_eer": round(float(payload["val_eer"]), 6),
+            "calibrator": calibrator_path.stem,
+        }
+    except Exception as exc:  # noqa: BLE001 - recorded and surfaced by /health
+        STATE["error"] = str(exc)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    _load()
+    yield
+
+
+app = FastAPI(title="Kavach", lifespan=lifespan)
+
+_DOCS = project_root() / "docs"
+if _DOCS.exists():
+    app.mount("/static", StaticFiles(directory=str(_DOCS)), name="static")
+
+
+def _not_trained() -> JSONResponse:
+    return JSONResponse(
+        {"status": "model_not_trained", "detail": STATE["error"]}, status_code=503
+    )
+
+
+def _session() -> StreamingSession:
+    return StreamingSession(
+        STATE["model"], STATE["extractor"], STATE["calibrator"],
+        sample_rate=TARGET_SR,
+    )
+
+
+@app.get("/health")
+def health() -> dict:
+    ready = STATE["model"] is not None and STATE["calibrator"] is not None
+    return {
+        "status": "ready" if ready else "model_not_trained",
+        "detail": STATE["error"],
+        **STATE.get("meta", {}),
+        "note": (
+            "Probability is calibrated in-domain: ECE 0.061 on the fitting split, 0.26 "
+            "cross-dataset. Off-domain it ranks reliably and means less than it appears to."
+        ),
+    }
+
+
+@app.get("/", response_model=None)
+def index() -> FileResponse | JSONResponse:
+    page = _DOCS / "live.html"
+    if not page.exists():
+        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
+    return FileResponse(page)
+
+
+@app.post("/analyze")
+async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
+    """Score an uploaded clip end to end. Audio is decoded in memory and discarded."""
+    if STATE["model"] is None:
+        return _not_trained()
+
+    raw = await file.read()
+    try:
+        audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
+    except Exception as exc:  # noqa: BLE001 - a bad upload is a user error, not a crash
+        return JSONResponse(
+            {"status": "unreadable_audio",
+             "detail": f"could not decode {file.filename!r}: {exc}"},
+            status_code=400,
+        )
+    if audio.size < int(1.0 * rate):
+        return JSONResponse(
+            {"status": "insufficient_audio",
+             "detail": f"{audio.size / rate:.2f}s decoded; need at least 1s"},
+            status_code=400,
+        )
+
+    session = _session()
+    session.push(audio)
+    session.flush()
+    summary = session.summary()
+    if not summary.history:
+        return JSONResponse(
+            {"status": "insufficient_audio",
+             "detail": "no analysis window completed; the clip is shorter than 4s"},
+            status_code=400,
+        )
+    return JSONResponse({
+        "status": "ok",
+        "filename": file.filename,
+        "duration_s": round(audio.size / rate, 2),
+        "summary": {k: v for k, v in vars(summary).items() if k != "history"},
+        "history": [vars(h) for h in summary.history],
+    })
+
+
+@app.websocket("/stream")
+async def stream(ws: WebSocket) -> None:
+    """Live scoring. Send float32 PCM frames as binary; receive one JSON per window.
+
+    The client states its capture rate once, as JSON, before any audio. Browsers capture
+    at 44.1 or 48 kHz and the model is a 16 kHz model, so resampling happens here rather
+    than trusting the page to have done it.
+    """
+    await ws.accept()
+    if STATE["model"] is None:
+        await ws.send_json({"status": "model_not_trained", "detail": STATE["error"]})
+        await ws.close()
+        return
+
+    session = _session()
+    source_rate = TARGET_SR
+    await ws.send_json({"status": "ready", **STATE.get("meta", {})})
+
+    try:
+        while True:
+            message = await ws.receive()
+            if "text" in message and message["text"] is not None:
+                payload = json.loads(message["text"])
+                if payload.get("type") == "config":
+                    source_rate = int(payload.get("sample_rate", TARGET_SR))
+                    await ws.send_json({"status": "configured", "sample_rate": source_rate})
+                elif payload.get("type") == "end":
+                    tail = session.flush()
+                    if tail is not None:
+                        await ws.send_json({"status": "chunk", **vars(tail)})
+                    summary = session.summary()
+                    await ws.send_json({
+                        "status": "summary",
+                        **{k: v for k, v in vars(summary).items() if k != "history"},
+                    })
+                    break
+                continue
+
+            data = message.get("bytes")
+            if not data:
+                continue
+            pcm = np.frombuffer(data, dtype=np.float32)
+            if source_rate != TARGET_SR:
+                pcm = resample(pcm, source_rate, TARGET_SR)
+            for result in session.push(pcm):
+                await ws.send_json({"status": "chunk", **vars(result)})
+    except WebSocketDisconnect:
+        return
+    except Exception as exc:  # noqa: BLE001 - report and close rather than hang the socket
+        await ws.send_json({"status": "error", "detail": str(exc)})
+    finally:
+        try:
+            await ws.close()
+        except RuntimeError:
+            pass
