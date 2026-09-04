@@ -118,6 +118,20 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Kavach", lifespan=lifespan)
 
 _DOCS = project_root() / "docs"
+_FRONTEND_DIST = project_root() / "frontend" / "dist"
+
+if (_FRONTEND_DIST / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="react-assets")
+
+@app.get("/kavach-logo.png")
+def kavach_logo() -> FileResponse:
+    logo_file = _FRONTEND_DIST / "kavach-logo.png"
+    if not logo_file.exists():
+        logo_file = project_root() / "frontend" / "public" / "kavach-logo.png"
+    if not logo_file.exists():
+        logo_file = project_root() / "ChatGPT Image Sep 1, 2026, 09_01_45 PM.png"
+    return FileResponse(logo_file, media_type="image/png")
+
 if _DOCS.exists():
     app.mount("/static", StaticFiles(directory=str(_DOCS)), name="static")
 
@@ -133,6 +147,16 @@ def _session() -> StreamingSession:
         STATE["model"], STATE["extractor"], STATE["calibrator"],
         sample_rate=TARGET_SR,
     )
+
+
+def _spa_response() -> FileResponse | JSONResponse:
+    if (_FRONTEND_DIST / "index.html").exists():
+        return FileResponse(_FRONTEND_DIST / "index.html")
+    for name in ("app.html", "live.html"):
+        page = _DOCS / name
+        if page.exists():
+            return FileResponse(page)
+    return JSONResponse({"status": "no_ui", "detail": "no UI page found in frontend/dist or docs/"}, 404)
 
 
 @app.get("/health")
@@ -151,10 +175,33 @@ def health() -> dict:
 
 @app.get("/", response_model=None)
 def index() -> FileResponse | JSONResponse:
-    page = _DOCS / "live.html"
-    if not page.exists():
-        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
-    return FileResponse(page)
+    return _spa_response()
+
+
+@app.get("/live", response_model=None)
+def live_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/history", response_model=None)
+def history_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/report/{call_id}", response_model=None)
+def report_page(call_id: str) -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/settings", response_model=None)
+def settings_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/app", response_model=None)
+def app_page() -> FileResponse | JSONResponse:
+    """Direct link to the SPA shell."""
+    return _spa_response()
 
 
 @app.get("/calls")

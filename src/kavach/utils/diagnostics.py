@@ -110,8 +110,18 @@ def _run(cmd: list[str], timeout: int = 20) -> tuple[int, str]:
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
-def check_ffmpeg() -> CheckResult:
+def _find_ffmpeg() -> str | None:
     exe = shutil.which("ffmpeg")
+    if exe is None:
+        import os
+        winget_path = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe"
+        if winget_path.exists():
+            return str(winget_path)
+    return exe
+
+
+def check_ffmpeg() -> CheckResult:
+    exe = _find_ffmpeg()
     if exe is None:
         return CheckResult("ffmpeg", False, "not on PATH")
     code, out = _run([exe, "-hide_banner", "-version"])
@@ -122,7 +132,7 @@ def check_ffmpeg() -> CheckResult:
 
 
 def check_ffmpeg_codecs() -> CheckResult:
-    exe = shutil.which("ffmpeg")
+    exe = _find_ffmpeg()
     if exe is None:
         return CheckResult("Telephony codecs", False, "ffmpeg not on PATH")
     code, out = _run([exe, "-hide_banner", "-encoders"])

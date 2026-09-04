@@ -176,8 +176,8 @@ class SpoofDataset(Dataset):
         if cached is not None and cached.exists():
             try:
                 return load_audio(cached, target_sr=None)
-            except (RuntimeError, OSError):
-                cached.unlink(missing_ok=True)  # truncated by an interrupted run
+            except Exception:
+                cached.unlink(missing_ok=True)  # truncated or corrupted by an interrupted run
 
         seed = _stable_seed(utt_id, variant, self.config.seed) % (2**31)
         result = self._degrader(variant).process_array(audio, sample_rate, seed=seed)
