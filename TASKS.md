@@ -92,6 +92,18 @@ have collapsed toward chance. It measures synthesis.
 
 The detector is **degraded, not defeated**: 23.33% is far from the 50% of a coin flip.
 
+### A prediction recorded before the training run
+
+Modern spoofs will be **~10% of the spoof class** (2,500 XTTS against 22,800 A01–A06),
+because that is what one generation run affords. That may be too thin a slice to move a
+model trained overwhelmingly on 2019 attacks. Written down before measuring so the result
+can contradict it: if the gain against XTTS is small, the fraction is the first thing to
+suspect and more modern data the obvious lever — not the approach.
+
+Deliberately *not* mitigated by oversampling the modern rows or reweighting them. Either
+would change the recipe and confound the comparison against `codec_augmented`, which is
+the whole point of holding every other hyperparameter fixed.
+
 ### So the next work, in order
 
 1. **Train on the modern spoofs.** They now exist and are known to be ~11 points harder.
