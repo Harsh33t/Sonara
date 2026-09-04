@@ -175,6 +175,11 @@ def main() -> int:
         help="root for degradation caches; give each corpus its own (default data/cache)",
     )
     parser.add_argument("--limit", type=int, default=None, help="subsample for a quick check")
+    parser.add_argument(
+        "--save-scores", action="store_true",
+        help="write per-utterance scores to parquet, which Phase 4 fusion needs to align "
+             "this model's output with the secondary signals on the same utterances",
+    )
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--workers", type=int, default=12)
     parser.add_argument("--bootstrap", type=int, default=500)
@@ -192,6 +197,9 @@ def main() -> int:
     out_dir = Path(args.out_dir) if args.out_dir else models_dir() / "reports"
     out_dir.mkdir(parents=True, exist_ok=True)
     cache_root = Path(args.cache_root) if args.cache_root else cache_dir()
+
+    # Names the corpus by the directory its manifest lives in, e.g. "in_the_wild".
+    corpus_tag = manifest_path.parent.name
 
     checkpoints = [parse_checkpoint(c) for c in args.checkpoint]
     for name, path in checkpoints:
@@ -222,12 +230,28 @@ def main() -> int:
         for condition_name in args.conditions:
             condition = CONDITIONS[condition_name]
             started = time.perf_counter()
-            scores, labels, systems = score_model(
+            scores, labels, systems, utt_ids = score_model(
                 model, extractor, manifest, condition, cache_root=cache_root,
                 batch_size=args.batch_size, workers=args.workers,
             )
             cell = build_cell(name, condition, scores, labels, systems, bootstrap=args.bootstrap)
             cells.append(cell)
+
+            if args.save_scores:
+                import pandas as pd
+
+                # The corpus tag matters: two corpora share split and condition names,
+                # and without it a second run silently overwrites the first one's scores.
+                score_path = (
+                    out_dir
+                    / f"scores_{corpus_tag}_{name}_{args.split}_{condition_name}.parquet"
+                )
+                pd.DataFrame({
+                    "utt_id": list(utt_ids),
+                    "system_id": systems,
+                    "label": labels.astype(int),
+                    "score": scores.astype(float),
+                }).to_parquet(score_path, index=False)
             lo, hi = cell.eer_ci
             print(f"  {condition_name:<15} EER {cell.eer_pct:6.2f}%  "
                   f"[{lo * 100:.2f}-{hi * 100:.2f}]  min-tDCF {cell.min_tdcf:.4f}  "

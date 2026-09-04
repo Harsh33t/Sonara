@@ -150,8 +150,8 @@ def score_model(
     workers: int = 12,
     crop_seconds: float = 4.0,
     amp: bool = True,
-) -> tuple[np.ndarray, np.ndarray, list[str]]:
-    """Score one checkpoint under one condition.
+) -> tuple[np.ndarray, np.ndarray, list[str], list[str]]:
+    """Score one checkpoint under one condition. Returns (scores, labels, systems, utt_ids).
 
     The condition owns both its pool seed and its cache directory, and nothing here takes
     a seed argument, so a caller cannot pair one pool's audio with another pool's cache.
@@ -181,6 +181,7 @@ def score_model(
     scores: list[np.ndarray] = []
     labels: list[np.ndarray] = []
     systems: list[str] = []
+    utt_ids: list[str] = []
 
     with torch.no_grad():
         for batch in loader:
@@ -190,8 +191,11 @@ def score_model(
             scores.append(batch_scores.float().cpu().numpy())
             labels.append(batch["label"].numpy())
             systems.extend(batch["system_id"])
+            # Carried so a per-utterance score can be joined to the secondary signals;
+            # the loader is unshuffled, but joining on position would be fragile.
+            utt_ids.extend(batch["utt_id"])
 
-    return np.concatenate(scores), np.concatenate(labels), systems
+    return np.concatenate(scores), np.concatenate(labels), systems, utt_ids
 
 
 def build_cell(

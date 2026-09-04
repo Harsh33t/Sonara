@@ -264,8 +264,41 @@ uv run python scripts/evaluate.py `
 
 ## Phase 3 — secondary signals
 
-- [ ] **Prosody scorer.** F0 / jitter / shimmer / pause statistics → GRU or GBM.
-      No blockers.
+- [x] **Prosody scorer — built, trained, measured. Real but weak, and it does not
+      transfer.** 27 features (F0, perturbation, energy, pause) → class-weighted
+      gradient boosting. `src/kavach/signals/prosody.py`, `models_store/signals/`.
+
+  | evaluation | EER (all features) | EER (leaky family dropped) |
+  | --- | --- | --- |
+  | ASVspoof clean | 16.68% | 24.89% |
+  | ASVspoof codec | 17.74% | 24.65% |
+  | ASVspoof codec_unseen | 18.42% | 26.51% |
+  | In-the-Wild clean | 44.66% | 44.43% |
+  | In-the-Wild codec_unseen | 44.33% | 44.03% |
+
+  **Roughly half the in-domain skill was the ASVspoof silence artefact.** Dropping
+  `speech_ratio`, `voiced_ratio` and `voiced_prob_*` costs 8 points in-domain
+  (16.68% → 24.89%) and *improves* cross-dataset slightly. Quote the no-leak column;
+  `models_store/signals/prosody_noleak.joblib` is the honest model.
+
+  Notably **codec-robust** (24.89% → 26.51% across unseen telephony) but near-chance
+  cross-corpus (AUC 0.59). Prosody as built measures something ASVspoof-specific.
+
+- [x] **Is prosody decorrelated from the artifact model?** Yes, and it still is not
+      enough. Joined per-utterance on `utt_id`, condition `codec_unseen`:
+
+  | | ASVspoof | In-the-Wild |
+  | --- | --- | --- |
+  | artifact model alone | 12.12% | 34.12% |
+  | prosody alone | 26.51% | 44.03% |
+  | Spearman rho | +0.219 | +0.134 |
+  | naive rank-mean fusion | **9.91%** | **33.80%** |
+
+  Low correlation is real, so fusion is worth doing: in-domain it buys 2.2 EER points.
+  Cross-dataset it buys 0.3, which is inside the noise. **The 9.91% is an optimistic
+  upper bound** - the fusion weight was scanned on the same set it is reported on. Phase 4
+  must fit fusion weights on validation and re-measure. Reproduce with
+  `--save-scores` on `scripts/evaluate.py`.
 - [ ] **Silence forensics.** Operates on VAD-negative frames only; `src/kavach/audio/vad.py`
       already returns them as a first-class output for exactly this.
       No blockers — developed and evaluated on VAD-negative frames from the 121,461-utterance
