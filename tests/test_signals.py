@@ -185,9 +185,11 @@ def test_pause_features_are_zero_without_a_vad_result():
 
 
 def test_silence_features_have_a_fixed_key_set():
+    from kavach.signals.silence import SILENCE_DIAGNOSTICS
+
     noise = (np.random.default_rng(0).standard_normal(SR) * 1e-3).astype(np.float32)
     features = extract_silence_features(noise, SR)
-    assert list(features) == list(SILENCE_FEATURES)
+    assert list(features) == list(SILENCE_FEATURES) + list(SILENCE_DIAGNOSTICS)
 
 
 def test_too_little_non_speech_reports_zero_frames_rather_than_guessing():
@@ -239,8 +241,24 @@ def test_silence_features_never_contain_a_duration_or_proportion():
     Keeping any such feature here would let a scorer relearn the corpus rather than the
     voice, so the only count exposed is silence_frames, which reports availability.
     """
-    banned = ("ratio_of_file", "duration", "speech_ratio", "pause")
+    banned = ("ratio_of_file", "duration", "speech_ratio", "pause", "frames", "count",
+              "seconds", "length")
     assert not [f for f in SILENCE_FEATURES if any(b in f for b in banned)]
+
+
+def test_the_frame_count_is_a_diagnostic_and_not_a_feature():
+    """It is duration under another name and it separated ASVspoof at AUC 0.662.
+
+    Stronger than any genuine noise-floor measure, for the same reason every other
+    silence-shaped quantity is: bonafide files in that corpus simply contain more of it.
+    The earlier version of the test above banned "duration" and "pause" by name, and a
+    frame count walked straight past.
+    """
+    from kavach.signals.silence import SILENCE_DIAGNOSTICS
+
+    assert "silence_frames" in SILENCE_DIAGNOSTICS
+    assert "silence_frames" not in SILENCE_FEATURES
+    assert not set(SILENCE_FEATURES) & set(SILENCE_DIAGNOSTICS)
 
 
 # -- the trained scorer ---------------------------------------------------------------

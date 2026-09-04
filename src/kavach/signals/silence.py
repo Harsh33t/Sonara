@@ -18,6 +18,13 @@ failure mode Kavach exists to avoid.
 So the features here describe the *character* of non-speech audio - its level, its
 stability, its spectral shape - and never its duration or its proportion of the file.
 Duration-shaped features live in prosody.py, where they are labelled and can be dropped.
+
+That rule needed enforcing twice. `silence_frames` is a frame count, which is duration
+under another name, and it sat in the modelled feature set until a per-feature AUC on real
+data showed it separating the classes at 0.662 - more strongly than any actual noise-floor
+measure. It is now a diagnostic. The genuine signal here is spectral: bonafide noise floors
+are *less* flat than synthetic ones (flatness AUC 0.626 inverted), which is what room tone
+against generated near-silence should look like.
 """
 
 from __future__ import annotations
@@ -44,8 +51,16 @@ SILENCE_FEATURES = (
     "silence_centroid_hz", "silence_rolloff_hz",
     "silence_lf_ratio", "silence_hf_ratio",
     "silence_zcr_mean", "silence_zcr_std",
-    "silence_digital_zero_ratio", "silence_frames",
+    "silence_digital_zero_ratio",
 )
+
+# Reported for diagnostics and never modelled. silence_frames is a frame count, which is
+# duration wearing a different name: measured on the ASVspoof training split it separates
+# the classes at AUC 0.662, more strongly than any genuine noise-floor feature, because
+# bonafide files there simply contain more silence. It sat inside SILENCE_FEATURES until
+# that measurement caught it - the test guarding this module banned "duration" and "pause"
+# by name and a frame count slipped straight past.
+SILENCE_DIAGNOSTICS = ("silence_frames",)
 
 
 def _frame(x: np.ndarray, frame_length: int, hop_length: int) -> np.ndarray:
@@ -65,9 +80,8 @@ def extract_silence_features(
     non_speech_audio() or, in streaming, whatever the chunker has accumulated.
     """
     audio = np.asarray(non_speech_audio, dtype=np.float32).reshape(-1)
-    features = dict.fromkeys(SILENCE_FEATURES, 0.0)
+    features = dict.fromkeys(SILENCE_FEATURES + SILENCE_DIAGNOSTICS, 0.0)
     if audio.size < MIN_SILENCE_SAMPLES:
-        features["silence_frames"] = 0.0
         return features
 
     # A real recording chain always dithers; exact zero means something wrote it, either
@@ -139,5 +153,5 @@ def extract_silence_from_vad(
 ) -> dict[str, float]:
     """Convenience wrapper: pull the VAD-negative audio out and describe it."""
     if vad_result is None:
-        return dict.fromkeys(SILENCE_FEATURES, 0.0)
+        return dict.fromkeys(SILENCE_FEATURES + SILENCE_DIAGNOSTICS, 0.0)
     return extract_silence_features(vad_result.non_speech_audio(audio), sample_rate)
