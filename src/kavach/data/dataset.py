@@ -176,8 +176,13 @@ class SpoofDataset(Dataset):
         if cached is not None and cached.exists():
             try:
                 return load_audio(cached, target_sr=None)
-            except Exception:
-                cached.unlink(missing_ok=True)  # truncated or corrupted by an interrupted run
+            except Exception:  # noqa: BLE001 - a corrupt cache entry raises many ways
+                # Deliberately blind. This was (RuntimeError, OSError) and was widened
+                # because a FLAC truncated by an interrupted run fails in more ways than
+                # those two, and the recovery is identical for all of them: drop the file
+                # and recompute. The cache is a pure speed optimisation, so losing an
+                # entry costs time and nothing else.
+                cached.unlink(missing_ok=True)
 
         seed = _stable_seed(utt_id, variant, self.config.seed) % (2**31)
         result = self._degrader(variant).process_array(audio, sample_rate, seed=seed)
