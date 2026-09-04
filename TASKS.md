@@ -303,8 +303,23 @@ uv run python scripts/evaluate.py `
       already returns them as a first-class output for exactly this.
       No blockers — developed and evaluated on VAD-negative frames from the 121,461-utterance
       ASVspoof corpus, *not* on Avi's clips.
-- [!] **ECAPA-TDNN speaker consistency.** Must return `null`, never a fabricated score,
-      when no enrollment exists. Usable now with the 3 clips below; see the room-tone note.
+- [x] **ECAPA-TDNN speaker consistency — built and measured. The first secondary signal
+      that survives a change of corpus.** `src/kavach/signals/speaker.py`.
+      Returns `null` with status `no_enrollment` when nothing is enrolled, and refuses an
+      unknown speaker rather than scoring them against the nearest enrollment.
+
+  Measured on In-the-Wild, which suits it uniquely: all 54 speakers appear in *both*
+  classes, so each is enrolled on 5 genuine clips and asked whether their **own** fakes
+  score lower. Enrollment utterances are excluded from trials and the exclusion is
+  asserted.
+
+  | condition | EER | mean cosine (bonafide / spoof) |
+  | --- | --- | --- |
+  | clean | **35.55%** [35.04–36.08] | 0.601 / 0.524 |
+
+  52 of 54 speakers enrolled, 31,462 trials. Compare prosody's 44% (near chance) on the
+  same corpus. It is weak standalone but genuinely informative, and it is cross-domain
+  twice over — ECAPA was trained on VoxCeleb, neither of our corpora.
 
 ### Avi's voice clips — status
 
