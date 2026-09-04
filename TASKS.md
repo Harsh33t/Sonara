@@ -16,9 +16,31 @@
 
 ## RIGHT NOW — pick up here
 
-**Tasks 1b, 2, most of Phase 3 and the core of Phase 4 are DONE.** The target was to beat
-**34.12%** cross-dataset telephony EER. The honest answer so far is **33.68%** — fusion
-helps, but barely, and the reason is now measured rather than guessed.
+**Tasks 1b, 2, Phase 3 and the core of Phase 4 are DONE.**
+
+### The headline: the architecture works, the channel is what breaks it
+
+Fused, all four signals, weights fitted on ASVspoof validation and reported on splits that
+took no part in fitting:
+
+| condition | corpus | artifact alone | **fused** | target met? |
+| --- | --- | --- | --- | --- |
+| clean | ASVspoof test | 6.38% | **3.37%** | — |
+| clean | **In-the-Wild** | 25.44% | **23.03%** | **yes, inside 12–25%** |
+| codec_unseen | ASVspoof test | 12.12% | **7.90%** | — |
+| codec_unseen | **In-the-Wild** | 34.12% | **33.95%** | no |
+
+**On clean audio the fused system meets the cross-dataset target for the first time.**
+Fusion buys 2.41 points cross-dataset there against 0.17 through a phone — fourteen times
+more. The secondary signals are not useless; telephony is what makes them useless.
+
+**Telephony costs the full system ~11 EER points cross-dataset** (23.03% → 33.95%). That
+is now the single measured number that says where the remaining work is.
+
+This also means Kavach as it stands is a **wideband** detector. On an app, a VoIP leg with
+a wideband codec, or recorded audio, it meets its target. On an 8 kHz phone call it does
+not, and no amount of fusion fixes that, because the channel has erased what the secondary
+signals measure.
 
 ### The Phase 3 conclusion, stated plainly
 
@@ -469,6 +491,33 @@ uv run python scripts/evaluate.py `
   the label.
 
   **Quote 7.90% / 33.95%, never 5.00%.**
+
+  ### Clean-condition fusion, and a prediction that was wrong
+
+  | set | prior | artifact alone | fused | delta | ECE at true prior |
+  | --- | --- | --- | --- | --- | --- |
+  | asvspoof2019:test | 0.103 | 6.38% | **3.37%** | −3.01 | 0.0996 |
+  | in_the_wild:test | 0.628 | 25.44% | **23.03%** | −2.41 | 0.1969 |
+
+  Coefficients: artifact 7.04, speaker 1.18, silence 0.87, prosody 0.79 — every signal
+  earning a positive weight, unlike the telephony case where only the artifact model
+  mattered.
+
+  **A prediction recorded and then falsified.** The artifact model reaches 0.24% EER on
+  ASVspoof validation clean (trap 3: LA dev reuses training attacks A01–A06), and this file
+  predicted the fit would be degenerate — one near-perfect signal leaving nothing to learn.
+  It was not. The *other* signals still carried information on that split, so the weights
+  came out sensible and fusion helped on both corpora. `--fit-holdout` was built to work
+  around the problem and turned out not to be needed here; it is kept because the sanity
+  check it enabled found something else (below).
+
+  ### In-corpus fitting can hurt
+
+  `--fit-holdout 0.4` refits per corpus on a speaker-disjoint fraction. On `codec_unseen`:
+  ASVspoof 12.23% → 7.37% as expected, but In-the-Wild 33.26% → **37.87%**, worse. Fitted on
+  22 of its own speakers, the fusion picks up speaker-specific noise that does not survive
+  to the disjoint half. The secondary signals are close enough to chance on telephony that
+  in-corpus fitting actively harms — another way of measuring the same conclusion.
 
 - [x] **Missing-sub-score handling.** Each signal contributes a value column and a
       presence column; absent contributes zero to both, so the model learns a distinct
