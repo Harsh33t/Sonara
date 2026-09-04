@@ -8,45 +8,34 @@
 > CLAUDE.md's 12-25% target. Phase 3-4 exist to close that gap; 34.12% is the baseline
 > to beat.
 
-## Interrupted 2026-08-29 - the PC was switched off mid-run
+## In flight right now
 
-Neither run below completed. Both are safe to continue; nothing is lost.
+Two jobs are running. Check them before starting anything else.
 
-**Training was interrupted, and this is exactly what resume support was built for.**
-`last.pt` is written every epoch with optimizer, scheduler, GradScaler and history intact,
-so continue rather than restart:
+1. **Training on modern attacks** — `models_store/codec_modern/`, log
+   `train_modern_resumed.log`. Was interrupted by a shutdown at epoch 1 and resumed with
+   `--resume`; `last.pt` carries optimizer, scheduler and history so it continued rather
+   than restarting. Finished when the log shows "best dev EER".
+2. **F5-TTS generation** — queued behind training, writes `data/processed/modern_spoofs_f5/`,
+   log `generate_f5.log`. If training died, this never starts; run it directly:
+   `.venv-f5\Scripts\python.exe scripts\generate_spoofs_f5.py --split test --speakers 25 --per-speaker 60`
+   (set `HF_HOME=D:/kavach/data/cache/huggingface` first).
+
+Restart either with:
 
 ```powershell
 uv run python scripts/train.py --config configs/train_codec_modern.yaml `
   --manifest data/processed/asvspoof2019_modern/manifest.csv --workers 12 --resume
 ```
 
-Without `--resume` it will refuse rather than silently overwrite `best.pt` at epoch 0 -
-trap 6, closed earlier this session.
+### What they are for, and how to read the result
 
-**F5-TTS generation never started.** It was queued behind training and the queue died with
-the process. Run it directly once training finishes:
+The model trains on ASVspoof plus 2,500 XTTS clones of the **train** speakers. F5-TTS is
+the *held-out generator*: training on XTTS and testing on XTTS would measure "can we
+detect this one generator" while reading as "can we detect modern cloning" — the
+matched-condition mistake task 1b exists to catch, one level up.
 
-```powershell
-$env:HF_HOME="D:/kavach/data/cache/huggingface"
-.venv-f5\Scripts\python.exe scripts\generate_spoofs_f5.py --split test --speakers 25 --per-speaker 60
-```
-
-Everything else survives: all three venvs, the 3,300 generated XTTS spoofs, the merged
-manifest (INTEGRITY: PASS), and the 20,000 warmed degradation entries for the new audio.
-
-### What the two runs were for
-
-1. **Training on modern attacks** — `models_store/codec_modern/`. Same recipe as
-   `codec_augmented`, only the data differs, so the comparison is controlled.
-2. **F5-TTS generation** — writes
-   `data/processed/modern_spoofs_f5/`, log at `generate_f5.log`. This is the *held-out
-   generator*: the model trains on XTTS and must be tested on something else, or the
-   result measures "can we detect this one generator" while reading as "can we detect
-   modern cloning".
-
-**Then run the comparison** — the new model against 2019 attacks, XTTS, F5-TTS and
-In-the-Wild, versus `codec_augmented` on the same sets:
+When both finish, compare the new model against `codec_augmented` on the same sets:
 
 ```powershell
 uv run python scripts/evaluate.py `
@@ -56,14 +45,13 @@ uv run python scripts/evaluate.py `
 uv run python scripts/build_spoof_manifest.py --generated data/processed/modern_spoofs_f5
 ```
 
-A prediction is on record in TASKS.md before the result: modern spoofs are only ~10% of
-the spoof class (2,500 against 25,300), which may be too thin to move the model. If the
-gain is small, suspect the fraction before the approach.
+**A prediction is on record in TASKS.md, made before the run:** modern spoofs are only
+~10% of the spoof class (2,500 against 25,300), possibly too thin to move the model. If
+the gain is small, suspect the fraction before the approach.
 
-One thing already gained regardless: adding 800 dev-speaker clones made validation
-discriminative again. Dev EER opened at 6.00% instead of saturating near 0.33%, so early
-stopping tracks something real for the first time - that is trap 3 addressed, not worked
-around.
+One thing already gained regardless: 800 dev-speaker clones made validation discriminative
+again. Dev EER opened at 6.00% instead of saturating near 0.33%, so early stopping tracks
+something real — trap 3 addressed rather than tolerated.
 
 ## Next session focus
 
