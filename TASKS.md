@@ -829,6 +829,25 @@ Two caveats to carry into any number produced from these clips:
       an optimisation, not a requirement.
 - [ ] SQLite persistence. Currently nothing is stored between calls at all.
 
+## Live calls — WebRTC, because PSTN costs money
+
+- [x] **`/call` scores a real two-party call**, `docs/call.html` plus `WS /rtc/{room}`
+      signalling, 7 tests. Two devices, real network, Opus, real jitter. It scores the
+      **incoming** leg, because whether *you* are real is not the question.
+- [x] **Media never touches the server.** Signalling relays SDP and ICE as text and
+      nothing else; a test asserts there is no binary path in that handler. Routing call
+      audio through a process whose storage rule is "features and scores, never raw audio"
+      would contradict the rule at its source.
+- [x] Second peer makes the offer, a third caller is refused rather than silently joining,
+      hanging up notifies the other side, rooms are cleaned up.
+- **What this is not.** A **wideband VoIP leg, not an 8 kHz PSTN line.** That is the
+  regime Kavach is strongest in — 23.03% cross-dataset against 34.12% through a phone —
+  so a call demo shows the good case and must be described as such. Real PSTN needs a paid
+  account with KYC, which the Rs 0 budget rules out; the telephony *channel* is instead
+  simulated and measured over 71,237 utterances and eight held-out configurations, which
+  is the more rigorous half anyway.
+- Serve with `--host 0.0.0.0` so a second device can reach it, and use the LAN address.
+
 ## Phase 6 — dashboard — DONE
 
 - [x] `docs/live.html` — mic capture and drag-drop upload against the live API, drawing
