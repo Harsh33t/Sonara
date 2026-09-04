@@ -16,11 +16,31 @@
 
 ## RIGHT NOW — pick up here
 
-**Tasks 1b and 2 are DONE.** The next task is **Phase 3, secondary signals** — and it now
-has a specific target rather than a vague one: cross-dataset telephony EER is **34.12%**
-(Task 2 below), which is what prosody, silence forensics, ECAPA and Phase 4 fusion have
-to beat. Measure fusion against that number on In-the-Wild, not against the in-domain
-4.88%.
+**Tasks 1b, 2, most of Phase 3 and the core of Phase 4 are DONE.** The target was to beat
+**34.12%** cross-dataset telephony EER. The honest answer so far is **33.68%** — fusion
+helps, but barely, and the reason is now measured rather than guessed.
+
+### The Phase 3 conclusion, stated plainly
+
+Every secondary signal is weak on telephony-degraded, cross-corpus audio:
+
+| signal | In-the-Wild clean | In-the-Wild codec_unseen |
+| --- | --- | --- |
+| artifact model (Phase 2) | 25.44% | **34.12%** |
+| prosody | 44.66% | 44.33% |
+| speaker consistency | **35.55%** | 46.17% |
+| fused (artifact + prosody) | — | **33.68%** |
+
+Two of the three signals do something useful *somewhere*, and neither does it where
+Kavach actually operates. Prosody works in-domain and not across corpora. Speaker
+consistency works across corpora and not through a phone. The artifact model is the only
+one that is merely degraded rather than defeated by both at once.
+
+**So the next work is not another signal — it is making the two promising ones survive
+telephony.** Codec-adapt the speaker embedding first: it is the strongest cross-corpus
+signal, it matches the demo scenario, and the Phase 2 result says codec augmentation is
+exactly what closes this kind of gap. Building a fourth weak scorer would repeat the
+mistake this table already documents.
 
 ### Task 1b result — the honest telephony number is 12.12%, not 4.88%
 
@@ -313,19 +333,23 @@ uv run python scripts/evaluate.py `
   score lower. Enrollment utterances are excluded from trials and the exclusion is
   asserted.
 
-  | condition | EER | mean cosine (bonafide / spoof) |
-  | --- | --- | --- |
-  | clean | **35.55%** [35.04–36.08] | 0.601 / 0.524 |
-  | codec (telephony) | **42.46%** [41.82–43.03] | 0.583 / 0.546 |
+  | condition | EER | mean cosine (bonafide / spoof) | gap |
+  | --- | --- | --- | --- |
+  | clean | **35.55%** [35.04–36.08] | 0.601 / 0.524 | 0.077 |
+  | codec | 42.46% [41.82–43.03] | 0.583 / 0.546 | 0.037 |
+  | codec_unseen | **46.17%** [45.63–46.73] | 0.566 / 0.547 | 0.019 |
 
-  52 of 54 speakers enrolled, 31,462 trials each. Compare prosody's 44% (near chance) on
-  the same corpus. It is weak standalone but genuinely informative, and cross-domain twice
-  over — ECAPA was trained on VoxCeleb, neither of our corpora.
+  52 of 54 speakers enrolled, 31,462 trials each.
 
-  **It degrades badly under telephony**, 35.55% → 42.46%. ECAPA is a wideband model and an
-  8 kHz path strips the speaker detail it depends on. That matters for the demo, which is
-  a phone call: the signal is strongest exactly where Kavach does not operate. A
-  telephony-adapted or codec-augmented speaker embedding is the obvious follow-up.
+  **Telephony destroys it.** On clean audio it is the best secondary signal we have, and
+  the only one that survives a change of corpus. Through a phone path the cosine gap
+  collapses from 0.077 to 0.019 and the EER reaches near-chance. ECAPA is a wideband
+  VoxCeleb model; 8 kHz strips the speaker detail it depends on.
+
+  This matters more than it sounds, because the demo *is* a phone call. The signal built
+  for the demo scenario is strongest exactly where Kavach does not operate. The obvious
+  follow-up is a codec-adapted speaker embedding — fine-tune ECAPA through the same
+  degradation chain, which is the Phase 2 lesson applied to a second model.
 
 ### Avi's voice clips — status
 
