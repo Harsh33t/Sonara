@@ -90,12 +90,23 @@ Do this, in order:
    34.12% on In-the-Wild. What the three signals are actually worth, measured rather than
    hoped for:
 
-   | signal | ASVspoof | In-the-Wild | verdict |
+   | signal | In-the-Wild clean | In-the-Wild codec_unseen | verdict |
    |---|---|---|---|
-   | artifact model (Phase 2) | 12.12% | 34.12% | the backbone |
-   | prosody | 24.9-26.5% | **44.0%** | near chance off-corpus |
-   | speaker consistency (ECAPA) | pending | **35.55%** | survives the corpus change |
-   | silence forensics | built, not yet trained | - | availability is itself an artefact |
+   | artifact model (Phase 2) | 25.44% | **34.12%** | degraded, not defeated |
+   | prosody | 44.66% | 44.33% | never transfers |
+   | speaker consistency (ECAPA) | **35.55%** | 46.17% | transfers, dies on telephony |
+   | fused (artifact + prosody) | - | **33.68%** | helps, barely |
+
+   **Neither secondary signal works where Kavach operates.** Prosody works in-domain and
+   not across corpora. Speaker consistency works across corpora and not through a phone -
+   its mean cosine gap collapses from 0.077 clean to 0.019 on held-out telephony. The
+   artifact model is the only signal merely degraded by both at once rather than defeated.
+
+   So the next work is **not a fourth weak scorer**. It is codec-adapting the two
+   promising ones, starting with the speaker embedding: strongest cross-corpus, matches
+   the demo scenario exactly, and Phase 2 already demonstrated that training through the
+   degradation chain is what closes precisely this kind of gap. Building another signal
+   without that would repeat the mistake this table documents.
 
    **Prosody does not transfer.** Only 4 of its 27 features clear chance on both corpora,
    and half its in-domain skill was the silence artefact - dropping the
