@@ -854,7 +854,34 @@ Two caveats to carry into any number produced from these clips:
 
 ## Phases 7–10
 
-- [ ] **7** — active challenge-response (`avi_03` has digit strings for this).
+- [x] **7 — active challenge-response — BUILT.** `src/kavach/challenge/`, 40 tests, plus
+      `POST /challenge` and `POST /challenge/verify`. This exists because passive
+      detection is weak exactly where it matters: if the audio will not tell us, make the
+      caller do something.
+
+      **Threat model, because the value depends entirely on it.** A *pre-rendered* clone
+      cannot answer an unpredictable question at all, so content defeats it. A *live
+      synthesis pipeline* can answer correctly but has to accept text, run inference and
+      play the result, which shows in response latency. **Real-time voice conversion
+      answers correctly and quickly, and challenge-response does not defeat it** — only
+      the passive score speaks to that case, and it is weak on telephony. This narrows the
+      gap; it does not close it.
+
+      Three measurements, reported separately: content (Whisper transcript against the
+      expected sequence), onset latency (VAD, 0.15–2.5 s is the human window), and passive
+      risk on the response audio. **No calibrated probability**, because fitting one needs
+      a labelled corpus of genuine and attacked responses and Kavach has none — the
+      verdict is a documented rule and is labelled as one.
+
+      Two security properties pinned by tests: the expected answer never reaches the
+      client, and a challenge is single-use, because replaying a recording of a correct
+      answer is the attack this defends against.
+
+      **One real flaw found on real audio and fixed:** matching was anchored, so a caller
+      prefacing their answer ("sure, it's four seven two nine one") failed. `normalise`
+      maps spoken homophones, so 20 s of unrelated prose measured on Avi's voice
+      normalised to "24" purely from *for* and *to*. Matching is now free-start/free-end
+      approximate substring, with tests that it still rejects a wrong answer.
 - [ ] **8** — Ollama semantic layer. **Not blocked, just not urgent.** The home Ubuntu
       server is not always to hand, and it was never required: Ollama runs on the 4070
       SUPER, where Qwen2.5 7B at Q4 (~4.5 GB) and the detector (2.2 GB) fit in 12 GB

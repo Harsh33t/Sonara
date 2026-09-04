@@ -23,15 +23,18 @@ from __future__ import annotations
 import io
 import json
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from kavach.audio.io import TARGET_SR, load_audio, resample
+from kavach.challenge.prompts import new_challenge
+from kavach.challenge.verify import verify as verify_challenge
 from kavach.fusion.calibrate import ScoreFusion
 from kavach.serving.engine import StreamingSession
 from kavach.utils.paths import models_dir, project_root
@@ -43,6 +46,11 @@ DEFAULT_CALIBRATOR = "chunk_clean"
 
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
+_CHALLENGE_FORM = Form(...)
+
+# Issued challenges, held only until answered. The expected answer must not travel to
+# the client, or an attacker reads it off the wire and the whole mechanism is theatre.
+CHALLENGES: dict[str, object] = {}
 
 
 def _load() -> None:
@@ -167,6 +175,67 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
         "summary": {k: v for k, v in vars(summary).items() if k != "history"},
         "history": [vars(h) for h in summary.history],
     })
+
+
+@app.post("/challenge")
+def issue_challenge(kind: str = "digits", length: int | None = None) -> JSONResponse:
+    """Mint a challenge and keep the answer server-side.
+
+    The response carries the prompt and an id, never `expected`. An attacker who can read
+    the expected answer can synthesise it, which would leave the mechanism looking like a
+    check while testing nothing.
+    """
+    try:
+        challenge = new_challenge(kind, length)
+    except ValueError as exc:
+        return JSONResponse({"status": "bad_challenge", "detail": str(exc)}, 400)
+    token = secrets.token_urlsafe(12)
+    CHALLENGES[token] = challenge
+    return JSONResponse({
+        "status": "ok",
+        "challenge_id": token,
+        "kind": challenge.kind,
+        "prompt": challenge.prompt,
+        "spoken_length": challenge.spoken_length,
+    })
+
+
+@app.post("/challenge/verify")
+async def verify_response(
+    challenge_id: str = _CHALLENGE_FORM, file: UploadFile = _UPLOAD
+) -> JSONResponse:
+    """Score a recorded answer. The recording must start when the prompt finished.
+
+    A challenge is consumed whether it passes or fails: replaying a recording of a correct
+    answer against the same challenge is precisely the attack this defends against.
+    """
+    challenge = CHALLENGES.pop(challenge_id, None)
+    if challenge is None:
+        return JSONResponse(
+            {"status": "unknown_challenge",
+             "detail": "expired, already answered, or never issued"}, 404
+        )
+
+    raw = await file.read()
+    try:
+        audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
+    except Exception as exc:  # noqa: BLE001 - a bad upload is a user error
+        return JSONResponse(
+            {"status": "unreadable_audio", "detail": str(exc)}, 400
+        )
+
+    # The passive detector still runs on the answer, because it is the only one of the
+    # three measurements that speaks to real-time voice conversion.
+    passive = None
+    if STATE["model"] is not None:
+        session = _session()
+        session.push(audio)
+        session.flush()
+        summary = session.summary()
+        passive = summary.peak if summary.windows else None
+
+    result = verify_challenge(challenge, audio, rate, passive_risk=passive)
+    return JSONResponse({"status": "ok", **result.as_dict()})
 
 
 @app.websocket("/stream")

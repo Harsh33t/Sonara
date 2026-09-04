@@ -1,0 +1,205 @@
+"""Scoring a caller's answer to a challenge.
+
+Three independent things are measured, and they are reported separately because they fail
+for different reasons and a single blended number would hide which one fired.
+
+**Content.** Did they say the right thing? Transcribed with faster-whisper and compared as
+a sequence, so a five-digit answer with one digit wrong scores 0.8 rather than failing
+outright - narrowband ASR does mishear digits, and treating that as fraud would punish the
+line rather than the caller.
+
+**Latency.** How long after the prompt did speech start? A person answers in roughly
+0.3-1.5 s. A live synthesis pipeline has to accept the text, run inference and play the
+result, which is seconds. This is the measurement that catches an attacker who *can*
+produce the right content.
+
+**Passive risk.** The artifact detector, run on the response audio itself. Weak on
+telephony, which is why the other two exist, but it costs nothing to include and it is the
+only one of the three that speaks to real-time voice conversion.
+
+**There is no calibrated probability here, and there will not be one until there is data.**
+Fitting fusion weights needs a labelled corpus of genuine and attacked challenge responses,
+and Kavach has none - so the verdict is an explicit, documented rule over the three
+measurements, labelled as a rule. Inventing a probability from an unfitted blend would be
+exactly the kind of number this project refuses to ship.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from kavach.audio.io import TARGET_SR
+from kavach.audio.vad import SileroVAD
+from kavach.challenge.prompts import DIGIT_WORDS, Challenge
+
+# A person hearing a short prompt begins answering inside this window. Below the floor the
+# answer began before the prompt could have been understood, which is its own anomaly;
+# above the ceiling something is generating rather than remembering.
+HUMAN_ONSET_MIN_S = 0.15
+HUMAN_ONSET_MAX_S = 2.5
+
+# Content below this is not a mishearing, it is a different answer.
+CONTENT_PASS = 0.8
+
+
+@dataclass
+class ChallengeResult:
+    """Everything measured about one answer, and the rule's reading of it."""
+
+    kind: str
+    expected: str
+    heard: str
+    content_score: float
+    onset_s: float | None
+    onset_plausible: bool | None
+    passive_risk: float | None
+    verdict: str
+    reasons: list[str]
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def normalise(text: str, kind: str) -> str:
+    """Reduce a transcript to the form the challenge is scored in.
+
+    Whisper returns "4 7 2", "four seven two" or "472" for the same speech, so digits are
+    mapped to numerals and everything else is stripped. Without this the content score
+    would measure transcription style rather than what the caller said.
+    """
+    lowered = text.lower().strip()
+    if kind == "digits":
+        tokens = re.findall(r"[a-z]+|\d", lowered)
+        out = []
+        for token in tokens:
+            if token.isdigit():
+                out.append(token)
+            elif token in DIGIT_WORDS:
+                out.append(DIGIT_WORDS[token])
+        return "".join(out)
+    return " ".join(re.findall(r"[a-z]+", lowered))
+
+
+def sequence_score(expected: str, heard: str, kind: str) -> float:
+    """Fraction of the expected sequence recovered, found anywhere in what was heard.
+
+    Not exact match: an 8 kHz line mishears digits, and failing a caller for one wrong
+    digit would blame them for the channel. One error in five scores 0.8 and still passes.
+
+    Not anchored either, which matters more than it looks. People preface an answer -
+    "sure, it's four seven two nine one" - and `normalise` maps spoken homophones, so
+    "sure, it's" contributes stray digits of its own. Measured on real speech, twenty
+    seconds of unrelated prose normalised to "24" purely from the words *for* and *to*.
+    Anchored matching would count those as insertions and fail a correct answer, so the
+    expected sequence is matched against the best-fitting stretch of the transcript: the
+    first row starts at zero (a free start) and the best cell of the last row is taken (a
+    free end), which is standard approximate substring matching.
+    """
+    a = list(expected) if kind == "digits" else expected.split()
+    b = list(heard) if kind == "digits" else heard.split()
+    if not a or not b:
+        return 0.0
+
+    # Row 0 is all zeros: the match may begin at any position in `heard` for free.
+    previous = [0] * (len(b) + 1)
+    for i, x in enumerate(a, start=1):
+        current = [i]
+        for j, y in enumerate(b, start=1):
+            current.append(min(
+                previous[j] + 1,
+                current[j - 1] + 1,
+                previous[j - 1] + (x != y),
+            ))
+        previous = current
+    # Best cell of the final row: the match may end anywhere, also for free.
+    return max(0.0, 1.0 - min(previous) / len(a))
+
+
+def speech_onset(
+    audio: np.ndarray, sample_rate: int = TARGET_SR, vad: SileroVAD | None = None
+) -> float | None:
+    """Seconds from the start of the recording to the first speech.
+
+    The recording is expected to begin the moment the prompt finished, so this is response
+    latency. Returns None when no speech is found at all, which is a state and not a zero.
+    """
+    detector = vad or SileroVAD()
+    result = detector.segment(np.asarray(audio, dtype=np.float32), sample_rate)
+    if not result.speech:
+        return None
+    return float(result.speech[0].start_s)
+
+
+def transcribe(audio: np.ndarray, sample_rate: int = TARGET_SR, model=None) -> str:
+    """Whisper transcript of the response. Loads a small model lazily on first use."""
+    if model is None:
+        from faster_whisper import WhisperModel
+
+        model = WhisperModel("base.en", device="cpu", compute_type="int8")
+    segments, _ = model.transcribe(
+        np.asarray(audio, dtype=np.float32), language="en", beam_size=1
+    )
+    return " ".join(segment.text for segment in segments).strip()
+
+
+def verify(
+    challenge: Challenge,
+    audio: np.ndarray,
+    sample_rate: int = TARGET_SR,
+    passive_risk: float | None = None,
+    vad: SileroVAD | None = None,
+    asr_model=None,
+    transcript: str | None = None,
+) -> ChallengeResult:
+    """Score one answer. `transcript` skips ASR, which the tests use.
+
+    The verdict is a **rule**, not a fitted model, and says so. Each clause names the
+    threat it addresses so a reader can check the reasoning rather than trust the label.
+    """
+    heard_raw = transcript if transcript is not None else transcribe(
+        audio, sample_rate, asr_model
+    )
+    heard = normalise(heard_raw, challenge.kind)
+    content = sequence_score(challenge.expected, heard, challenge.kind)
+    onset = speech_onset(audio, sample_rate, vad)
+    plausible = (
+        None if onset is None else HUMAN_ONSET_MIN_S <= onset <= HUMAN_ONSET_MAX_S
+    )
+
+    reasons: list[str] = []
+    if onset is None:
+        reasons.append("no speech in the response window")
+    elif not plausible:
+        reasons.append(
+            f"answer began {onset:.2f}s after the prompt, outside the "
+            f"{HUMAN_ONSET_MIN_S:.2f}-{HUMAN_ONSET_MAX_S:.1f}s a person takes"
+        )
+    if content < CONTENT_PASS:
+        reasons.append(
+            f"heard {heard!r} against {challenge.expected!r} "
+            f"({content:.0%} of the sequence)"
+        )
+    if passive_risk is not None and passive_risk >= 0.7:
+        reasons.append(f"the response audio itself scores {passive_risk:.2f} risk")
+
+    if onset is None or content < CONTENT_PASS:
+        verdict = "FAILED"
+    elif plausible is False or (passive_risk is not None and passive_risk >= 0.7):
+        verdict = "SUSPICIOUS"
+    else:
+        verdict = "PASSED"
+
+    return ChallengeResult(
+        kind=challenge.kind,
+        expected=challenge.expected,
+        heard=heard,
+        content_score=round(content, 4),
+        onset_s=None if onset is None else round(onset, 3),
+        onset_plausible=plausible,
+        passive_risk=None if passive_risk is None else round(float(passive_risk), 4),
+        verdict=verdict,
+        reasons=reasons,
+    )
