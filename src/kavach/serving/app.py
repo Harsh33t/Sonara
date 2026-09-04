@@ -34,9 +34,14 @@ from fastapi.staticfiles import StaticFiles
 
 from kavach.audio.io import TARGET_SR, load_audio, resample
 from kavach.challenge.prompts import new_challenge
+from kavach.challenge.verify import transcribe
 from kavach.challenge.verify import verify as verify_challenge
 from kavach.fusion.calibrate import ScoreFusion
+from kavach.semantic.analyse import analyse as analyse_semantics
+from kavach.semantic.analyse import combine as combine_semantics
+from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import StreamingSession
+from kavach.serving.store import CallStore
 from kavach.utils.paths import models_dir, project_root
 
 STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": None}
@@ -47,10 +52,19 @@ DEFAULT_CALIBRATOR = "chunk_clean"
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
 _CHALLENGE_FORM = Form(...)
+_TEXT_FORM = Form(default="")
+_OPTIONAL_UPLOAD = File(default=None)
 
 # Issued challenges, held only until answered. The expected answer must not travel to
 # the client, or an attacker reads it off the wire and the whole mechanism is theatre.
 CHALLENGES: dict[str, object] = {}
+
+# Calls the console remembers. Features and scores only - see store.py for what
+# is deliberately dropped and why.
+STORE = CallStore(
+    Path(os.environ.get("KAVACH_DB", str(project_root() / "data" / "calls.db"))),
+    keep_transcripts=os.environ.get("KAVACH_KEEP_TRANSCRIPTS", "") == "1",
+)
 
 
 def _load() -> None:
@@ -136,6 +150,35 @@ def index() -> FileResponse | JSONResponse:
     return FileResponse(page)
 
 
+@app.get("/calls")
+def list_calls(limit: int = 50) -> JSONResponse:
+    """Recent calls for the console, newest first, with the band tallies for the header."""
+    return JSONResponse({
+        "status": "ok",
+        "counts": STORE.counts(),
+        "calls": [c.as_dict() for c in STORE.recent(limit)],
+        "stores_transcripts": STORE.keep_transcripts,
+    })
+
+
+@app.get("/call/{call_id}/report", response_model=None)
+def call_report(call_id: str) -> JSONResponse:
+    """Everything retained about one call - every signal beside the others."""
+    record = STORE.get(call_id)
+    if record is None:
+        return JSONResponse({"status": "unknown_call", "detail": call_id}, 404)
+    return JSONResponse({"status": "ok", **record.as_dict()})
+
+
+@app.get("/ops", response_model=None)
+def operator_console() -> FileResponse | JSONResponse:
+    """The operator console: recent calls, every signal beside the others, the decision."""
+    page = _DOCS / "ops.html"
+    if not page.exists():
+        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
+    return FileResponse(page)
+
+
 @app.post("/analyze")
 async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
     """Score an uploaded clip end to end. Audio is decoded in memory and discarded."""
@@ -168,8 +211,19 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
              "detail": "no analysis window completed; the clip is shorter than 4s"},
             status_code=400,
         )
+    record = STORE.record(
+        label=file.filename or "upload",
+        duration_s=round(audio.size / rate, 2),
+        windows=summary.windows,
+        speech_s=summary.speech_s,
+        peak_risk=summary.peak,
+        final_risk=summary.final,
+        band=summary.band,
+        declared_at_s=summary.declared_at,
+    )
     return JSONResponse({
         "status": "ok",
+        "call_id": record.id,
         "filename": file.filename,
         "duration_s": round(audio.size / rate, 2),
         "summary": {k: v for k, v in vars(summary).items() if k != "history"},
@@ -236,6 +290,47 @@ async def verify_response(
 
     result = verify_challenge(challenge, audio, rate, passive_risk=passive)
     return JSONResponse({"status": "ok", **result.as_dict()})
+
+
+@app.post("/semantic")
+async def semantic(
+    transcript: str = _TEXT_FORM, file: UploadFile | None = _OPTIONAL_UPLOAD
+) -> JSONResponse:
+    """Score what the caller is asking for, from a transcript or from audio.
+
+    The one signal a telephony codec cannot degrade: compression destroys the vocoder
+    artifacts the detector reads and leaves meaning entirely intact. Give it text, or give
+    it audio and it will transcribe first.
+
+    It describes the request, never the voice. A genuine caller in a real emergency
+    produces this language, so the result raises the value of verifying who is calling
+    rather than suggesting anyone is synthetic.
+    """
+    text = (transcript or "").strip()
+    if not text and file is not None:
+        raw = await file.read()
+        try:
+            audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
+        text = transcribe(audio, rate)
+    if not text:
+        return JSONResponse(
+            {"status": "no_transcript",
+             "detail": "provide `transcript` text or an audio file to transcribe"}, 400
+        )
+
+    markers = assess_markers(text)
+    opinion = analyse_semantics(text)
+    level, provenance = combine_semantics(markers.level, opinion)
+    return JSONResponse({
+        "status": "ok",
+        "transcript": text,
+        "level": level,
+        "provenance": provenance,
+        "patterns": markers.as_dict(),
+        "language_model": opinion.as_dict(),
+    })
 
 
 @app.websocket("/stream")

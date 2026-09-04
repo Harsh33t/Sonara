@@ -829,7 +829,7 @@ Two caveats to carry into any number produced from these clips:
       an optimisation, not a requirement.
 - [ ] SQLite persistence. Currently nothing is stored between calls at all.
 
-## Phase 6 — dashboard — FUNCTIONAL, NOT DESIGNED
+## Phase 6 — dashboard — DONE
 
 - [x] `docs/live.html` — mic capture and drag-drop upload against the live API, drawing
       the trajectory as it arrives. Dark operator console, recommends verification and
@@ -837,8 +837,25 @@ Two caveats to carry into any number produced from these clips:
 - [x] `docs/console.html` — the presentation console for judges: the demo trajectories
       wideband against telephony, the 2×2 collapse, what each signal is worth, and a
       "what we cannot yet claim" panel. Published as an artifact.
-- [ ] The real dashboard: call list, per-signal breakdown, operator history. `live.html`
-      is a demo surface, not an operator console.
+- [x] **The operator console — BUILT.** `docs/ops.html` at `/ops`: recent calls with
+      band tallies, one call's **three signals side by side** (voice artifacts, live
+      verification, what was asked for), the evidence phrases that justify a flag, and the
+      pending-transfer decision screen CLAUDE.md asks for.
+- [x] **The transfer screen recommends verification and has no reject button**, which is
+      the point rather than an omission — 34.12% cross-dataset error means a confident
+      automatic block would be wrong often, and being wrong means refusing a real person
+      over their own voice. Requesting verification holds the transfer without accusing
+      anyone; approving records that the recommendation was overridden, which is the
+      outcome worth measuring.
+- [x] **A signal that did not run is shown as absent, never as reassurance.** The
+      recommendation names what was not run, because "no challenge issued" is not the same
+      as "the caller passed".
+- [x] **Persistence, which Phase 5 had left undone.** `src/kavach/serving/store.py` plus
+      `GET /calls` and `GET /call/{id}/report`, 12 tests. Features and scores only: there
+      is no audio column at all, and the transcript is dropped by default while the
+      evidence phrases survive, because a recommendation an operator cannot audit is worse
+      than no recommendation. Retention is a recorded choice, so a later reader knows which
+      policy was in force.
 
 
 
@@ -882,12 +899,73 @@ Two caveats to carry into any number produced from these clips:
       maps spoken homophones, so 20 s of unrelated prose measured on Avi's voice
       normalised to "24" purely from *for* and *to*. Matching is now free-start/free-end
       approximate substring, with tests that it still rejects a wrong answer.
-- [ ] **8** — Ollama semantic layer. **Not blocked, just not urgent.** The home Ubuntu
+- [x] **8 — Ollama semantic layer — BUILT.** `src/kavach/semantic/`, 28 tests, plus
+      `POST /semantic` taking a transcript or audio. **The one signal a telephony codec
+      cannot degrade**: compression destroys the vocoder artifacts the detector reads and
+      leaves meaning intact — which matters because telephony is exactly where the
+      artifact model is weakest.
+
+      Two layers, reported side by side. A **deterministic marker layer** over seven
+      families of social-engineering pressure (payment, urgency, secrecy, credentials,
+      authority, distress, avoiding verification), dependency-free and unit-testable, which
+      always answers. And **Qwen2.5 7B via local Ollama** for what patterns cannot see. The
+      higher of the two is shown and disagreement is surfaced, never averaged: they look
+      for different things, so a hit from either is a reason to verify.
+
+      **Measured on live Qwen, and the subtle case is the justification.** *"Could you do
+      the same again today, and maybe not mention it to Dad"* — no keywords at all,
+      patterns saw nothing, the model returned `notable`. Meanwhile a **genuine emergency**
+      came back `notable` rather than `high`, with a plausible innocent reading attached.
+      Steady-state latency 0.8–3.0 s; the first call pays ~4.7 GB of VRAM load, which is
+      why the timeout is 120 s.
+
+      **It describes the request, never the voice**, and a caveat saying so travels with
+      every result. A frightened relative asking urgently for money trips every marker
+      here — so this raises the value of verifying who is calling, and is never evidence
+      that a voice is synthetic. No probability and no EER: there is no labelled corpus of
+      genuine and fraudulent transcripts, so the level is a documented rule.
+
+      Ollama was already installed and `qwen2.5:7b-instruct` already pulled. The home
+      Ubuntu
       server is not always to hand, and it was never required: Ollama runs on the 4070
       SUPER, where Qwen2.5 7B at Q4 (~4.5 GB) and the detector (2.2 GB) fit in 12 GB
       together. Same locked stack, different host, so no ASK AVI needed. Use the server
       when it is available, localhost otherwise.
-- [!] **9** — Indic spoof dataset. Needs AI4Bharat / IndicTTS access.
+- [ ] **9** — Indic spoof dataset. **Not blocked; that note was an assumption nobody
+      checked.** There is no institutional request form. `ai4bharat/IndicF5` is a
+      HuggingFace *gated* repo — one click to accept terms — MIT licensed, 11 Indian
+      languages, and it clones from **a reference clip plus its transcript**, which is the
+      identical interface to the F5-TTS already working in `.venv-f5`. Indic generation is
+      therefore a checkpoint swap in `generate_spoofs_f5.py`, not a new pipeline.
+      Access verified 2026-08-30 with `HF_TOKEN` in `.env` (untracked).
+      **Not** `ai4bharat/indic-parler-tts`: 21 languages and Apache 2.0, but it is
+      *described-voice* synthesis and cannot clone a specific person, which is the whole
+      attack. IndicF5's terms require cloning only voices you have permission for, so keep
+      this scoped to Avi's voice and public corpora.
+
+      **Attempted 2026-08-30 and it does not load on this machine.** Correcting an earlier
+      claim in this file that it was "a checkpoint swap, not a new pipeline" - that was
+      wrong, and access being easy is not the same as integration being easy. Two
+      independent blockers, both in IndicF5's own remote code:
+
+      1. Its `__init__` wraps the vocoder and the DiT in `torch.compile`, which needs
+         Triton. Triton is **not installed and not officially supported on Windows** -
+         confirmed directly: `torch.compile` on a trivial lambda raises `TritonMissing`.
+      2. That `__init__` also builds on CUDA *inside* transformers' meta-device init, so
+         loading dies with "Cannot copy out of meta tensor". Neutralising `torch.compile`
+         to identity does not help, because this failure is independent of it, and neither
+         does `low_cpu_mem_usage=False`, `_fast_init=False`, `device_map="cpu"`, nor an
+         explicit `torch.device("cpu")` context. Tried under transformers 5.16.1 and
+         4.57.6 both.
+
+      Not abandoned, just not cheap. The remote code is cached under
+      `data/cache/huggingface/modules/transformers_modules/ai4bharat/IndicF5/` and could
+      be patched locally to drop `torch.compile` and construct on CPU, or the checkpoint
+      loaded into a plain F5-TTS `DiT` by hand. Budget an afternoon, not ten minutes.
+
+      Side effect of the attempt, and it is a safe one: `.venv-f5` now has
+      **transformers 4.57.6** rather than 5.16.1. F5-TTS was re-verified loading under it,
+      so the working generator is unaffected.
 - [ ] **10** — demo harness + eval report. The SIH deliverable. Needs the clips (have them).
 
 ---
@@ -898,7 +976,7 @@ Two caveats to carry into any number produced from these clips:
 | --- | --- | --- |
 | Room-tone re-record | no | See Phase 3 above. Everything proceeds without it. |
 | Ollama LAN IP | no, until Phase 8 | |
-| AI4Bharat / IndicTTS access | no, until Phase 9 | |
+| ~~AI4Bharat / IndicTTS access~~ | **resolved** | Gated HF repo, one click; token in `.env`. Never needed a request form. |
 | Supabase project | no | Only when SQLite is outgrown |
 
 ---

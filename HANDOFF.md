@@ -516,8 +516,12 @@ Open ASK AVI items, none currently blocking Phase 2 or 3 scaffolding:
 - **In-the-Wild dataset** — yes/no on pulling it (~8 GB) for honest cross-dataset EER. The
   §9 target of 12–25% on unseen synthesizers is not credible without a corpus we did not
   train on.
-- Later: Ollama LAN IP for Phase 8, AI4Bharat/IndicTTS access for Phase 9, Supabase project
-  when moving off SQLite.
+- ~~Ollama LAN IP~~ and ~~AI4Bharat access~~ are both resolved, and neither was ever a real
+  blocker. Ollama runs on the 4070 beside the detector; AI4Bharat's IndicF5 is a gated
+  HuggingFace repo needing one click, not an institutional request. Both notes were
+  assumptions carried for weeks without being checked - worth remembering before the
+  next item gets written down as blocked.
+- Supabase project, only when SQLite is outgrown.
 
 ## Commands
 
