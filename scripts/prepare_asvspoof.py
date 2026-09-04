@@ -101,8 +101,10 @@ def extract_split(src: Path, out_root: Path, split: str, overwrite: bool) -> lis
                 flush=True,
             )
 
-    print(f"  {split}: {len(rows)} utterances  ({written} written, {skipped} already present)"
-          f"  in {time.time() - started:.0f}s")
+    print(
+        f"  {split}: {len(rows)} utterances  ({written} written, {skipped} already present)"
+        f"  in {time.time() - started:.0f}s"
+    )
     return rows
 
 
@@ -152,8 +154,10 @@ def main() -> int:
 
     if partial:
         pending = [s for s in SPLITS if s not in args.splits]
-        print(f"\n  (partial run - still to prepare: {', '.join(pending)};"
-              f" expected {sum(EXPECTED_COUNTS[s] for s in pending)} more utterances)")
+        print(
+            f"\n  (partial run - still to prepare: {', '.join(pending)};"
+            f" expected {sum(EXPECTED_COUNTS[s] for s in pending)} more utterances)"
+        )
     return 0 if report.ok else 1
 
 

@@ -51,3 +51,5 @@ serving*.log
 
 # Self-signed TLS for the LAN demo. Regenerate with certs/openssl.cnf; never a real key.
 certs/*.pem
+
+tunnel*.log

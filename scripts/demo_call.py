@@ -92,8 +92,9 @@ def degrade_for_demo(audio: np.ndarray, rate: int, name: str, condition_name: st
     # Pool size 8 is the project-wide constant, fixed in DatasetConfig; the eval
     # conditions vary only the seed, so matching the seed matches the channel set.
     pool = build_augmentation_pool(DatasetConfig.pool_size, condition.pool_seed)
-    variant = int(np.random.default_rng(_stable_seed(name, condition.pool_seed))
-                  .integers(len(pool)))
+    variant = int(
+        np.random.default_rng(_stable_seed(name, condition.pool_seed)).integers(len(pool))
+    )
     seed = _stable_seed(name, variant, condition.pool_seed) % (2**31)
     result = TelephonyDegrader(pool[variant], cache_dir=None).process_array(audio, rate, seed=seed)
     return result.audio, result.sample_rate, variant
@@ -131,8 +132,9 @@ def run_one(
     bonafide_p = calibrator.predict_proba(pd.DataFrame({"artifact": logits}))
     risks = 1.0 - bonafide_p
 
-    aggregator = EmaRiskAggregator(half_life_s=args.half_life, threshold=args.threshold,
-                                   dwell_updates=args.dwell)
+    aggregator = EmaRiskAggregator(
+        half_life_s=args.half_life, threshold=args.threshold, dwell_updates=args.dwell
+    )
     rows = []
     previous_end = None
     for chunk, risk in zip(chunks, risks, strict=True):
@@ -142,8 +144,7 @@ def run_one(
         start = chunk.start_s if previous_end is None else max(chunk.start_s, previous_end)
         previous_end = max(chunk.end_s, previous_end or 0.0)
         if spans.size and chunk.end_s > start:
-            overlap = (np.minimum(spans[:, 1], chunk.end_s)
-                       - np.maximum(spans[:, 0], start))
+            overlap = np.minimum(spans[:, 1], chunk.end_s) - np.maximum(spans[:, 0], start)
             speech_s = float(np.clip(overlap, 0.0, None).sum())
         else:
             speech_s = 0.0
@@ -171,8 +172,9 @@ def run_one(
         "speech_s": round(aggregator.speech_seconds, 2),
         "final_risk": round(aggregator.smoothed, 4),
         "peak_risk": round(max(r[2] for r in rows), 4),
-        "declared_at_speech_s": (round(aggregator.declared_at, 2)
-                                 if aggregator.declared_at is not None else None),
+        "declared_at_speech_s": (
+            round(aggregator.declared_at, 2) if aggregator.declared_at is not None else None
+        ),
         "band": label,
         "advice": advice,
         "sustained_band": sustained,
@@ -202,8 +204,9 @@ def render(result: dict, args) -> None:
         if result["speaker_score"] is None:
             print(f"  speaker signal  : unavailable ({result['speaker_status']})")
         else:
-            print(f"  speaker signal  : {result['speaker_score']:.3f} P(bonafide) "
-                  f"against enrolment")
+            print(
+                f"  speaker signal  : {result['speaker_score']:.3f} P(bonafide) against enrolment"
+            )
     print(f"  >> {result['band']} - {result['advice']}")
 
 
@@ -211,8 +214,12 @@ def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Stream a call past the detector")
     parser.add_argument("--audio", action="append", required=True)
-    parser.add_argument("--enroll", nargs="+", default=None,
-                        help="clips of the genuine speaker, for the ECAPA readout")
+    parser.add_argument(
+        "--enroll",
+        nargs="+",
+        default=None,
+        help="clips of the genuine speaker, for the ECAPA readout",
+    )
     parser.add_argument("--checkpoint", default="models_store/codec_augmented/best.pt")
     parser.add_argument("--calibrator", default=None)
     parser.add_argument("--condition", default="codec_unseen", choices=sorted(CONDITIONS))
@@ -220,8 +227,9 @@ def main() -> int:
     parser.add_argument("--hop", type=float, default=DEFAULT_HOP_S)
     parser.add_argument("--half-life", type=float, default=DEFAULT_HALF_LIFE_S)
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
-    parser.add_argument("--dwell", type=int, default=2,
-                        help="consecutive updates a band must hold before it counts")
+    parser.add_argument(
+        "--dwell", type=int, default=2, help="consecutive updates a band must hold before it counts"
+    )
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
@@ -230,16 +238,22 @@ def main() -> int:
     if not checkpoint.exists():
         print(json.dumps({"status": "model_not_trained", "checkpoint": str(checkpoint)}))
         return 1
-    calibrator_path = Path(args.calibrator) if args.calibrator else (
-        models_dir() / "calibrators" / f"chunk_{args.condition}.joblib"
+    calibrator_path = (
+        Path(args.calibrator)
+        if args.calibrator
+        else (models_dir() / "calibrators" / f"chunk_{args.condition}.joblib")
     )
     if not calibrator_path.exists():
-        print(json.dumps({
-            "status": "calibrator_not_fitted",
-            "path": str(calibrator_path),
-            "fix": "uv run python scripts/fit_chunk_calibrator.py "
-                   f"--condition {args.condition}",
-        }))
+        print(
+            json.dumps(
+                {
+                    "status": "calibrator_not_fitted",
+                    "path": str(calibrator_path),
+                    "fix": "uv run python scripts/fit_chunk_calibrator.py "
+                    f"--condition {args.condition}",
+                }
+            )
+        )
         return 1
 
     model, payload = load_checkpoint(checkpoint)
@@ -249,11 +263,15 @@ def main() -> int:
     calibrator = ScoreFusion.load(calibrator_path)
     vad = SileroVAD()
 
-    print(f"checkpoint : {checkpoint.name}  epoch {payload['epoch']}, "
-          f"dev EER {payload['val_eer']:.2%}")
+    print(
+        f"checkpoint : {checkpoint.name}  epoch {payload['epoch']}, "
+        f"dev EER {payload['val_eer']:.2%}"
+    )
     print(f"calibrator : {calibrator_path.name}")
-    print(f"condition  : {args.condition}   window {args.window}s / hop {args.hop}s   "
-          f"half-life {args.half_life}s")
+    print(
+        f"condition  : {args.condition}   window {args.window}s / hop {args.hop}s   "
+        f"half-life {args.half_life}s"
+    )
 
     consistency = None
     if args.enroll:
@@ -262,8 +280,10 @@ def main() -> int:
         speaker = SpeakerConsistency()
         clips = [load_audio(Path(p), target_sr=TARGET_SR)[0] for p in args.enroll]
         enrolment = speaker.enroll("demo", clips)
-        print(f"enrolled   : {enrolment.n_utterances} clips, "
-              f"{sum(c.size for c in clips) / TARGET_SR:.1f}s of genuine audio")
+        print(
+            f"enrolled   : {enrolment.n_utterances} clips, "
+            f"{sum(c.size for c in clips) / TARGET_SR:.1f}s of genuine audio"
+        )
         consistency = speaker
 
     results = []

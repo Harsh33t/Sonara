@@ -49,23 +49,27 @@ def test_manifest_requires_its_columns():
 
 
 def test_integrity_flags_speaker_leakage():
-    frame = pd.DataFrame([
-        _row("u1", "spk_shared", "-", 1, "train"),
-        _row("u2", "spk_shared", "A01", 0, "train"),
-        _row("u3", "spk_dev", "-", 1, "validation"),
-        _row("u4", "spk_shared", "-", 1, "test"),
-        _row("u5", "spk_eval", "A07", 0, "test"),
-    ])
+    frame = pd.DataFrame(
+        [
+            _row("u1", "spk_shared", "-", 1, "train"),
+            _row("u2", "spk_shared", "A01", 0, "train"),
+            _row("u3", "spk_dev", "-", 1, "validation"),
+            _row("u4", "spk_shared", "-", 1, "test"),
+            _row("u5", "spk_eval", "A07", 0, "test"),
+        ]
+    )
     report = check_integrity(Manifest(frame), strict_counts=False)
     assert not report.ok
     assert any("SPEAKER LEAKAGE" in p for p in report.problems)
 
 
 def test_integrity_flags_attack_leakage():
-    frame = pd.DataFrame([
-        _row("u1", "spk_a", "A07", 0, "train"),
-        _row("u2", "spk_b", "A07", 0, "test"),
-    ])
+    frame = pd.DataFrame(
+        [
+            _row("u1", "spk_a", "A07", 0, "train"),
+            _row("u2", "spk_b", "A07", 0, "test"),
+        ]
+    )
     report = check_integrity(Manifest(frame), strict_counts=False)
     assert not report.ok
     assert any("ATTACK LEAKAGE" in p for p in report.problems)
@@ -152,9 +156,9 @@ def test_augmented_eval_mode_is_deterministic(manifest):
 def test_training_mode_actually_varies(manifest):
     dataset = SpoofDataset(manifest.for_split("train"), DatasetConfig(random_crop=True))
     first = dataset[0]["waveform"].numpy()
-    assert any(
-        not np.array_equal(first, dataset[0]["waveform"].numpy()) for _ in range(10)
-    ), "random cropping produced identical crops ten times"
+    assert any(not np.array_equal(first, dataset[0]["waveform"].numpy()) for _ in range(10)), (
+        "random cropping produced identical crops ten times"
+    )
 
 
 @needs_data
@@ -257,8 +261,9 @@ def test_planned_variant_refuses_in_training_mode(manifest):
 
 @needs_data
 def test_no_augmentation_means_no_variant(manifest):
-    dataset = SpoofDataset(manifest.for_split("validation"), DatasetConfig(augment=False,
-                                                                          random_crop=False))
+    dataset = SpoofDataset(
+        manifest.for_split("validation"), DatasetConfig(augment=False, random_crop=False)
+    )
     assert dataset[0]["variant"] == -1
     assert dataset.planned_variant(dataset.manifest[0].utt_id) == -1
 
@@ -332,15 +337,17 @@ def test_locally_generated_training_systems_are_noted_not_flagged(tmp_path):
     """
     real = tmp_path / "a.flac"
     real.write_bytes(b"")
-    frame = pd.DataFrame([
-        _row("t1", "S1", "A01", 0, "train", str(real)),
-        _row("t2", "S1", "XTTS_v2", 0, "train", str(real)),
-        _row("t3", "S1", "-", 1, "train", str(real)),
-        _row("d1", "S2", "A02", 0, "validation", str(real)),
-        _row("d2", "S2", "-", 1, "validation", str(real)),
-        _row("e1", "S3", "A07", 0, "test", str(real)),
-        _row("e2", "S3", "-", 1, "test", str(real)),
-    ])
+    frame = pd.DataFrame(
+        [
+            _row("t1", "S1", "A01", 0, "train", str(real)),
+            _row("t2", "S1", "XTTS_v2", 0, "train", str(real)),
+            _row("t3", "S1", "-", 1, "train", str(real)),
+            _row("d1", "S2", "A02", 0, "validation", str(real)),
+            _row("d2", "S2", "-", 1, "validation", str(real)),
+            _row("e1", "S3", "A07", 0, "test", str(real)),
+            _row("e2", "S3", "-", 1, "test", str(real)),
+        ]
+    )
     report = check_integrity(Manifest(frame), strict_counts=False)
     assert report.ok, report.render()
     assert any("locally generated training systems" in n for n in report.notes)
@@ -350,12 +357,14 @@ def test_an_out_of_range_asvspoof_code_in_training_is_still_a_problem(tmp_path):
     """A stray A-code means the split boundary moved - a corpus fault, not a choice."""
     real = tmp_path / "a.flac"
     real.write_bytes(b"")
-    frame = pd.DataFrame([
-        _row("t1", "S1", "A11", 0, "train", str(real)),
-        _row("t2", "S1", "-", 1, "train", str(real)),
-        _row("e1", "S3", "A07", 0, "test", str(real)),
-        _row("e2", "S3", "-", 1, "test", str(real)),
-    ])
+    frame = pd.DataFrame(
+        [
+            _row("t1", "S1", "A11", 0, "train", str(real)),
+            _row("t2", "S1", "-", 1, "train", str(real)),
+            _row("e1", "S3", "A07", 0, "test", str(real)),
+            _row("e2", "S3", "-", 1, "test", str(real)),
+        ]
+    )
     report = check_integrity(Manifest(frame), strict_counts=False)
     assert not report.ok
     assert any("unexpected ASVspoof training attacks" in p for p in report.problems)
@@ -365,12 +374,14 @@ def test_a_generated_system_appearing_in_eval_is_still_leakage(tmp_path):
     """Relaxing the A-code rule must not relax the rule that matters."""
     real = tmp_path / "a.flac"
     real.write_bytes(b"")
-    frame = pd.DataFrame([
-        _row("t1", "S1", "XTTS_v2", 0, "train", str(real)),
-        _row("t2", "S1", "-", 1, "train", str(real)),
-        _row("e1", "S3", "XTTS_v2", 0, "test", str(real)),
-        _row("e2", "S3", "-", 1, "test", str(real)),
-    ])
+    frame = pd.DataFrame(
+        [
+            _row("t1", "S1", "XTTS_v2", 0, "train", str(real)),
+            _row("t2", "S1", "-", 1, "train", str(real)),
+            _row("e1", "S3", "XTTS_v2", 0, "test", str(real)),
+            _row("e2", "S3", "-", 1, "test", str(real)),
+        ]
+    )
     report = check_integrity(Manifest(frame), strict_counts=False)
     assert not report.ok
     assert any("ATTACK LEAKAGE" in p for p in report.problems)

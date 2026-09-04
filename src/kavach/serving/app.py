@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -33,7 +34,7 @@ from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from kavach.audio.io import TARGET_SR, load_audio, resample
+from kavach.audio.io import TARGET_SR, load_audio
 from kavach.challenge.prompts import new_challenge
 from kavach.challenge.verify import transcribe
 from kavach.challenge.verify import verify as verify_challenge
@@ -45,10 +46,12 @@ from kavach.serving.engine import StreamingSession
 from kavach.serving.store import CallStore
 from kavach.utils.paths import models_dir, project_root
 
+logger = logging.getLogger(__name__)
+
 STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": None}
 
-DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
-DEFAULT_CALIBRATOR = "chunk_clean"
+DEFAULT_CHECKPOINT = "models_store/modern_phone/best.pt"
+DEFAULT_CALIBRATOR = "chunk_fused_telephony"
 
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
@@ -77,6 +80,7 @@ STORE = CallStore(
 def _load() -> None:
     """Load once at startup. Failure is recorded, not raised: /health must stay up."""
     from kavach.features.ssl import FrozenSslExtractor, SslConfig
+    from kavach.signals.scorer import SignalScorer
     from kavach.training.loop import load_checkpoint
 
     checkpoint = Path(os.environ.get("KAVACH_CHECKPOINT", DEFAULT_CHECKPOINT))
@@ -84,6 +88,8 @@ def _load() -> None:
         checkpoint = project_root() / checkpoint
     name = os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
     calibrator_path = models_dir() / "calibrators" / f"{name}.joblib"
+    if not calibrator_path.exists():
+        calibrator_path = models_dir() / "calibrators" / "chunk_codec_unseen.joblib"
 
     try:
         if not checkpoint.exists():
@@ -99,11 +105,17 @@ def _load() -> None:
             SslConfig(model_name=payload["ssl_model"], layer=payload["ssl_layer"])
         )
         STATE["calibrator"] = ScoreFusion.load(calibrator_path)
+
+        # Load secondary prosody forensics scorer if available
+        prosody_path = models_dir() / "signals" / "prosody.joblib"
+        STATE["prosody_scorer"] = SignalScorer.load(prosody_path) if prosody_path.exists() else None
+
         STATE["meta"] = {
             "checkpoint": checkpoint.name,
             "epoch": payload["epoch"],
             "dev_eer": round(float(payload["val_eer"]), 6),
             "calibrator": calibrator_path.stem,
+            "prosody_fusion": STATE["prosody_scorer"] is not None,
         }
     except Exception as exc:  # noqa: BLE001 - recorded and surfaced by /health
         STATE["error"] = str(exc)
@@ -137,15 +149,19 @@ if _DOCS.exists():
 
 
 def _not_trained() -> JSONResponse:
-    return JSONResponse(
-        {"status": "model_not_trained", "detail": STATE["error"]}, status_code=503
-    )
+    return JSONResponse({"status": "model_not_trained", "detail": STATE["error"]}, status_code=503)
 
 
-def _session() -> StreamingSession:
+def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
     return StreamingSession(
-        STATE["model"], STATE["extractor"], STATE["calibrator"],
-        sample_rate=TARGET_SR,
+        STATE["model"],
+        STATE["extractor"],
+        STATE["calibrator"],
+        prosody_scorer=STATE.get("prosody_scorer"),
+        sample_rate=sample_rate,
+        window_s=2.0,
+        hop_s=0.5,
+        dwell=1,
     )
 
 
@@ -207,12 +223,14 @@ def app_page() -> FileResponse | JSONResponse:
 @app.get("/calls")
 def list_calls(limit: int = 50) -> JSONResponse:
     """Recent calls for the console, newest first, with the band tallies for the header."""
-    return JSONResponse({
-        "status": "ok",
-        "counts": STORE.counts(),
-        "calls": [c.as_dict() for c in STORE.recent(limit)],
-        "stores_transcripts": STORE.keep_transcripts,
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "counts": STORE.counts(),
+            "calls": [c.as_dict() for c in STORE.recent(limit)],
+            "stores_transcripts": STORE.keep_transcripts,
+        }
+    )
 
 
 @app.get("/call/{call_id}/report", response_model=None)
@@ -222,6 +240,49 @@ def call_report(call_id: str) -> JSONResponse:
     if record is None:
         return JSONResponse({"status": "unknown_call", "detail": call_id}, 404)
     return JSONResponse({"status": "ok", **record.as_dict()})
+
+
+def _lan_addresses() -> list[str]:
+    """Addresses another device on the same network could actually reach us on.
+
+    A machine has many interfaces and most of them are useless here - loopback, VirtualBox
+    host-only adapters, Bluetooth PANs, link-local 169.254 addresses left over from
+    interfaces with no DHCP lease. Handing the demo a list including those is how you end
+    up typing an address into a phone that was never going to answer, which is exactly
+    what happened once. The route-to-the-internet trick finds the interface the OS would
+    actually use, and that one is listed first.
+    """
+    import socket
+
+    found: list[str] = []
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # No packet is sent; connect() on UDP just picks the outbound interface.
+        probe.connect(("10.255.255.255", 1))
+        found.append(probe.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        probe.close()
+
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            address = info[4][0]
+            if address not in found:
+                found.append(address)
+    except OSError:
+        pass
+
+    return [
+        a for a in found
+        if not a.startswith(("127.", "169.254."))
+    ]
+
+
+@app.get("/net")
+def network() -> dict:
+    """Where to point the second device. Used by the call page to show a join URL."""
+    return {"status": "ok", "addresses": _lan_addresses()}
 
 
 @app.get("/ops", response_model=None)
@@ -244,14 +305,15 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
         audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
     except Exception as exc:  # noqa: BLE001 - a bad upload is a user error, not a crash
         return JSONResponse(
-            {"status": "unreadable_audio",
-             "detail": f"could not decode {file.filename!r}: {exc}"},
+            {"status": "unreadable_audio", "detail": f"could not decode {file.filename!r}: {exc}"},
             status_code=400,
         )
     if audio.size < int(1.0 * rate):
         return JSONResponse(
-            {"status": "insufficient_audio",
-             "detail": f"{audio.size / rate:.2f}s decoded; need at least 1s"},
+            {
+                "status": "insufficient_audio",
+                "detail": f"{audio.size / rate:.2f}s decoded; need at least 1s",
+            },
             status_code=400,
         )
 
@@ -261,8 +323,10 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
     summary = session.summary()
     if not summary.history:
         return JSONResponse(
-            {"status": "insufficient_audio",
-             "detail": "no analysis window completed; the clip is shorter than 4s"},
+            {
+                "status": "insufficient_audio",
+                "detail": "no analysis window completed; the clip is shorter than 4s",
+            },
             status_code=400,
         )
     record = STORE.record(
@@ -275,14 +339,16 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
         band=summary.band,
         declared_at_s=summary.declared_at,
     )
-    return JSONResponse({
-        "status": "ok",
-        "call_id": record.id,
-        "filename": file.filename,
-        "duration_s": round(audio.size / rate, 2),
-        "summary": {k: v for k, v in vars(summary).items() if k != "history"},
-        "history": [vars(h) for h in summary.history],
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "call_id": record.id,
+            "filename": file.filename,
+            "duration_s": round(audio.size / rate, 2),
+            "summary": {k: v for k, v in vars(summary).items() if k != "history"},
+            "history": [vars(h) for h in summary.history],
+        }
+    )
 
 
 @app.post("/challenge")
@@ -299,13 +365,15 @@ def issue_challenge(kind: str = "digits", length: int | None = None) -> JSONResp
         return JSONResponse({"status": "bad_challenge", "detail": str(exc)}, 400)
     token = secrets.token_urlsafe(12)
     CHALLENGES[token] = challenge
-    return JSONResponse({
-        "status": "ok",
-        "challenge_id": token,
-        "kind": challenge.kind,
-        "prompt": challenge.prompt,
-        "spoken_length": challenge.spoken_length,
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "challenge_id": token,
+            "kind": challenge.kind,
+            "prompt": challenge.prompt,
+            "spoken_length": challenge.spoken_length,
+        }
+    )
 
 
 @app.post("/challenge/verify")
@@ -320,17 +388,15 @@ async def verify_response(
     challenge = CHALLENGES.pop(challenge_id, None)
     if challenge is None:
         return JSONResponse(
-            {"status": "unknown_challenge",
-             "detail": "expired, already answered, or never issued"}, 404
+            {"status": "unknown_challenge", "detail": "expired, already answered, or never issued"},
+            404,
         )
 
     raw = await file.read()
     try:
         audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
     except Exception as exc:  # noqa: BLE001 - a bad upload is a user error
-        return JSONResponse(
-            {"status": "unreadable_audio", "detail": str(exc)}, 400
-        )
+        return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
 
     # The passive detector still runs on the answer, because it is the only one of the
     # three measurements that speaks to real-time voice conversion.
@@ -370,21 +436,26 @@ async def semantic(
         text = transcribe(audio, rate)
     if not text:
         return JSONResponse(
-            {"status": "no_transcript",
-             "detail": "provide `transcript` text or an audio file to transcribe"}, 400
+            {
+                "status": "no_transcript",
+                "detail": "provide `transcript` text or an audio file to transcribe",
+            },
+            400,
         )
 
     markers = assess_markers(text)
     opinion = analyse_semantics(text)
     level, provenance = combine_semantics(markers.level, opinion)
-    return JSONResponse({
-        "status": "ok",
-        "transcript": text,
-        "level": level,
-        "provenance": provenance,
-        "patterns": markers.as_dict(),
-        "language_model": opinion.as_dict(),
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "transcript": text,
+            "level": level,
+            "provenance": provenance,
+            "patterns": markers.as_dict(),
+            "language_model": opinion.as_dict(),
+        }
+    )
 
 
 @app.get("/call", response_model=None)
@@ -412,8 +483,9 @@ async def signalling(ws: WebSocket, room: str) -> None:
         return
 
     peers.append(ws)
-    await ws.send_json({"type": "joined", "room": room, "peers": len(peers),
-                        "initiator": len(peers) == 2})
+    await ws.send_json(
+        {"type": "joined", "room": room, "peers": len(peers), "initiator": len(peers) == 2}
+    )
     if len(peers) == 2:
         await peers[0].send_json({"type": "peer-joined", "peers": 2})
 
@@ -462,16 +534,19 @@ async def stream(ws: WebSocket) -> None:
                 payload = json.loads(message["text"])
                 if payload.get("type") == "config":
                     source_rate = int(payload.get("sample_rate", TARGET_SR))
+                    session = _session(sample_rate=source_rate)
                     await ws.send_json({"status": "configured", "sample_rate": source_rate})
                 elif payload.get("type") == "end":
                     tail = session.flush()
                     if tail is not None:
                         await ws.send_json({"status": "chunk", **vars(tail)})
                     summary = session.summary()
-                    await ws.send_json({
-                        "status": "summary",
-                        **{k: v for k, v in vars(summary).items() if k != "history"},
-                    })
+                    await ws.send_json(
+                        {
+                            "status": "summary",
+                            **{k: v for k, v in vars(summary).items() if k != "history"},
+                        }
+                    )
                     break
                 continue
 
@@ -479,16 +554,18 @@ async def stream(ws: WebSocket) -> None:
             if not data:
                 continue
             pcm = np.frombuffer(data, dtype=np.float32)
-            if source_rate != TARGET_SR:
-                pcm = resample(pcm, source_rate, TARGET_SR)
             for result in session.push(pcm):
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:
         return
-    except Exception as exc:  # noqa: BLE001 - report and close rather than hang the socket
-        await ws.send_json({"status": "error", "detail": str(exc)})
+    except Exception as exc:
+        logger.exception("WebSocket stream error")
+        try:
+            await ws.send_json({"status": "error", "detail": str(exc)})
+        except Exception:  # noqa: BLE001, S110
+            pass
     finally:
         try:
             await ws.close()
-        except RuntimeError:
+        except Exception:  # noqa: BLE001, S110
             pass

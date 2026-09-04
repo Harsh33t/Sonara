@@ -81,8 +81,11 @@ class SignalScorer:
 
         # ASVspoof train is roughly 9:1 spoof. Unweighted, the model reaches 90%
         # "accuracy" by always answering spoof - the meaningless number CLAUDE.md forbids.
-        weights = np.where(labels == 1, len(labels) / max((labels == 1).sum(), 1),
-                           len(labels) / max((labels == 0).sum(), 1))
+        weights = np.where(
+            labels == 1,
+            len(labels) / max((labels == 1).sum(), 1),
+            len(labels) / max((labels == 0).sum(), 1),
+        )
 
         self.model = HistGradientBoostingClassifier(
             max_iter=max_iter,
@@ -124,18 +127,18 @@ class SignalScorer:
         """Score one utterance's feature dict, honouring the missing-score contract."""
         if self.model is None:
             return SignalScore.unavailable(
-                self.name, MODEL_NOT_TRAINED,
+                self.name,
+                MODEL_NOT_TRAINED,
                 "no trained model has been loaded for this signal",
             )
         missing = [f for f in self.features if f not in features]
         if missing:
             return SignalScore.unavailable(
-                self.name, EXTRACTION_FAILED,
+                self.name,
+                EXTRACTION_FAILED,
                 f"features not extracted: {missing[:5]}",
             )
-        vector = np.array(
-            [[float(features[f]) for f in self.features]], dtype=np.float64
-        )
+        vector = np.array([[float(features[f]) for f in self.features]], dtype=np.float64)
         vector = np.nan_to_num(vector, nan=0.0, posinf=0.0, neginf=0.0)
         probability = float(self.model.predict_proba(vector)[0, 1])
         return SignalScore(

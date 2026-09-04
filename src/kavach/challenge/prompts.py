@@ -31,9 +31,22 @@ from dataclasses import dataclass
 # Spoken forms, because ASR returns words for digits about as often as numerals and the
 # comparison has to normalise both to the same thing.
 DIGIT_WORDS = {
-    "zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "to": "2", "too": "2",
-    "three": "3", "four": "4", "for": "4", "five": "5", "six": "6", "seven": "7",
-    "eight": "8", "ate": "8", "nine": "9",
+    "zero": "0",
+    "oh": "0",
+    "o": "0",
+    "one": "1",
+    "two": "2",
+    "to": "2",
+    "too": "2",
+    "three": "3",
+    "four": "4",
+    "for": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "ate": "8",
+    "nine": "9",
 }
 
 # Deliberately excludes digits whose telephony-band confusions are worst. Measured
@@ -43,8 +56,18 @@ DIGIT_WORDS = {
 DIGITS = "0123456789"
 
 WORD_BANK = [
-    "harbour", "lantern", "compass", "thistle", "marble", "orchard",
-    "cinder", "velvet", "kestrel", "quarry", "saffron", "trellis",
+    "harbour",
+    "lantern",
+    "compass",
+    "thistle",
+    "marble",
+    "orchard",
+    "cinder",
+    "velvet",
+    "kestrel",
+    "quarry",
+    "saffron",
+    "trellis",
 ]
 
 
@@ -54,8 +77,8 @@ class Challenge:
 
     kind: str
     prompt: str
-    expected: str          # normalised form the response is compared against
-    spoken_length: int     # tokens the caller must produce, for latency expectations
+    expected: str  # normalised form the response is compared against
+    spoken_length: int  # tokens the caller must produce, for latency expectations
 
     def as_dict(self) -> dict:
         return {

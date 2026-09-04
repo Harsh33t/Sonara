@@ -85,9 +85,7 @@ def band_energy(x: np.ndarray, sample_rate: int, low: float, high: float) -> flo
     return float(np.trapezoid(psd[band], freqs[band]))
 
 
-def highband_ratio(
-    x: np.ndarray, sample_rate: int, cutoff: float = TELEPHONY_CUTOFF_HZ
-) -> float:
+def highband_ratio(x: np.ndarray, sample_rate: int, cutoff: float = TELEPHONY_CUTOFF_HZ) -> float:
     """Fraction of total power sitting above the telephony ceiling.
 
     A studio 16 kHz recording of speech puts a few percent up here. After an 8 kHz

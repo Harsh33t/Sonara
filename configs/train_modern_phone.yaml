@@ -1,0 +1,23 @@
+# Codec & Smartphone DSP Augmented Training for Kavach
+#
+# Incorporates active smartphone noise suppression (ANS), Automatic Gain Control (AGC),
+# handset microphone acoustic frequency response, wideband VoLTE, and standard telephony codecs.
+name: modern_phone
+augment: true
+augment_prob: 0.8
+pool_size: 12
+epochs: 25
+batch_size: 8
+accum_steps: 4          # effective batch 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+workers: 2
+val_subset: 6000
+patience: 10
+crop_seconds: 4.0
+seed: 1234
+ssl_model: facebook/wav2vec2-xls-r-300m
+ssl_layer: null
+amp: true
+grad_clip: 5.0
+class_weights: [0.1, 0.9]   # [spoof, bonafide]; bonafide is the rare class

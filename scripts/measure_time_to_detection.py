@@ -107,19 +107,21 @@ def measure(frame: pd.DataFrame, half_life_s: float, use_vad: bool) -> list[dict
             if aggregator.declared_at is not None:
                 target.append(aggregator.declared_at)
 
-        results.append({
-            "threshold": threshold,
-            "half_life_s": half_life_s,
-            "speech_clock": "vad" if use_vad else "window",
-            "n_spoof": n_spoof,
-            "n_bonafide": n_bonafide,
-            "n_detected": len(spoof),
-            "detection_rate": len(spoof) / n_spoof if n_spoof else 0.0,
-            "median_s": float(np.median(spoof)) if spoof else None,
-            "p90_s": float(np.quantile(spoof, 0.9)) if spoof else None,
-            "n_false_alarm": len(bonafide),
-            "false_alarm_rate": len(bonafide) / n_bonafide if n_bonafide else 0.0,
-        })
+        results.append(
+            {
+                "threshold": threshold,
+                "half_life_s": half_life_s,
+                "speech_clock": "vad" if use_vad else "window",
+                "n_spoof": n_spoof,
+                "n_bonafide": n_bonafide,
+                "n_detected": len(spoof),
+                "detection_rate": len(spoof) / n_spoof if n_spoof else 0.0,
+                "median_s": float(np.median(spoof)) if spoof else None,
+                "p90_s": float(np.quantile(spoof, 0.9)) if spoof else None,
+                "n_false_alarm": len(bonafide),
+                "false_alarm_rate": len(bonafide) / n_bonafide if n_bonafide else 0.0,
+            }
+        )
     return results
 
 
@@ -190,19 +192,25 @@ def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Time-to-detection over long calls")
     parser.add_argument("--checkpoint", action="append", required=True, help="name=path")
-    parser.add_argument("--manifest",
-                        default=str(data_dir() / "processed" / "in_the_wild" / "manifest.csv"))
+    parser.add_argument(
+        "--manifest", default=str(data_dir() / "processed" / "in_the_wild" / "manifest.csv")
+    )
     parser.add_argument("--split", default=None)
-    parser.add_argument("--conditions", nargs="+", default=["clean", "codec_unseen"],
-                        choices=sorted(CONDITIONS))
+    parser.add_argument(
+        "--conditions", nargs="+", default=["clean", "codec_unseen"], choices=sorted(CONDITIONS)
+    )
     parser.add_argument("--cache-root", default=None)
     parser.add_argument("--min-duration", type=float, default=8.0)
-    parser.add_argument("--window", type=float, default=4.0,
-                        help="analysis window; 4.0 matches the training crop")
+    parser.add_argument(
+        "--window", type=float, default=4.0, help="analysis window; 4.0 matches the training crop"
+    )
     parser.add_argument("--hop", type=float, default=DEFAULT_HOP_S)
     parser.add_argument("--half-life", type=float, default=DEFAULT_HALF_LIFE_S)
-    parser.add_argument("--no-vad", action="store_true",
-                        help="clock latency in window seconds instead of speech seconds")
+    parser.add_argument(
+        "--no-vad",
+        action="store_true",
+        help="clock latency in window seconds instead of speech seconds",
+    )
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--workers", type=int, default=6)
@@ -234,10 +242,14 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     speakers = sorted(frame["speaker_id"].unique())
-    print(f"corpus     : {corpus}  ({len(manifest)} calls >= {args.min_duration}s, "
-          f"{len(speakers)} speakers)")
-    print(f"windows    : {args.window}s window, {args.hop}s hop, "
-          f"speech clock {'window' if args.no_vad else 'vad'}")
+    print(
+        f"corpus     : {corpus}  ({len(manifest)} calls >= {args.min_duration}s, "
+        f"{len(speakers)} speakers)"
+    )
+    print(
+        f"windows    : {args.window}s window, {args.hop}s hop, "
+        f"speech clock {'window' if args.no_vad else 'vad'}"
+    )
     print(f"half-life  : {args.half_life}s\n")
 
     checkpoints = []
@@ -301,14 +313,20 @@ def main() -> int:
 
             bonafide = held.loc[held["label"] == 1, "artifact"].to_numpy()
             spoof = held.loc[held["label"] == 0, "artifact"].to_numpy()
-            chunk_eer = float(compute_eer(bonafide, spoof)[0]) if len(spoof) and len(bonafide) else float("nan")
+            chunk_eer = (
+                float(compute_eer(bonafide, spoof)[0])
+                if len(spoof) and len(bonafide)
+                else float("nan")
+            )
 
             cell = {
                 "chunk_eer": chunk_eer,
                 "n_chunks": len(held),
-                "ece": float(expected_calibration_error(
-                    1.0 - held["risk"].to_numpy(), held["label"].to_numpy()
-                )),
+                "ece": float(
+                    expected_calibration_error(
+                        1.0 - held["risk"].to_numpy(), held["label"].to_numpy()
+                    )
+                ),
                 "latency": measure(held, args.half_life, not args.no_vad),
             }
             report["models"][name][condition_name] = cell
@@ -316,13 +334,17 @@ def main() -> int:
             report["n_report_speakers"] = len(report_speakers)
 
             elapsed = time.perf_counter() - started
-            print(f"  {condition_name:<14} chunk EER {chunk_eer:6.2%}  "
-                  f"{len(held)} windows  {elapsed / 60:.1f} min")
+            print(
+                f"  {condition_name:<14} chunk EER {chunk_eer:6.2%}  "
+                f"{len(held)} windows  {elapsed / 60:.1f} min"
+            )
             for row in cell["latency"]:
                 median = "never" if row["median_s"] is None else f"{row['median_s']:.2f}s"
-                print(f"    p>={row['threshold']:.2f}  median {median:>7}  "
-                      f"detected {row['detection_rate']:6.1%}  "
-                      f"false alarms {row['false_alarm_rate']:6.1%}")
+                print(
+                    f"    p>={row['threshold']:.2f}  median {median:>7}  "
+                    f"detected {row['detection_rate']:6.1%}  "
+                    f"false alarms {row['false_alarm_rate']:6.1%}"
+                )
 
     stem = f"ttd_{corpus}_{int(args.window * 10):03d}w"
     (out_dir / f"{stem}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

@@ -34,14 +34,31 @@ def bench():
 
 
 def latency_json(levels):
-    return {"device": "cuda:0", "gpu": "Test GPU", "window_s": 4.0, "hop_s": 1.0,
-            "vad": True, "target_p95_ms": 300.0, "levels": levels}
+    return {
+        "device": "cuda:0",
+        "gpu": "Test GPU",
+        "window_s": 4.0,
+        "hop_s": 1.0,
+        "vad": True,
+        "target_p95_ms": 300.0,
+        "levels": levels,
+    }
 
 
 def level(n, p95, rtf, verdict="PASS"):
-    return {"concurrency": n, "n": 100, "mean_ms": 45.0, "p50_ms": 43.0, "p95_ms": p95,
-            "p99_ms": p95 + 5, "max_ms": p95 + 10, "cold_start_ms": 700.0,
-            "real_time_factor": rtf, "peak_vram_gb": 0.65, "verdict": verdict}
+    return {
+        "concurrency": n,
+        "n": 100,
+        "mean_ms": 45.0,
+        "p50_ms": 43.0,
+        "p95_ms": p95,
+        "p99_ms": p95 + 5,
+        "max_ms": p95 + 10,
+        "cold_start_ms": 700.0,
+        "real_time_factor": rtf,
+        "peak_vram_gb": 0.65,
+        "verdict": verdict,
+    }
 
 
 # -- the verdict must not hide a server that cannot keep up ----------------------------
@@ -107,10 +124,15 @@ def test_the_report_never_claims_an_unmeasured_figure(builder, tmp_path):
 
 
 def test_the_demo_is_labelled_an_illustration_not_a_rate(builder, tmp_path):
-    demo = [{"file": "avi_03.wav", "duration_s": 37.1, "peak_risk": 0.283,
-             "band": "NO ACTION"},
-            {"file": "avi_clone_call.wav", "duration_s": 25.57, "peak_risk": 0.712,
-             "band": "NO ACTION"}]
+    demo = [
+        {"file": "avi_03.wav", "duration_s": 37.1, "peak_risk": 0.283, "band": "NO ACTION"},
+        {
+            "file": "avi_clone_call.wav",
+            "duration_s": 25.57,
+            "peak_risk": 0.712,
+            "band": "NO ACTION",
+        },
+    ]
     (tmp_path / "demo_call_codec_unseen.json").write_text(json.dumps(demo), encoding="utf-8")
     text = builder.build(tmp_path)
     assert "one call pair" in text

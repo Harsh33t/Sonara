@@ -64,8 +64,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Clone Avi's voice for the demo")
     parser.add_argument("--samples", default="data/samples/avi")
     parser.add_argument("--out-dir", default="data/samples/avi_clone")
-    parser.add_argument("--reference", nargs="+", default=["avi_01.wav", "avi_02.wav"],
-                        help="conditioning clips; avi_03 is held back as a genuine trial")
+    parser.add_argument(
+        "--reference",
+        nargs="+",
+        default=["avi_01.wav", "avi_02.wav"],
+        help="conditioning clips; avi_03 is held back as a genuine trial",
+    )
     parser.add_argument("--reference-seconds", type=float, default=12.0)
     parser.add_argument("--reference-rate", type=int, default=24000)
     parser.add_argument("--target-rate", type=int, default=16000)
@@ -98,7 +102,9 @@ def main() -> int:
         utt_id = f"AVI_CLONE_{index:02d}"
         dest = audio_dir / f"{utt_id}.wav"
         wave, rate, _ = model.infer(
-            ref_file=str(reference), ref_text="", gen_text=line,
+            ref_file=str(reference),
+            ref_text="",
+            gen_text=line,
             show_info=lambda *a, **k: None,
         )
         audio = resample_to(np.asarray(wave, dtype=np.float32), rate, args.target_rate)
@@ -108,14 +114,22 @@ def main() -> int:
             audio = audio * (PEAK_CEILING / raw_peak)
         sf.write(dest, audio, args.target_rate)
 
-        records.append({
-            "utt_id": utt_id, "speaker_id": "avi", "label": 0,
-            "system_id": SPOOF_SYSTEM, "path": str(dest), "text": line,
-            "raw_peak": round(raw_peak, 4),
-            "duration_s": round(len(audio) / args.target_rate, 4),
-        })
-        print(f"  {utt_id}  {len(audio) / args.target_rate:5.2f}s  raw peak {raw_peak:.3f}"
-              f"{'  (scaled down)' if raw_peak > PEAK_CEILING else ''}")
+        records.append(
+            {
+                "utt_id": utt_id,
+                "speaker_id": "avi",
+                "label": 0,
+                "system_id": SPOOF_SYSTEM,
+                "path": str(dest),
+                "text": line,
+                "raw_peak": round(raw_peak, 4),
+                "duration_s": round(len(audio) / args.target_rate, 4),
+            }
+        )
+        print(
+            f"  {utt_id}  {len(audio) / args.target_rate:5.2f}s  raw peak {raw_peak:.3f}"
+            f"{'  (scaled down)' if raw_peak > PEAK_CEILING else ''}"
+        )
 
     meta = out_dir / "generated.csv"
     with meta.open("w", newline="", encoding="utf-8") as handle:

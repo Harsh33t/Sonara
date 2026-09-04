@@ -49,8 +49,9 @@ def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Fit the chunk-level calibrator")
     parser.add_argument("--checkpoint", default="models_store/codec_augmented/best.pt")
-    parser.add_argument("--manifest",
-                        default=str(data_dir() / "processed" / "asvspoof2019" / "manifest.csv"))
+    parser.add_argument(
+        "--manifest", default=str(data_dir() / "processed" / "asvspoof2019" / "manifest.csv")
+    )
     parser.add_argument("--split", default="validation")
     parser.add_argument("--condition", default="codec_unseen", choices=sorted(CONDITIONS))
     parser.add_argument("--cache-root", default=None)
@@ -115,8 +116,10 @@ def main() -> int:
     chunk_eer = float(compute_eer(bonafide, spoof)[0])
     ece = float(expected_calibration_error(probabilities, labels))
 
-    out = Path(args.out) if args.out else (
-        models_dir() / "calibrators" / f"chunk_{args.condition}.joblib"
+    out = (
+        Path(args.out)
+        if args.out
+        else (models_dir() / "calibrators" / f"chunk_{args.condition}.joblib")
     )
     fusion.save(out)
     summary = {

@@ -67,8 +67,10 @@ def test_one_family_alone_is_only_notable():
 def test_money_plus_secrecy_is_elevated_at_least():
     report = assess("Please transfer the money and keep this between us.")
     assert report.level in {"elevated", "high"}
-    assert any("secrecy" in r or "tell anyone" in r or "not to tell" in r
-               for r in report.rationale + report.families)
+    assert any(
+        "secrecy" in r or "tell anyone" in r or "not to tell" in r
+        for r in report.rationale + report.families
+    )
 
 
 # -- what it must not claim -------------------------------------------------------------
@@ -140,10 +142,13 @@ def stub(reply: str):
 
 
 def test_a_clean_json_reply_is_parsed():
-    r = analyse("transfer the money", _post=stub(
-        '{"level":"high","summary":"asks for a transfer under pressure",'
-        '"signals":["urgency","payment"],"benign_explanation":"a real relative in a hurry"}'
-    ))
+    r = analyse(
+        "transfer the money",
+        _post=stub(
+            '{"level":"high","summary":"asks for a transfer under pressure",'
+            '"signals":["urgency","payment"],"benign_explanation":"a real relative in a hurry"}'
+        ),
+    )
     assert r.available is True
     assert r.level == "high"
     assert "transfer" in r.summary
@@ -152,10 +157,13 @@ def test_a_clean_json_reply_is_parsed():
 
 def test_a_fenced_reply_is_still_parsed():
     """Instruction-tuned models add ```json fences however firmly you ask them not to."""
-    r = analyse("x", _post=stub(
-        'Sure!\n```json\n{"level":"notable","summary":"s","signals":[],'
-        '"benign_explanation":"b"}\n```\nHope that helps.'
-    ))
+    r = analyse(
+        "x",
+        _post=stub(
+            'Sure!\n```json\n{"level":"notable","summary":"s","signals":[],'
+            '"benign_explanation":"b"}\n```\nHope that helps.'
+        ),
+    )
     assert r.available is True
     assert r.level == "notable"
 
@@ -177,6 +185,7 @@ def test_an_invented_level_is_refused():
 def test_a_dead_server_is_a_state_not_a_crash():
     def boom(payload):
         raise ConnectionError("connection refused")
+
     r = analyse("x", _post=boom)
     assert r.available is False
     assert r.level is None
@@ -192,6 +201,7 @@ def test_an_empty_transcript_asks_nothing_of_the_model():
 def test_the_prompt_forbids_judging_the_voice():
     """The model cannot hear the audio, so any claim about the voice is invention."""
     from kavach.semantic.analyse import SYSTEM_PROMPT
+
     assert "have NOT heard the audio" in SYSTEM_PROMPT
     assert "Never comment on the voice" in SYSTEM_PROMPT
     assert "benign_explanation" in SYSTEM_PROMPT
@@ -232,4 +242,5 @@ def test_the_timeout_allows_for_a_cold_model():
     A short timeout fails exactly once - on the first call of a demo - and reports the
     model absent when it is only waking up."""
     from kavach.semantic.analyse import TIMEOUT_S
+
     assert TIMEOUT_S >= 60.0

@@ -39,8 +39,9 @@ class StubVad:
     def segment(self, audio, rate):
         if self.onset_s is None:
             return type("R", (), {"speech": []})()
-        seg = Segment(int(self.onset_s * TARGET_SR), int((self.onset_s + 1.0) * TARGET_SR),
-                      TARGET_SR)
+        seg = Segment(
+            int(self.onset_s * TARGET_SR), int((self.onset_s + 1.0) * TARGET_SR), TARGET_SR
+        )
         return type("R", (), {"speech": [seg]})()
 
 
@@ -87,8 +88,16 @@ def test_an_unknown_challenge_kind_is_refused():
 # -- content scoring must measure the answer, not the transcriber ----------------------
 
 
-@pytest.mark.parametrize("raw", ["4 7 2 9 1", "four seven two nine one", "47291",
-                                 "Four, seven, two, nine, one.", "for seven too nine one"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "4 7 2 9 1",
+        "four seven two nine one",
+        "47291",
+        "Four, seven, two, nine, one.",
+        "for seven too nine one",
+    ],
+)
 def test_every_way_whisper_writes_digits_normalises_the_same(raw):
     """Whisper returns numerals, words, or a mix for identical speech. Without this the
     content score would grade transcription style rather than the caller."""
@@ -124,8 +133,7 @@ def test_words_are_scored_as_words_not_letters():
 
 
 def challenge() -> Challenge:
-    return Challenge(kind="digits", prompt="read: 4 7 2 9 1", expected="47291",
-                     spoken_length=5)
+    return Challenge(kind="digits", prompt="read: 4 7 2 9 1", expected="47291", spoken_length=5)
 
 
 def test_a_prompt_human_answer_passes():
@@ -163,15 +171,13 @@ def test_silence_fails_rather_than_scoring_zero_latency():
 def test_a_perfect_answer_in_a_synthetic_voice_is_still_flagged():
     """Real-time voice conversion answers correctly and quickly. Challenge-response does
     not defeat it; the passive score is the only thing that speaks to that case."""
-    r = verify(challenge(), audio(), vad=StubVad(0.6), passive_risk=0.88,
-               transcript="47291")
+    r = verify(challenge(), audio(), vad=StubVad(0.6), passive_risk=0.88, transcript="47291")
     assert r.verdict == "SUSPICIOUS"
     assert any("response audio itself" in reason for reason in r.reasons)
 
 
 def test_a_low_passive_risk_does_not_downgrade_a_good_answer():
-    r = verify(challenge(), audio(), vad=StubVad(0.6), passive_risk=0.10,
-               transcript="47291")
+    r = verify(challenge(), audio(), vad=StubVad(0.6), passive_risk=0.10, transcript="47291")
     assert r.verdict == "PASSED"
 
 
@@ -207,8 +213,7 @@ def test_every_negative_verdict_explains_itself():
 
 def test_the_human_window_is_stated_not_implied():
     assert 0.0 < HUMAN_ONSET_MAX_S < 10.0
-    r = verify(challenge(), audio(8.0), vad=StubVad(HUMAN_ONSET_MAX_S + 0.5),
-               transcript="47291")
+    r = verify(challenge(), audio(8.0), vad=StubVad(HUMAN_ONSET_MAX_S + 0.5), transcript="47291")
     assert f"{HUMAN_ONSET_MAX_S:.1f}s" in " ".join(r.reasons)
 
 
@@ -225,8 +230,7 @@ def test_a_prefaced_answer_still_scores_full_marks():
 
 
 def test_a_trailing_confirmation_does_not_penalise_the_answer():
-    heard = normalise("four seven two nine one. Did you get that, or shall I repeat?",
-                      "digits")
+    heard = normalise("four seven two nine one. Did you get that, or shall I repeat?", "digits")
     assert sequence_score("47291", heard, "digits") >= CONTENT_PASS
 
 
@@ -246,8 +250,12 @@ def test_a_long_unrelated_transcript_does_not_accidentally_match():
 
 
 def test_a_prefaced_answer_passes_end_to_end():
-    r = verify(challenge(), audio(), vad=StubVad(0.7),
-               transcript="Yeah sure, that's four seven two nine one.")
+    r = verify(
+        challenge(),
+        audio(),
+        vad=StubVad(0.7),
+        transcript="Yeah sure, that's four seven two nine one.",
+    )
     assert r.verdict == "PASSED"
 
 
@@ -259,28 +267,36 @@ def test_a_recording_that_captured_the_prompt_is_invalid_not_passed():
     speakers with echo cancellation off, the microphone records it, and the digits are in
     the answer before the caller says a word - so content scores ~100% and everything
     passes. Silently passing is far worse than refusing to score."""
-    r = verify(challenge(), audio(), vad=StubVad(0.5),
-               transcript="Please read these digits back to me: 4 7 2 9 1. 4 7 2 9 1")
+    r = verify(
+        challenge(),
+        audio(),
+        vad=StubVad(0.5),
+        transcript="Please read these digits back to me: 4 7 2 9 1. 4 7 2 9 1",
+    )
     assert r.verdict == "INVALID"
     assert any("headphones" in reason for reason in r.reasons)
 
 
 def test_an_echoed_prompt_is_flagged_even_though_the_content_looks_perfect():
-    r = verify(challenge(), audio(), vad=StubVad(0.5),
-               transcript="read these digits back to me four seven two nine one")
+    r = verify(
+        challenge(),
+        audio(),
+        vad=StubVad(0.5),
+        transcript="read these digits back to me four seven two nine one",
+    )
     assert r.content_score == pytest.approx(1.0), "content really does look perfect"
     assert r.verdict == "INVALID", "and that is exactly why it must not pass"
 
 
 def test_a_clean_answer_is_not_mistaken_for_an_echo():
-    r = verify(challenge(), audio(), vad=StubVad(0.6),
-               transcript="four seven two nine one")
+    r = verify(challenge(), audio(), vad=StubVad(0.6), transcript="four seven two nine one")
     assert r.verdict == "PASSED"
 
 
 def test_an_answer_mentioning_digits_casually_is_not_an_echo():
     """The markers are prompt phrasing, not the word 'digits'. A caller saying 'the digits
     are four seven two nine one' must still pass."""
-    r = verify(challenge(), audio(), vad=StubVad(0.6),
-               transcript="the digits are four seven two nine one")
+    r = verify(
+        challenge(), audio(), vad=StubVad(0.6), transcript="the digits are four seven two nine one"
+    )
     assert r.verdict == "PASSED"

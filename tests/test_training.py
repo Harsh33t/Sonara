@@ -88,9 +88,7 @@ def test_refuses_to_resume_a_clean_run_as_a_codec_run():
     checkpoint_config = TrainConfig(name="clean", augment=False)
     resumed_as = TrainConfig(name="codec_augmented", augment=True)
     with pytest.raises(ValueError, match="augment"):
-        validate_resume_payload(
-            resumable_payload(checkpoint_config), resumed_as, "clean/last.pt"
-        )
+        validate_resume_payload(resumable_payload(checkpoint_config), resumed_as, "clean/last.pt")
 
 
 @pytest.mark.parametrize(
@@ -149,9 +147,7 @@ def test_resume_accepts_an_explicit_path(train_cli, tmp_path):
     assert train_cli.resolve_resume(str(target), tmp_path) == target
 
 
-def test_resume_on_a_missing_checkpoint_stops_instead_of_training_from_scratch(
-    train_cli, tmp_path
-):
+def test_resume_on_a_missing_checkpoint_stops_instead_of_training_from_scratch(train_cli, tmp_path):
     with pytest.raises(SystemExit, match="does not exist"):
         train_cli.resolve_resume("auto", tmp_path)
 

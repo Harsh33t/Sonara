@@ -99,6 +99,31 @@ CODECS: dict[str, CodecSpec] = {
         frame_ms=20.0,
         note="WebRTC / modern VoIP. What browser-captured demo audio would traverse.",
     ),
+    "opus_wb": CodecSpec(
+        key="opus_wb",
+        label="Opus wideband (WebRTC 16 kHz)",
+        encoder="libopus",
+        fmt="ogg",
+        suffix=".opus",
+        sample_rate=16000,
+        default_bitrate=24000,
+        bitrates=(12000, 16000, 20000, 24000, 32000),
+        extra_args=("-application", "voip", "-vbr", "on"),
+        frame_ms=20.0,
+        note="Modern smartphone VoIP/WhatsApp/FaceTime wideband voice.",
+    ),
+    "amr_wb": CodecSpec(
+        key="amr_wb",
+        label="AMR-WB (VoLTE G.722.2)",
+        encoder="libvo_amrwbenc",
+        fmt="amr",
+        suffix=".amr",
+        sample_rate=16000,
+        default_bitrate=12650,
+        bitrates=(6600, 8850, 12650, 14250, 15850, 18250, 19850, 23050, 23850),
+        frame_ms=20.0,
+        note="Modern VoLTE HD Voice on 4G/5G mobile carriers.",
+    ),
 }
 
 DEFAULT_CODEC = "g711_alaw"
@@ -108,9 +133,7 @@ def get_codec(key: str) -> CodecSpec:
     try:
         return CODECS[key]
     except KeyError:
-        raise KeyError(
-            f"unknown codec {key!r}; available: {', '.join(sorted(CODECS))}"
-        ) from None
+        raise KeyError(f"unknown codec {key!r}; available: {', '.join(sorted(CODECS))}") from None
 
 
 def ffmpeg_binary() -> str:

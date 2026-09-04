@@ -33,9 +33,7 @@ _WORKER: dict[str, object] = {}
 
 def _init_worker(manifest_path: str, cache_path: str, pool_size: int, seed: int) -> None:
     manifest = Manifest.load(manifest_path)
-    config = DatasetConfig(
-        augment=True, pool_size=pool_size, seed=seed, cache_dir=Path(cache_path)
-    )
+    config = DatasetConfig(augment=True, pool_size=pool_size, seed=seed, cache_dir=Path(cache_path))
     _WORKER["dataset"] = SpoofDataset(manifest, config)
 
 
@@ -73,8 +71,10 @@ def main() -> int:
     parser.add_argument("--cache-dir", default=None)
     args = parser.parse_args()
 
-    manifest_path = Path(args.manifest) if args.manifest else (
-        data_dir() / "processed" / "asvspoof2019" / "manifest.csv"
+    manifest_path = (
+        Path(args.manifest)
+        if args.manifest
+        else (data_dir() / "processed" / "asvspoof2019" / "manifest.csv")
     )
     cache_path = Path(args.cache_dir) if args.cache_dir else cache_dir() / "degraded"
     cache_path.mkdir(parents=True, exist_ok=True)
@@ -87,8 +87,12 @@ def main() -> int:
     resolver = SpoofDataset(
         split,
         DatasetConfig(
-            augment=True, augment_prob=1.0, random_crop=False,
-            pool_size=args.pool_size, seed=args.seed, cache_dir=cache_path,
+            augment=True,
+            augment_prob=1.0,
+            random_crop=False,
+            pool_size=args.pool_size,
+            seed=args.seed,
+            cache_dir=cache_path,
         ),
     )
 
@@ -132,15 +136,20 @@ def main() -> int:
             if done % 500 == 0 or done == len(jobs):
                 elapsed = time.perf_counter() - started
                 rate = done / max(elapsed, 1e-9)
-                print(f"  {done:>6}/{len(jobs)} utts  {built:>7} built  {skipped:>7} cached  "
-                      f"{rate * per_utt:6.0f} entries/s  "
-                      f"eta {(len(jobs) - done) / max(rate, 1e-9):5.0f}s", flush=True)
+                print(
+                    f"  {done:>6}/{len(jobs)} utts  {built:>7} built  {skipped:>7} cached  "
+                    f"{rate * per_utt:6.0f} entries/s  "
+                    f"eta {(len(jobs) - done) / max(rate, 1e-9):5.0f}s",
+                    flush=True,
+                )
 
     elapsed = time.perf_counter() - started
     total_bytes = sum(f.stat().st_size for f in cache_path.rglob("*.flac"))
     print(f"\nbuilt {built} entries in {elapsed:.0f}s ({built / max(elapsed, 1e-9):.0f}/s)")
-    print(f"cache size: {total_bytes / 1024**3:.2f} GB over "
-          f"{sum(1 for _ in cache_path.rglob('*.flac'))} files")
+    print(
+        f"cache size: {total_bytes / 1024**3:.2f} GB over "
+        f"{sum(1 for _ in cache_path.rglob('*.flac'))} files"
+    )
     if args.limit:
         # Measure only the entries this run was responsible for. total_bytes covers the
         # whole directory, so dividing it by a --limit sample would extrapolate an
@@ -154,9 +163,11 @@ def main() -> int:
         if sampled:
             per_entry = sum(sampled) / len(sampled)
             full = per_entry * len(split) * per_utt
-            print(f"[ESTIMATED] full {args.split} split would be {full / 1024**3:.1f} GB "
-                  f"and take {elapsed / max(len(jobs), 1) * len(split) / 60:.0f} min "
-                  f"(from {len(sampled)} sampled entries)")
+            print(
+                f"[ESTIMATED] full {args.split} split would be {full / 1024**3:.1f} GB "
+                f"and take {elapsed / max(len(jobs), 1) * len(split) / 60:.0f} min "
+                f"(from {len(sampled)} sampled entries)"
+            )
     return 0
 
 

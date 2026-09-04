@@ -34,8 +34,9 @@ from kavach.signals.silence import (
 SR = 16000
 
 
-def synthetic_voice(f0=140.0, seconds=2.0, jitter=0.0, vibrato_hz=0.0, vibrato_depth=0.0,
-                    sr=SR, seed=0):
+def synthetic_voice(
+    f0=140.0, seconds=2.0, jitter=0.0, vibrato_hz=0.0, vibrato_depth=0.0, sr=SR, seed=0
+):
     """A harmonic-rich tone with a controllable fundamental.
 
     Two independent perturbations, because the two live at different timescales and the
@@ -161,9 +162,7 @@ def test_cycle_scale_jitter_is_invisible_to_a_frame_based_measure():
     steady, _ = extract_f0_features(synthetic_voice(jitter=0.0, seed=1), SR, "pyin")
     shaky, _ = extract_f0_features(synthetic_voice(jitter=0.02, seed=1), SR, "pyin")
     assert shaky["f0_mean"] == pytest.approx(steady["f0_mean"], rel=0.02)
-    assert shaky["jitter_local_frame"] == pytest.approx(
-        steady["jitter_local_frame"], abs=1e-3
-    )
+    assert shaky["jitter_local_frame"] == pytest.approx(steady["jitter_local_frame"], abs=1e-3)
 
 
 def test_energy_features_ignore_unvoiced_frames_when_told_which():
@@ -202,9 +201,7 @@ def test_digital_zero_is_detected():
     """Exact zero is a generator or codec artefact; a real mic chain always dithers."""
     silent = extract_silence_features(np.zeros(SR, dtype=np.float32), SR)
     rng = np.random.default_rng(0)
-    noisy = extract_silence_features(
-        (rng.standard_normal(SR) * 1e-3).astype(np.float32), SR
-    )
+    noisy = extract_silence_features((rng.standard_normal(SR) * 1e-3).astype(np.float32), SR)
     assert silent["silence_digital_zero_ratio"] == pytest.approx(1.0)
     assert noisy["silence_digital_zero_ratio"] == pytest.approx(0.0)
 
@@ -241,8 +238,16 @@ def test_silence_features_never_contain_a_duration_or_proportion():
     Keeping any such feature here would let a scorer relearn the corpus rather than the
     voice, so the only count exposed is silence_frames, which reports availability.
     """
-    banned = ("ratio_of_file", "duration", "speech_ratio", "pause", "frames", "count",
-              "seconds", "length")
+    banned = (
+        "ratio_of_file",
+        "duration",
+        "speech_ratio",
+        "pause",
+        "frames",
+        "count",
+        "seconds",
+        "length",
+    )
     assert not [f for f in SILENCE_FEATURES if any(b in f for b in banned)]
 
 
@@ -268,11 +273,13 @@ def _separable_table(n=400, seed=0):
     import pandas as pd
 
     rng = np.random.default_rng(seed)
-    return pd.DataFrame({
-        "signal": np.r_[rng.normal(1.0, 1.0, n), rng.normal(-1.0, 1.0, n)],
-        "noise": rng.normal(0.0, 1.0, 2 * n),
-        "label": np.r_[np.ones(n, int), np.zeros(n, int)],
-    })
+    return pd.DataFrame(
+        {
+            "signal": np.r_[rng.normal(1.0, 1.0, n), rng.normal(-1.0, 1.0, n)],
+            "noise": rng.normal(0.0, 1.0, 2 * n),
+            "label": np.r_[np.ones(n, int), np.zeros(n, int)],
+        }
+    )
 
 
 def test_an_untrained_scorer_refuses_rather_than_guessing():
@@ -339,10 +346,12 @@ def test_the_scorer_survives_a_class_imbalance_without_collapsing():
     from kavach.signals.scorer import SignalScorer
 
     rng = np.random.default_rng(1)
-    table = pd.DataFrame({
-        "signal": np.r_[rng.normal(1.2, 1.0, 100), rng.normal(-1.2, 1.0, 900)],
-        "label": np.r_[np.ones(100, int), np.zeros(900, int)],
-    })
+    table = pd.DataFrame(
+        {
+            "signal": np.r_[rng.normal(1.2, 1.0, 100), rng.normal(-1.2, 1.0, 900)],
+            "label": np.r_[np.ones(100, int), np.zeros(900, int)],
+        }
+    )
     scorer = SignalScorer("prosody").fit(table, ["signal"])
     probabilities = scorer.predict_proba(table)
     assert probabilities[table["label"] == 1].mean() > probabilities[table["label"] == 0].mean()

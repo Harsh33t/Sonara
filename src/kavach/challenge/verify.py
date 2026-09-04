@@ -51,7 +51,10 @@ CONTENT_PASS = 0.8
 # and every answer passes. That is a measurement failure, not a caller behaviour, and it
 # has to be reported as one: silently passing is far worse than refusing to score.
 PROMPT_MARKERS = (
-    "digits back", "read these digits", "repeat these words", "back to me",
+    "digits back",
+    "read these digits",
+    "repeat these words",
+    "back to me",
 )
 
 
@@ -118,11 +121,13 @@ def sequence_score(expected: str, heard: str, kind: str) -> float:
     for i, x in enumerate(a, start=1):
         current = [i]
         for j, y in enumerate(b, start=1):
-            current.append(min(
-                previous[j] + 1,
-                current[j - 1] + 1,
-                previous[j - 1] + (x != y),
-            ))
+            current.append(
+                min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + (x != y),
+                )
+            )
         previous = current
     # Best cell of the final row: the match may end anywhere, also for free.
     return max(0.0, 1.0 - min(previous) / len(a))
@@ -149,9 +154,7 @@ def transcribe(audio: np.ndarray, sample_rate: int = TARGET_SR, model=None) -> s
         from faster_whisper import WhisperModel
 
         model = WhisperModel("base.en", device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(
-        np.asarray(audio, dtype=np.float32), language="en", beam_size=1
-    )
+    segments, _ = model.transcribe(np.asarray(audio, dtype=np.float32), language="en", beam_size=1)
     return " ".join(segment.text for segment in segments).strip()
 
 
@@ -169,15 +172,11 @@ def verify(
     The verdict is a **rule**, not a fitted model, and says so. Each clause names the
     threat it addresses so a reader can check the reasoning rather than trust the label.
     """
-    heard_raw = transcript if transcript is not None else transcribe(
-        audio, sample_rate, asr_model
-    )
+    heard_raw = transcript if transcript is not None else transcribe(audio, sample_rate, asr_model)
     heard = normalise(heard_raw, challenge.kind)
     content = sequence_score(challenge.expected, heard, challenge.kind)
     onset = speech_onset(audio, sample_rate, vad)
-    plausible = (
-        None if onset is None else HUMAN_ONSET_MIN_S <= onset <= HUMAN_ONSET_MAX_S
-    )
+    plausible = None if onset is None else HUMAN_ONSET_MIN_S <= onset <= HUMAN_ONSET_MAX_S
 
     reasons: list[str] = []
 
@@ -194,9 +193,11 @@ def verify(
             passive_risk=None if passive_risk is None else round(float(passive_risk), 4),
             verdict="INVALID",
             reasons=[
-                ("the recording contains the prompt itself, so the microphone picked up "
-                "the challenge from the speakers - use headphones, or record manually "
-                "after the prompt has finished"),
+                (
+                    "the recording contains the prompt itself, so the microphone picked up "
+                    "the challenge from the speakers - use headphones, or record manually "
+                    "after the prompt has finished"
+                ),
                 f"heard the prompt phrase {echoed[0]!r} in the answer",
             ],
         )
@@ -210,8 +211,7 @@ def verify(
         )
     if content < CONTENT_PASS:
         reasons.append(
-            f"heard {heard!r} against {challenge.expected!r} "
-            f"({content:.0%} of the sequence)"
+            f"heard {heard!r} against {challenge.expected!r} ({content:.0%} of the sequence)"
         )
     if passive_risk is not None and passive_risk >= 0.7:
         reasons.append(f"the response audio itself scores {passive_risk:.2f} risk")

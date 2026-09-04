@@ -119,8 +119,10 @@ def main() -> int:
         },
     )
 
-    manifest_path = Path(args.manifest) if args.manifest else (
-        data_dir() / "processed" / "asvspoof2019" / "manifest.csv"
+    manifest_path = (
+        Path(args.manifest)
+        if args.manifest
+        else (data_dir() / "processed" / "asvspoof2019" / "manifest.csv")
     )
     manifest = Manifest.load(manifest_path)
 

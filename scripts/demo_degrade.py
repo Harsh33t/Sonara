@@ -68,9 +68,7 @@ def pick_input(explicit: str | None) -> Path:
     return fetch_sample()
 
 
-def spectrogram_sheet(
-    panels: list[tuple[str, np.ndarray, int]], out_png: Path, title: str
-) -> Path:
+def spectrogram_sheet(panels: list[tuple[str, np.ndarray, int]], out_png: Path, title: str) -> Path:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -112,7 +110,9 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="apply every preset")
     parser.add_argument("--outdir", default=None, help="output directory")
     parser.add_argument("--seed", type=int, default=1234, help="RNG seed (reproducible)")
-    parser.add_argument("--fetch-sample", action="store_true", help="download a speech clip and exit")
+    parser.add_argument(
+        "--fetch-sample", action="store_true", help="download a speech clip and exit"
+    )
     args = parser.parse_args()
 
     if args.fetch_sample:
@@ -135,8 +135,7 @@ def main() -> int:
     panels: list[tuple[str, np.ndarray, int]] = [("original (16 kHz)", audio, sr)]
 
     header = (
-        f"{'preset':<18}{'passband dB':>13}{'3.4-4k dB':>12}"
-        f"{'>4 kHz dB':>12}{'loss':>8}{'dur':>8}"
+        f"{'preset':<18}{'passband dB':>13}{'3.4-4k dB':>12}{'>4 kHz dB':>12}{'loss':>8}{'dur':>8}"
     )
     print(header)
     print("-" * len(header))
@@ -156,7 +155,9 @@ def main() -> int:
             f"{result.duration_s:>7.2f}s"
         )
 
-    png = spectrogram_sheet(panels, outdir / "spectrograms.png", f"Kavach telephony chain - {src.name}")
+    png = spectrogram_sheet(
+        panels, outdir / "spectrograms.png", f"Kavach telephony chain - {src.name}"
+    )
     print()
     print("suppression in dB; positive = energy removed. passband should stay near 0.")
     print()

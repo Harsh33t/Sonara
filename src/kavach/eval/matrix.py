@@ -122,9 +122,7 @@ class CellResult:
         return self.eer * 100.0
 
 
-def per_attack_eer(
-    scores: np.ndarray, labels: np.ndarray, systems: list[str]
-) -> dict[str, float]:
+def per_attack_eer(scores: np.ndarray, labels: np.ndarray, systems: list[str]) -> dict[str, float]:
     """EER of each attack system against the full bonafide pool.
 
     Standard ASVspoof practice: an attack is only meaningful relative to the same set of
@@ -356,7 +354,10 @@ def render_per_attack(cells: list[CellResult]) -> str:
     attacks = sorted({a for c in cells for a in c.per_attack_eer})
     if not attacks:
         return ""
-    lines = ["| model / condition | " + " | ".join(attacks) + " |", "|---" * (len(attacks) + 1) + "|"]
+    lines = [
+        "| model / condition | " + " | ".join(attacks) + " |",
+        "|---" * (len(attacks) + 1) + "|",
+    ]
     for cell in cells:
         values = [
             f"{cell.per_attack_eer[a] * 100:.1f}" if a in cell.per_attack_eer else "-"
