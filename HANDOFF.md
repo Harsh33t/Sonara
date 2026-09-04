@@ -2,9 +2,11 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated 2026-08-28. **Phase 2 is complete and accepted, and task 1b is done.**
-> The held-out-codec evaluation is measured: the honest telephony EER is **12.12%**, not
-> the matched-channel 4.88%. Next task is cross-dataset EER on In-the-Wild.
+> Last updated 2026-08-28. **Phase 2, task 1b and task 2 are all done.** Two numbers
+> matter now: in-domain held-out telephony EER is **12.12%** (not the matched-channel
+> 4.88%), and **cross-dataset telephony EER on In-the-Wild is 34.12%**, which misses
+> CLAUDE.md's 12-25% target. Phase 3-4 exist to close that gap; 34.12% is the baseline
+> to beat.
 
 ## Next session focus
 
@@ -58,12 +60,37 @@ Do this, in order:
 
 1. ~~Codec-generalisation check.~~ **DONE** - see the matrix above and TASKS.md for the
    difficulty-normalised breakdown.
-2. **Cross-dataset EER** on In-the-Wild (Avi approved the pull). Everything above is
-   ASVspoof LA in-domain: same corpus, same recording conditions. Until a corpus we never
-   trained on is scored, no general claim about real calls is defensible.
-3. **Phase 3 - secondary signals.** Prosody and silence forensics have no blockers.
-   ECAPA speaker consistency waits on Avi's voice clips and must return `null`, never a
-   fabricated score, when no enrollment exists.
+2. ~~Cross-dataset EER on In-the-Wild.~~ **DONE, and it is the sobering one.** Scored
+   over all 31,779 utterances of a corpus we never trained on:
+
+   | trained on \ evaluated on | **clean** | **codec** | **codec_unseen** | **codec_unseen_b** |
+   |---|---|---|---|---|
+   | **clean** | 17.69%  [17.25-18.08] | 34.53%  [33.95-35.03] | 40.70%  [40.14-41.24] | 28.94%  [28.45-29.43] |
+   | **codec_augmented** | 25.44%  [24.91-25.84] | 27.47%  [27.01-27.91] | **34.12%**  [33.57-34.63] | 26.58%  [26.10-27.08] |
+
+   Three things follow, and none of them should be softened.
+
+   **Kavach misses its own cross-dataset target on telephony.** CLAUDE.md asks 12-25% on
+   an unseen synthesiser; on unseen telephony the codec model gets 26.58-34.12%. The only
+   cell inside the band is the clean model on clean In-the-Wild audio, 17.69%.
+
+   **Codec augmentation's advantage largely evaporates off-corpus.** Relative EER
+   reduction against the clean-trained model falls from 85% / 67% / 74% in-domain to
+   **20% / 16% / 8%**. It still helps on every condition and the CIs do not overlap, so
+   the effect is real - but "85% relative reduction" is an in-domain statement and must
+   never be repeated as a claim about real calls.
+
+   **The clean-audio trade-off is worse off-corpus**: 2.36 points on ASVspoof
+   (4.02 -> 6.38), 7.75 points here (17.69 -> 25.44). On non-telephony audio the codec
+   model is the wrong one to reach for.
+
+   The SIH judge demo - a cloned voice over a phone path - is an unseen synthesiser on
+   unseen telephony. That is the **34.12%** cell, not the 4.88% one.
+3. **Phase 3 - secondary signals**, now with a concrete target: beat 34.12% on
+   In-the-Wild. Prosody and silence forensics have no blockers. ECAPA speaker consistency
+   waits on Avi's voice clips and must return `null`, never a fabricated score, when no
+   enrollment exists. A single SSL+AASIST model is demonstrably not enough for the demo
+   claim, which is exactly what the secondary signals and Phase 4 fusion are for.
 
 **Resume support now exists** (task 3, done and verified in real runs). Long Phase 3-4
 runs can be interrupted safely, and a fresh run can no longer silently destroy an existing
@@ -213,7 +240,13 @@ Read these before touching the training path.
     control it is far *easier*: 23.03% vs 32.06%. Codec family, bitrate and packet-loss
     burst structure matter more than mean SNR. Pick a pool by measuring the control's EER,
     never by eyeballing its parameters.
-13. **`--limit` size estimates were computed against the whole cache directory.**
+13. **`hf_hub_download` stalled on the 7.6 GB In-the-Wild archive; curl did not.**
+    It sat at 256 MB on disk for 40 s while its RSS climbed past 1.3 GB and then fell,
+    with nothing landing on disk - `hf_xet` buffering rather than progressing. Plain
+    `curl -L -C -` against the `resolve/main` URL ran steadily at ~11 MB/s and finished in
+    about 12 minutes. If a large HF download looks hung, check *disk* growth rather than
+    the process being alive, and fall back to curl.
+14. **`--limit` size estimates were computed against the whole cache directory.**
     `warm_cache.py` divided the entire directory's bytes by the sampled entry count, so
     re-measuring against an already-warm cache extrapolated 347.9 GB for a cache that is
     actually 2.93 GB. Its `entries/s` was also multiplied by the pool size in
@@ -327,5 +360,8 @@ metrics straight out of the TensorBoard events instead:
 | Degradation cache (eval, held-out pool 4242) | `data/cache/degraded_eval_seed4242/` (2.90 GB, 71,237 files) |
 | Checkpoints | `models_store/clean/best.pt` (epoch 5, dev EER 0.0093%), `models_store/codec_augmented/best.pt` (epoch 9, dev EER 0.3297% — **the final run**, verified 2026-08-27; an older note calling it stale was wrong) |
 | Interrupted-run reference curve | `models_store/_backup/codec_augmented_e4/` — `best.pt`, `tb/`, `history_partial.json` |
-| Eval reports | `models_store/reports/eval_test.md` and `.json` |
+| Eval reports (ASVspoof) | `models_store/reports/eval_test.md` and `.json` |
+| Eval reports (In-the-Wild) | `models_store/reports/in_the_wild/eval_test.md` and `.json` |
+| In-the-Wild corpus | `data/processed/in_the_wild/` — 31,779 wavs + `manifest.csv`; archive at `data/raw/in_the_wild/release_in_the_wild.zip` (7.6 GB) |
+| In-the-Wild degradation caches | `data/cache/in_the_wild/degraded_eval*` — one dir per pool, kept apart from the ASVspoof caches by `--cache-root` |
 | Phase 2 report, preserved | `models_store/reports/eval_test.phase2.md.bak` and `.phase2.json.bak` — the held-out run overwrites `eval_test.md` |
