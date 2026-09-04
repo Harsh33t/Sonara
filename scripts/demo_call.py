@@ -64,11 +64,24 @@ BANDS = [
 ]
 
 
-def band(risk: float) -> tuple[str, str]:
+def band(smoothed: list[float], dwell: int) -> tuple[str, str, float]:
+    """The highest band the call *sustained*, not the band it happens to end in.
+
+    Reading the final value was wrong, and measurably so: on a cloned call the smoothed
+    risk peaked at 0.857 and ended at 0.240, ranking below a genuine call sitting flat at
+    0.365. An EMA is recency-weighted, so whatever the caller said last dominates - and a
+    fraudster who says one incriminating sentence and then chats benignly would walk.
+
+    A band counts only if it was held for `dwell` consecutive updates, the same guard the
+    aggregator uses for its own declaration, so one noisy window cannot promote a call.
+    """
     for floor, label, advice in BANDS:
-        if risk >= floor:
-            return label, advice
-    return BANDS[-1][1], BANDS[-1][2]
+        run = 0
+        for value in smoothed:
+            run = run + 1 if value >= floor else 0
+            if run >= dwell:
+                return label, advice, floor
+    return BANDS[-1][1], BANDS[-1][2], 0.0
 
 
 def degrade_for_demo(audio: np.ndarray, rate: int, name: str, condition_name: str):
@@ -118,7 +131,8 @@ def run_one(
     bonafide_p = calibrator.predict_proba(pd.DataFrame({"artifact": logits}))
     risks = 1.0 - bonafide_p
 
-    aggregator = EmaRiskAggregator(half_life_s=args.half_life, threshold=args.threshold)
+    aggregator = EmaRiskAggregator(half_life_s=args.half_life, threshold=args.threshold,
+                                   dwell_updates=args.dwell)
     rows = []
     previous_end = None
     for chunk, risk in zip(chunks, risks, strict=True):
@@ -147,7 +161,7 @@ def run_one(
         speaker_status = verdict.status
         speaker_score = None if verdict.score is None else float(verdict.score)
 
-    label, advice = band(aggregator.smoothed)
+    label, advice, sustained = band([r[2] for r in rows], args.dwell)
     return {
         "file": path.name,
         "duration_s": round(clean_duration, 2),
@@ -161,6 +175,7 @@ def run_one(
                                  if aggregator.declared_at is not None else None),
         "band": label,
         "advice": advice,
+        "sustained_band": sustained,
         "rows": rows,
         "speaker_score": speaker_score,
         "speaker_status": speaker_status,
@@ -178,7 +193,7 @@ def render(result: dict, args) -> None:
         print(f"{end_s:6.1f}s {instant:7.3f} {smoothed:9.3f}   {bar:<40}{note}")
 
     print(f"\n  speech analysed : {result['speech_s']}s over {result['windows']} windows")
-    print(f"  final risk      : {result['final_risk']:.3f}   peak {result['peak_risk']:.3f}")
+    print(f"  peak risk       : {result['peak_risk']:.3f}   (current {result['final_risk']:.3f})")
     if result["declared_at_speech_s"] is not None:
         print(f"  crossed {args.threshold:.2f} after {result['declared_at_speech_s']}s of speech")
     else:
@@ -205,6 +220,8 @@ def main() -> int:
     parser.add_argument("--hop", type=float, default=DEFAULT_HOP_S)
     parser.add_argument("--half-life", type=float, default=DEFAULT_HALF_LIFE_S)
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    parser.add_argument("--dwell", type=int, default=2,
+                        help="consecutive updates a band must hold before it counts")
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--out", default=None)
     args = parser.parse_args()
@@ -256,7 +273,7 @@ def main() -> int:
             raise SystemExit(f"audio not found: {path}")
         result = run_one(path, model, extractor, calibrator, vad, args, speaker=consistency)
         render(result, args)
-        results.append({k: v for k, v in result.items() if k != "rows"})
+        results.append(result)
 
     print("\n" + "-" * 72)
     print("How to read this")
