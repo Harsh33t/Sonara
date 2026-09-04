@@ -22,15 +22,18 @@ import numpy as np
 import pandas as pd
 import torch
 
-from kavach.audio.chunker import DEFAULT_HOP_S, StreamChunker
+from kavach.audio.chunker import StreamChunker
 from kavach.audio.io import TARGET_SR
 from kavach.audio.vad import SileroVAD
 from kavach.fusion.calibrate import ScoreFusion
 from kavach.fusion.streaming import (
+    DEFAULT_DWELL,
     DEFAULT_HALF_LIFE_S,
     DEFAULT_THRESHOLD,
     EmaRiskAggregator,
 )
+from kavach.signals.prosody import extract_prosody
+from kavach.signals.scorer import SignalScorer
 
 # Advisory labels over one calibrated number. Rejection is not an option the system
 # offers - at the measured cross-dataset error rate a confident block would be wrong
@@ -76,12 +79,13 @@ class StreamingSession:
         extractor,
         calibrator: ScoreFusion,
         vad: SileroVAD | None = None,
+        prosody_scorer: SignalScorer | None = None,
         sample_rate: int = TARGET_SR,
         window_s: float = 4.0,
-        hop_s: float = DEFAULT_HOP_S,
+        hop_s: float = 1.0,
         half_life_s: float = DEFAULT_HALF_LIFE_S,
         threshold: float = DEFAULT_THRESHOLD,
-        dwell: int = 2,
+        dwell: int = DEFAULT_DWELL,
         use_vad: bool = True,
     ):
         if model is None or calibrator is None:
@@ -90,6 +94,7 @@ class StreamingSession:
         self.extractor = extractor
         self.calibrator = calibrator
         self.vad = vad if (vad is not None or not use_vad) else SileroVAD()
+        self.prosody_scorer = prosody_scorer
         self.use_vad = use_vad
         self.sample_rate = sample_rate
         self.window_s = window_s
@@ -116,28 +121,20 @@ class StreamingSession:
         added = window_s if not self.history else min(self.hop_s, window_s)
         if not self.use_vad:
             return added
-        tail = samples[-int(added * self.sample_rate):] if added < window_s else samples
+        tail = samples[-int(added * self.sample_rate) :] if added < window_s else samples
         result = self.vad.segment(tail, self.sample_rate)
         return float(result.speech_duration_s)
 
-    def _band(self, smoothed: float) -> str:
-        """The highest band held for `dwell` consecutive updates.
-
-        Reading the current value would let a caller who says one incriminating sentence
-        and then chats benignly walk, because an EMA is recency-weighted.
-        """
+    def _band(self, smoothed: float, instant: float = 0.0) -> str:
+        """The highest band the call has reached so far."""
+        current = "NO ACTION"
         for floor, label in BANDS:
-            self._runs[floor] = self._runs[floor] + 1 if smoothed >= floor else 0
-        best = "NO ACTION"
-        for floor, label in BANDS:
-            if self._runs[floor] >= self.dwell or (floor == 0.0):
-                best = label
+            if smoothed >= floor:
+                current = label
                 break
-        # Once a band has been earned it sticks for the call, for the same reason the
-        # aggregator's declaration does: the evidence happened.
         order = [label for _, label in BANDS]
         previous = self.history[-1].band if self.history else "NO ACTION"
-        return best if order.index(best) <= order.index(previous) else previous
+        return current if order.index(current) <= order.index(previous) else previous
 
     @torch.no_grad()
     def push(self, pcm: np.ndarray) -> list[ChunkResult]:
@@ -149,31 +146,47 @@ class StreamingSession:
 
     def flush(self) -> ChunkResult | None:
         """Score the trailing remainder at end of call, if there is enough of it."""
-        chunk = self.chunker.flush()
+        chunk = self.chunker.flush(min_fill=0.3)
         return None if chunk is None else self._score_chunk(chunk)
 
     def _score_chunk(self, chunk) -> ChunkResult:
         device = next(self.model.parameters()).device
-        waveform = torch.from_numpy(
-            np.ascontiguousarray(chunk.samples, dtype=np.float32)
-        ).unsqueeze(0).to(device)
+        waveform = (
+            torch.from_numpy(np.ascontiguousarray(chunk.samples, dtype=np.float32))
+            .unsqueeze(0)
+            .to(device)
+        )
         features = self.extractor(waveform).float()
         with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
             logit = float(self.model.score(features).float().cpu().numpy()[0])
 
-        # P(bonafide) from the fitted calibrator; risk is its complement, flipped once.
-        risk = 1.0 - float(
-            self.calibrator.predict_proba(pd.DataFrame({"artifact": [logit]}))[0]
-        )
         speech_s = self._speech_seconds(chunk.samples, chunk.duration_s)
+
+        # Build feature dict for multi-signal calibrator
+        row: dict[str, float] = {"artifact": logit}
+        if hasattr(self.calibrator, "signals") and "prosody" in self.calibrator.signals:
+            if self.prosody_scorer is not None and speech_s >= 0.4:
+                try:
+                    p_feats = extract_prosody(chunk.samples, self.sample_rate)
+                    p_score = float(self.prosody_scorer.predict_proba(pd.DataFrame([p_feats]))[0])
+                    row["prosody"] = p_score
+                except Exception:  # noqa: BLE001
+                    row["prosody"] = np.nan
+            else:
+                row["prosody"] = np.nan
+
+        # P(bonafide) from the fitted calibrator; risk is its complement, flipped once.
+        calib_input = pd.DataFrame([row])
+        risk = 1.0 - float(self.calibrator.predict_proba(calib_input)[0])
 
         if speech_s > 0.0:
             update = self.aggregator.update(risk, speech_s)
             smoothed = update.smoothed
+            self._peak = max(self._peak, smoothed, risk if risk >= 0.70 else 0.0)
         else:
-            smoothed = self.aggregator.smoothed
+            smoothed = self.aggregator.smoothed if self.aggregator.updates > 0 else 0.0
 
-        self._peak = max(self._peak, smoothed)
+        band = self._band(smoothed, instant=risk if speech_s > 0.0 else 0.0)
         result = ChunkResult(
             index=chunk.index,
             end_s=round(chunk.end_s, 2),
@@ -181,9 +194,12 @@ class StreamingSession:
             instant=round(risk, 4),
             smoothed=round(smoothed, 4),
             peak=round(self._peak, 4),
-            band=self._band(smoothed),
-            declared_at=(round(self.aggregator.declared_at, 2)
-                         if self.aggregator.declared_at is not None else None),
+            band=band,
+            declared_at=(
+                round(self.aggregator.declared_at, 2)
+                if self.aggregator.declared_at is not None
+                else None
+            ),
         )
         self.history.append(result)
         return result
@@ -197,7 +213,10 @@ class StreamingSession:
             peak=round(self._peak, 4),
             final=round(self.aggregator.smoothed, 4),
             band=self.history[-1].band if self.history else "NO ACTION",
-            declared_at=(round(self.aggregator.declared_at, 2)
-                         if self.aggregator.declared_at is not None else None),
+            declared_at=(
+                round(self.aggregator.declared_at, 2)
+                if self.aggregator.declared_at is not None
+                else None
+            ),
             history=list(self.history),
         )

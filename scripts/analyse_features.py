@@ -42,8 +42,7 @@ def auc(scores: np.ndarray, labels: np.ndarray) -> float:
     return float((ranks[positive].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
 
 
-def shuffle_band(labels: np.ndarray, n_features: int, seed: int = 0,
-                 trials: int = 200) -> float:
+def shuffle_band(labels: np.ndarray, n_features: int, seed: int = 0, trials: int = 200) -> float:
     """The AUC a *useless* feature reaches on this sample size, by chance.
 
     With 27 features and a few hundred positives, the best of them will look informative
@@ -73,14 +72,16 @@ def analyse(frame: pd.DataFrame, name: str) -> pd.DataFrame:
         if not np.isfinite(values).all():
             values = np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
         a = auc(values, labels)
-        rows.append({
-            "feature": column,
-            "auc": a,
-            "separation": abs(a - 0.5),
-            "bonafide_mean": float(values[labels == 1].mean()),
-            "spoof_mean": float(values[labels == 0].mean()),
-            "constant": frame[column].nunique() <= 1,
-        })
+        rows.append(
+            {
+                "feature": column,
+                "auc": a,
+                "separation": abs(a - 0.5),
+                "bonafide_mean": float(values[labels == 1].mean()),
+                "spoof_mean": float(values[labels == 0].mean()),
+                "constant": frame[column].nunique() <= 1,
+            }
+        )
 
     band = shuffle_band(labels, len(features))
     result = pd.DataFrame(rows).sort_values("separation", ascending=False)
@@ -92,8 +93,10 @@ def analyse(frame: pd.DataFrame, name: str) -> pd.DataFrame:
     print(f"{'feature':<26} {'AUC':>7} {'sep':>7} {'bonafide':>12} {'spoof':>12}  signal")
     for row in result.itertuples(index=False):
         flag = "yes" if row.informative else ("CONSTANT" if row.constant else "-")
-        print(f"{row.feature:<26} {row.auc:7.3f} {row.separation:7.3f} "
-              f"{row.bonafide_mean:12.4f} {row.spoof_mean:12.4f}  {flag}")
+        print(
+            f"{row.feature:<26} {row.auc:7.3f} {row.separation:7.3f} "
+            f"{row.bonafide_mean:12.4f} {row.spoof_mean:12.4f}  {flag}"
+        )
 
     informative = result[result["informative"]]
     print(f"\n{len(informative)}/{len(features)} features carry signal above chance.")

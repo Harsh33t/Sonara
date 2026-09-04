@@ -90,8 +90,12 @@ def converted_checkpoint(cache_dir: Path) -> tuple[Path, Path]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Clone a voice in Indian languages")
     parser.add_argument("--samples", default="data/samples/avi")
-    parser.add_argument("--reference", nargs="+", default=["avi_01.wav", "avi_02.wav"],
-                        help="conditioning clips; avi_03 stays a genuine trial")
+    parser.add_argument(
+        "--reference",
+        nargs="+",
+        default=["avi_01.wav", "avi_02.wav"],
+        help="conditioning clips; avi_03 stays a genuine trial",
+    )
     parser.add_argument("--out-dir", default="data/samples/avi_clone_indic")
     parser.add_argument("--cache-dir", default="models_store/indicf5")
     parser.add_argument("--languages", nargs="+", default=["hi"])
@@ -144,18 +148,28 @@ def main() -> int:
     # files would have produced a confident, meaningless number.
     vocab_char_map, vocab_size = get_tokenizer(str(vocab), "custom")
     model = CFM(
-        transformer=DiT(dim=1024, depth=22, heads=16, ff_mult=2, text_dim=512,
-                        conv_layers=4, text_num_embeds=vocab_size,
-                        mel_dim=n_mel_channels),
-        mel_spec_kwargs={"n_fft": n_fft, "hop_length": hop_length,
-                         "win_length": win_length, "n_mel_channels": n_mel_channels,
-                         "target_sample_rate": target_sample_rate,
-                         "mel_spec_type": "vocos"},
+        transformer=DiT(
+            dim=1024,
+            depth=22,
+            heads=16,
+            ff_mult=2,
+            text_dim=512,
+            conv_layers=4,
+            text_num_embeds=vocab_size,
+            mel_dim=n_mel_channels,
+        ),
+        mel_spec_kwargs={
+            "n_fft": n_fft,
+            "hop_length": hop_length,
+            "win_length": win_length,
+            "n_mel_channels": n_mel_channels,
+            "target_sample_rate": target_sample_rate,
+            "mel_spec_type": "vocos",
+        },
         odeint_kwargs={"method": "euler"},
         vocab_char_map=vocab_char_map,
     ).to(device)
-    model = load_checkpoint(model, str(checkpoint), device, dtype=torch.float32,
-                            use_ema=True)
+    model = load_checkpoint(model, str(checkpoint), device, dtype=torch.float32, use_ema=True)
     vocoder = load_vocoder(vocoder_name="vocos", is_local=False, device=device)
 
     reference = concatenate(references, args.reference_rate, out_dir / "_reference.wav")
@@ -176,11 +190,15 @@ def main() -> int:
             dest = audio_dir / f"{utt_id}.wav"
             if not dest.exists():
                 wave, rate, _ = infer_process(
-                    ref_audio, ref_text, line, model, vocoder,
-                    mel_spec_type="vocos", show_info=lambda *a, **k: None,
+                    ref_audio,
+                    ref_text,
+                    line,
+                    model,
+                    vocoder,
+                    mel_spec_type="vocos",
+                    show_info=lambda *a, **k: None,
                 )
-                audio = resample_to(np.asarray(wave, dtype=np.float32), rate,
-                                    args.target_rate)
+                audio = resample_to(np.asarray(wave, dtype=np.float32), rate, args.target_rate)
                 # A silent NaN is how this went wrong once. Never write one again.
                 if not np.isfinite(audio).all():
                     raise SystemExit(
@@ -195,12 +213,19 @@ def main() -> int:
                 audio = sf.read(dest, dtype="float32")[0]
                 peak = float(np.abs(audio).max())
 
-            records.append({
-                "utt_id": utt_id, "speaker_id": "avi", "label": 0,
-                "system_id": SPOOF_SYSTEM, "language": lang, "path": str(dest),
-                "text": line, "raw_peak": round(peak, 4),
-                "duration_s": round(len(audio) / args.target_rate, 4),
-            })
+            records.append(
+                {
+                    "utt_id": utt_id,
+                    "speaker_id": "avi",
+                    "label": 0,
+                    "system_id": SPOOF_SYSTEM,
+                    "language": lang,
+                    "path": str(dest),
+                    "text": line,
+                    "raw_peak": round(peak, 4),
+                    "duration_s": round(len(audio) / args.target_rate, 4),
+                }
+            )
             print(f"  {utt_id}  {len(audio) / args.target_rate:5.2f}s")
 
     meta = out_dir / "generated.csv"

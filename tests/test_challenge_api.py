@@ -23,8 +23,9 @@ def client(monkeypatch):
     # No checkpoint: the challenge path must work without one, since content and latency
     # do not need the model. The passive component simply stays absent.
     monkeypatch.setattr(app_module, "_load", lambda: None)
-    app_module.STATE.update({"model": None, "extractor": None, "calibrator": None,
-                             "error": "not loaded in tests"})
+    app_module.STATE.update(
+        {"model": None, "extractor": None, "calibrator": None, "error": "not loaded in tests"}
+    )
     app_module.CHALLENGES.clear()
     with TestClient(app_module.app) as c:
         yield c
@@ -32,8 +33,13 @@ def client(monkeypatch):
 
 def wav_bytes(seconds: float = 3.0) -> bytes:
     buffer = io.BytesIO()
-    sf.write(buffer, np.zeros(int(seconds * TARGET_SR), dtype=np.float32), TARGET_SR,
-             format="WAV", subtype="PCM_16")
+    sf.write(
+        buffer,
+        np.zeros(int(seconds * TARGET_SR), dtype=np.float32),
+        TARGET_SR,
+        format="WAV",
+        subtype="PCM_16",
+    )
     return buffer.getvalue()
 
 
@@ -52,13 +58,15 @@ def test_a_challenge_is_single_use(client):
     """Replaying a recording of a correct answer is the attack this defends against."""
     body = client.post("/challenge").json()
     files = {"file": ("a.wav", wav_bytes(), "audio/wav")}
-    first = client.post("/challenge/verify",
-                        data={"challenge_id": body["challenge_id"]}, files=files)
+    first = client.post(
+        "/challenge/verify", data={"challenge_id": body["challenge_id"]}, files=files
+    )
     assert first.status_code == 200
 
     files = {"file": ("a.wav", wav_bytes(), "audio/wav")}
-    second = client.post("/challenge/verify",
-                         data={"challenge_id": body["challenge_id"]}, files=files)
+    second = client.post(
+        "/challenge/verify", data={"challenge_id": body["challenge_id"]}, files=files
+    )
     assert second.status_code == 404
     assert second.json()["status"] == "unknown_challenge"
 
@@ -86,15 +94,15 @@ def test_the_passive_component_is_absent_rather_than_invented(client):
     """With no checkpoint loaded the passive risk must be null, not a plausible number."""
     body = client.post("/challenge").json()
     files = {"file": ("a.wav", wav_bytes(), "audio/wav")}
-    r = client.post("/challenge/verify",
-                    data={"challenge_id": body["challenge_id"]}, files=files).json()
+    r = client.post(
+        "/challenge/verify", data={"challenge_id": body["challenge_id"]}, files=files
+    ).json()
     assert r["passive_risk"] is None
 
 
 def test_unreadable_audio_is_a_user_error_not_a_crash(client):
     body = client.post("/challenge").json()
     files = {"file": ("a.wav", b"not audio at all", "audio/wav")}
-    r = client.post("/challenge/verify",
-                    data={"challenge_id": body["challenge_id"]}, files=files)
+    r = client.post("/challenge/verify", data={"challenge_id": body["challenge_id"]}, files=files)
     assert r.status_code == 400
     assert r.json()["status"] == "unreadable_audio"

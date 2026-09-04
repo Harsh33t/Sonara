@@ -82,8 +82,10 @@ def test_a_fully_absent_signal_does_not_destroy_the_other_one():
     alone = eer_of(held.artifact.to_numpy(), labels)
     blanked = frame.copy()
     blanked["speaker"] = np.nan
-    fused = ScoreFusion(["artifact", "speaker"]).fit(blanked.iloc[:2000]).predict_proba(
-        blanked.iloc[2000:]
+    fused = (
+        ScoreFusion(["artifact", "speaker"])
+        .fit(blanked.iloc[:2000])
+        .predict_proba(blanked.iloc[2000:])
     )
     assert eer_of(fused, labels) == pytest.approx(alone, abs=0.02)
 
@@ -105,9 +107,7 @@ def test_weights_come_from_the_fitting_split_only():
 def test_the_stronger_signal_earns_the_larger_coefficient():
     frame = two_signal_frame(weak=0.02, strong=0.30, seed=5)
     fusion = ScoreFusion(["artifact", "speaker"]).fit(frame)
-    assert (
-        fusion.metadata.coefficients["artifact"] > fusion.metadata.coefficients["speaker"]
-    )
+    assert fusion.metadata.coefficients["artifact"] > fusion.metadata.coefficients["speaker"]
 
 
 def test_fusion_beats_the_best_single_signal_on_held_out_data():
@@ -116,8 +116,9 @@ def test_fusion_beats_the_best_single_signal_on_held_out_data():
     fit, held = frame.iloc[:3000], frame.iloc[3000:]
     labels = held.label.to_numpy()
     fused = ScoreFusion(["artifact", "speaker"]).fit(fit).predict_proba(held)
-    best_single = min(eer_of(held.artifact.to_numpy(), labels),
-                      eer_of(held.speaker.to_numpy(), labels))
+    best_single = min(
+        eer_of(held.artifact.to_numpy(), labels), eer_of(held.speaker.to_numpy(), labels)
+    )
     assert eer_of(fused, labels) < best_single
 
 
@@ -162,9 +163,7 @@ def test_save_and_load_preserve_predictions(tmp_path):
     frame = two_signal_frame(missing_rate=0.3, seed=8)
     fusion = ScoreFusion(["artifact", "speaker"]).fit(frame)
     path = fusion.save(tmp_path / "fusion.joblib")
-    assert np.allclose(
-        ScoreFusion.load(path).predict_proba(frame), fusion.predict_proba(frame)
-    )
+    assert np.allclose(ScoreFusion.load(path).predict_proba(frame), fusion.predict_proba(frame))
 
 
 # -- score scale ----------------------------------------------------------------------
@@ -216,15 +215,12 @@ def test_standardisation_comes_from_the_fitting_split_only():
 
 def test_design_matrix_refuses_before_fitting():
     with pytest.raises(RuntimeError, match="standardisation"):
-        ScoreFusion(["artifact"]).design_matrix(
-            pd.DataFrame({"artifact": [1.0], "label": [1]})
-        )
+        ScoreFusion(["artifact"]).design_matrix(pd.DataFrame({"artifact": [1.0], "label": [1]}))
 
 
 def test_saved_standardisation_round_trips(tmp_path):
     rng = np.random.default_rng(3)
-    frame = pd.DataFrame({"artifact": rng.normal(-15, 6, 1500),
-                          "label": rng.integers(0, 2, 1500)})
+    frame = pd.DataFrame({"artifact": rng.normal(-15, 6, 1500), "label": rng.integers(0, 2, 1500)})
     fusion = ScoreFusion(["artifact"]).fit(frame)
     reloaded = ScoreFusion.load(fusion.save(tmp_path / "f.joblib"))
     assert reloaded.standardisation == fusion.standardisation
@@ -331,9 +327,11 @@ def test_withholding_presence_removes_the_label_hint_absence_carried():
     held_labels = held.label.to_numpy()
 
     exploited = ScoreFusion(["artifact", "leaky"]).fit(fit).predict_proba(held)
-    withheld = ScoreFusion(
-        ["artifact", "leaky"], presence_signals=["artifact"]
-    ).fit(fit).predict_proba(held)
+    withheld = (
+        ScoreFusion(["artifact", "leaky"], presence_signals=["artifact"])
+        .fit(fit)
+        .predict_proba(held)
+    )
 
     assert eer_of(exploited, held_labels) < 0.02, "the leak should be exploitable"
     assert eer_of(withheld, held_labels) > 0.10, "withholding presence must close it"

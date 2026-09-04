@@ -64,8 +64,10 @@ def main() -> int:
     parser.add_argument("--manifest", default=None)
     args = parser.parse_args()
 
-    path = Path(args.manifest) if args.manifest else (
-        data_dir() / "processed" / "asvspoof2019" / "manifest.csv"
+    path = (
+        Path(args.manifest)
+        if args.manifest
+        else (data_dir() / "processed" / "asvspoof2019" / "manifest.csv")
     )
     train = Manifest.load(path).for_split("train")
     print(f"manifest : {path}  ({len(train)} train utterances)")
@@ -73,7 +75,9 @@ def main() -> int:
 
     print("[1] data loading, clean (no codec)")
     clean = time_loader(
-        SpoofDataset(train, DatasetConfig(augment=False)), args.batch_size, args.workers,
+        SpoofDataset(train, DatasetConfig(augment=False)),
+        args.batch_size,
+        args.workers,
         args.batches,
     )
     print(f"    {clean:8.1f} utt/s\n")
@@ -81,7 +85,9 @@ def main() -> int:
     print("[2] data loading, codec augmentation p=0.7 on the fly")
     augmented = time_loader(
         SpoofDataset(train, DatasetConfig(augment=True, augment_prob=0.7)),
-        args.batch_size, args.workers, args.batches,
+        args.batch_size,
+        args.workers,
+        args.batches,
     )
     print(f"    {augmented:8.1f} utt/s   ({clean / max(augmented, 1e-9):.1f}x slower than clean)\n")
 
@@ -89,8 +95,10 @@ def main() -> int:
     torch.cuda.reset_peak_memory_stats()
     extractor = FrozenSslExtractor(SslConfig())
     load_vram = torch.cuda.max_memory_allocated() / 1024**3
-    print(f"    model loaded: hidden={extractor.hidden_size}, layers={extractor.num_layers}, "
-          f"{load_vram:.2f} GB VRAM")
+    print(
+        f"    model loaded: hidden={extractor.hidden_size}, layers={extractor.num_layers}, "
+        f"{load_vram:.2f} GB VRAM"
+    )
 
     waveform = torch.randn(args.batch_size, 64000)
     for _ in range(3):
@@ -104,8 +112,10 @@ def main() -> int:
     torch.cuda.synchronize()
     ssl_rate = (args.batches * args.batch_size) / (time.perf_counter() - started)
     peak_vram = torch.cuda.max_memory_allocated() / 1024**3
-    print(f"    {ssl_rate:8.1f} utt/s   features {tuple(features.shape)}   "
-          f"peak {peak_vram:.2f} GB VRAM\n")
+    print(
+        f"    {ssl_rate:8.1f} utt/s   features {tuple(features.shape)}   "
+        f"peak {peak_vram:.2f} GB VRAM\n"
+    )
 
     print("=" * 66)
     bottleneck = "CPU data loading" if augmented < ssl_rate else "GPU SSL forward"

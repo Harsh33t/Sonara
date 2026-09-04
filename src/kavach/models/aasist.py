@@ -113,10 +113,12 @@ class AASIST(nn.Module):
         gat_S = self.pool_S(self.gat_S(e_S))
         gat_T = self.pool_T(self.gat_T(e_T))
 
-        branch1 = self._branch(gat_T, gat_S, self.master1, self.htrg_ST11, self.htrg_ST12,
-                               self.pool_hT1, self.pool_hS1)
-        branch2 = self._branch(gat_T, gat_S, self.master2, self.htrg_ST21, self.htrg_ST22,
-                               self.pool_hT2, self.pool_hS2)
+        branch1 = self._branch(
+            gat_T, gat_S, self.master1, self.htrg_ST11, self.htrg_ST12, self.pool_hT1, self.pool_hS1
+        )
+        branch2 = self._branch(
+            gat_T, gat_S, self.master2, self.htrg_ST21, self.htrg_ST22, self.pool_hT2, self.pool_hS2
+        )
 
         out_T = torch.max(branch1[0], branch2[0])
         out_S = torch.max(branch1[1], branch2[1])

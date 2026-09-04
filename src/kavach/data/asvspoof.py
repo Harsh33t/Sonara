@@ -201,9 +201,7 @@ def check_integrity(manifest: Manifest, strict_counts: bool = True) -> Integrity
     # generated material was added deliberately - which is the point of the modern-spoof
     # work - and the invariant that matters for it, that it never appears in eval, is the
     # leakage check above.
-    unexpected = {
-        s for s in train_attacks - KNOWN_ATTACKS if s.startswith("A") and s[1:].isdigit()
-    }
+    unexpected = {s for s in train_attacks - KNOWN_ATTACKS if s.startswith("A") and s[1:].isdigit()}
     if unexpected:
         problems.append(f"unexpected ASVspoof training attacks: {sorted(unexpected)}")
     added = sorted(train_attacks - KNOWN_ATTACKS - unexpected)

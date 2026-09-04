@@ -295,7 +295,7 @@ $("mic").addEventListener("click", async () => {
   if (ws) { stopMic(); return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
   } catch (e) {
     $("source").innerHTML = `<span class="err">microphone blocked</span> — allow access and try again`;
@@ -310,11 +310,16 @@ $("mic").addEventListener("click", async () => {
     ws.send(JSON.stringify({ type: "config", sample_rate: ctx.sampleRate }));
     const src = ctx.createMediaStreamSource(stream);
     node = ctx.createScriptProcessor(4096, 1, 1);
+    // Route through a gain node of 0 to avoid howling/speaker feedback while keeping ScriptProcessor active
+    const silence = ctx.createGain();
+    silence.gain.value = 0;
     node.onaudioprocess = (ev) => {
       if (!ws || ws.readyState !== 1) return;
       ws.send(new Float32Array(ev.inputBuffer.getChannelData(0)).buffer);
     };
-    src.connect(node); node.connect(ctx.destination);
+    src.connect(node);
+    node.connect(silence);
+    silence.connect(ctx.destination);
     $("mic").textContent = "Stop microphone";
     $("mic").classList.add("stop");
   };

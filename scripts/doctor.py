@@ -49,7 +49,9 @@ def main() -> int:
     print("KAVACH ENVIRONMENT DOCTOR".center(WIDTH))
     print(rule("="))
     print(f"project root : {root}")
-    print(f".env         : {'loaded (' + str(len(loaded)) + ' vars)' if loaded else 'not found - using defaults'}")
+    print(
+        f".env         : {'loaded (' + str(len(loaded)) + ' vars)' if loaded else 'not found - using defaults'}"
+    )
     print(f"data dirs    : {len(created)} present")
     print(rule())
 
@@ -71,8 +73,10 @@ def main() -> int:
     warnings = [c for c in checks if not c.ok and not c.critical]
     passed = sum(1 for c in checks if c.ok)
 
-    print(f"{passed}/{len(checks)} checks passed, "
-          f"{len(critical_failures)} critical failure(s), {len(warnings)} warning(s)")
+    print(
+        f"{passed}/{len(checks)} checks passed, "
+        f"{len(critical_failures)} critical failure(s), {len(warnings)} warning(s)"
+    )
 
     if critical_failures:
         print(rule())

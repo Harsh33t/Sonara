@@ -53,10 +53,13 @@ def spoof_system(generated: pd.DataFrame, default: str = SPOOF_SYSTEM) -> str:
     """
     if "system_id" not in generated.columns:
         return default
-    declared = sorted({
-        str(s) for s in generated.loc[generated.label == 0, "system_id"].dropna().unique()
-        if str(s) not in ("", "-")
-    })
+    declared = sorted(
+        {
+            str(s)
+            for s in generated.loc[generated.label == 0, "system_id"].dropna().unique()
+            if str(s) not in ("", "-")
+        }
+    )
     if not declared:
         return default
     if len(declared) > 1:
@@ -73,21 +76,27 @@ def main() -> int:
     parser.add_argument("--asvspoof", default=None)
     parser.add_argument("--split", default="test")
     parser.add_argument(
-        "--reference-seconds", type=float, default=12.0,
+        "--reference-seconds",
+        type=float,
+        default=12.0,
         help="must match generate_spoofs.py, used only to reconstruct which clips were "
-             "references when references.csv is absent",
+        "references when references.csv is absent",
     )
     parser.add_argument(
-        "--bonafide-per-speaker", type=int, default=60,
+        "--bonafide-per-speaker",
+        type=int,
+        default=60,
         help="genuine clips kept per speaker, matching the generated count so the set is "
-             "roughly balanced",
+        "roughly balanced",
     )
     args = parser.parse_args()
 
     root = Path(args.generated) if args.generated else data_dir() / "processed" / "modern_spoofs"
     generated = pd.read_csv(root / "generated.csv")
-    asvspoof_path = Path(args.asvspoof) if args.asvspoof else (
-        data_dir() / "processed" / "asvspoof2019" / "manifest.csv"
+    asvspoof_path = (
+        Path(args.asvspoof)
+        if args.asvspoof
+        else (data_dir() / "processed" / "asvspoof2019" / "manifest.csv")
     )
     source = Manifest.load(asvspoof_path).for_split(args.split).frame
 
@@ -108,9 +117,9 @@ def main() -> int:
         print("references.csv absent; reconstructing from the generator's selection rule")
         for speaker in cloned:
             total = 0.0
-            for record in source[
-                (source.speaker_id == speaker) & (source.label == 1)
-            ].itertuples(index=False):
+            for record in source[(source.speaker_id == speaker) & (source.label == 1)].itertuples(
+                index=False
+            ):
                 reference_ids.add(record.utt_id)
                 total += float(record.duration_s)
                 if total >= args.reference_seconds:
@@ -121,26 +130,34 @@ def main() -> int:
         & (source.label == 1)
         & (~source.utt_id.isin(reference_ids))
     ]
-    genuine = (
-        genuine.groupby("speaker_id", group_keys=False)
-        .head(args.bonafide_per_speaker)
-        .copy()
-    )
+    genuine = genuine.groupby("speaker_id", group_keys=False).head(args.bonafide_per_speaker).copy()
 
     rows = []
     for record in spoofs.itertuples(index=False):
         info = sf.info(record.path)
-        rows.append({
-            "utt_id": record.utt_id, "speaker_id": record.speaker_id,
-            "system_id": system, "label": 0, "split": "test",
-            "path": record.path, "duration_s": round(float(info.duration), 4),
-        })
+        rows.append(
+            {
+                "utt_id": record.utt_id,
+                "speaker_id": record.speaker_id,
+                "system_id": system,
+                "label": 0,
+                "split": "test",
+                "path": record.path,
+                "duration_s": round(float(info.duration), 4),
+            }
+        )
     for record in genuine.itertuples(index=False):
-        rows.append({
-            "utt_id": record.utt_id, "speaker_id": record.speaker_id,
-            "system_id": BONAFIDE_SYSTEM, "label": 1, "split": "test",
-            "path": record.path, "duration_s": float(record.duration_s),
-        })
+        rows.append(
+            {
+                "utt_id": record.utt_id,
+                "speaker_id": record.speaker_id,
+                "system_id": BONAFIDE_SYSTEM,
+                "label": 1,
+                "split": "test",
+                "path": record.path,
+                "duration_s": float(record.duration_s),
+            }
+        )
 
     manifest = Manifest(pd.DataFrame(rows, columns=MANIFEST_COLUMNS))
     out = manifest.save(root / "manifest.csv")

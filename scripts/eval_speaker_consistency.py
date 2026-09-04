@@ -65,8 +65,9 @@ def embed_all(dataset: SpoofDataset, embedder: EcapaEmbedder, batch_size: int) -
     return frame, embeddings
 
 
-def run(frame: pd.DataFrame, embeddings: np.ndarray, n_enroll: int, seed: int,
-        bootstrap: int) -> tuple[dict, pd.DataFrame]:
+def run(
+    frame: pd.DataFrame, embeddings: np.ndarray, n_enroll: int, seed: int, bootstrap: int
+) -> tuple[dict, pd.DataFrame]:
     rng = np.random.default_rng(seed)
     scorer = SpeakerConsistency.__new__(SpeakerConsistency)
     scorer.enrollments = {}
@@ -92,13 +93,15 @@ def run(frame: pd.DataFrame, embeddings: np.ndarray, n_enroll: int, seed: int,
             result = scorer.score_embedding(embeddings[index], str(speaker))
             if not result.is_available:
                 continue
-            trials.append({
-                "utt_id": frame.at[index, "utt_id"],
-                "speaker_id": speaker,
-                "label": int(frame.at[index, "label"]),
-                "score": result.score,
-                "cosine": result.features["cosine_similarity"],
-            })
+            trials.append(
+                {
+                    "utt_id": frame.at[index, "utt_id"],
+                    "speaker_id": speaker,
+                    "label": int(frame.at[index, "label"]),
+                    "score": result.score,
+                    "cosine": result.features["cosine_similarity"],
+                }
+            )
 
     table = pd.DataFrame(trials)
     if table.empty:
@@ -112,13 +115,19 @@ def run(frame: pd.DataFrame, embeddings: np.ndarray, n_enroll: int, seed: int,
     scores = table.score.to_numpy()
     labels = table.label.to_numpy()
     eer, _ = compute_eer(scores[labels == 1], scores[labels == 0])
-    lo, hi = bootstrap_eer_ci(scores, labels, n_resamples=bootstrap) if bootstrap else (
-        float("nan"), float("nan")
+    lo, hi = (
+        bootstrap_eer_ci(scores, labels, n_resamples=bootstrap)
+        if bootstrap
+        else (float("nan"), float("nan"))
     )
     summary = {
-        "eer": float(eer), "eer_lo": lo, "eer_hi": hi,
-        "n_trials": len(table), "n_speakers": len(scorer.enrollments),
-        "n_bonafide": int((labels == 1).sum()), "n_spoof": int((labels == 0).sum()),
+        "eer": float(eer),
+        "eer_lo": lo,
+        "eer_hi": hi,
+        "n_trials": len(table),
+        "n_speakers": len(scorer.enrollments),
+        "n_bonafide": int((labels == 1).sum()),
+        "n_spoof": int((labels == 0).sum()),
         "mean_cosine_bonafide": float(table[table.label == 1].cosine.mean()),
         "mean_cosine_spoof": float(table[table.label == 0].cosine.mean()),
         "skipped_speakers": len(skipped),
@@ -132,10 +141,12 @@ def main() -> int:
     parser.add_argument("--condition", default="clean", choices=sorted(CONDITIONS))
     parser.add_argument("--manifest", default=None)
     parser.add_argument("--corpus", default="in_the_wild")
-    parser.add_argument("--split-name", default="test",
-                        choices=["train", "validation", "test"],
-                        help="fusion weights are fitted on validation, so that split "
-                             "needs its own speaker scores")
+    parser.add_argument(
+        "--split-name",
+        default="test",
+        choices=["train", "validation", "test"],
+        help="fusion weights are fitted on validation, so that split needs its own speaker scores",
+    )
     parser.add_argument("--cache-root", default=None)
     parser.add_argument("--n-enroll", type=int, default=5, help="genuine clips per speaker")
     parser.add_argument("--batch-size", type=int, default=32)
@@ -144,8 +155,10 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=None)
     args = parser.parse_args()
 
-    manifest_path = Path(args.manifest) if args.manifest else (
-        data_dir() / "processed" / args.corpus / "manifest.csv"
+    manifest_path = (
+        Path(args.manifest)
+        if args.manifest
+        else (data_dir() / "processed" / args.corpus / "manifest.csv")
     )
     manifest = Manifest.load(manifest_path).for_split(args.split_name)
     if args.limit:
@@ -153,15 +166,19 @@ def main() -> int:
 
         manifest = stratified_subset(manifest, args.limit, seed=0)
 
-    cache_root = Path(args.cache_root) if args.cache_root else (
-        cache_dir() / args.corpus if args.corpus != "asvspoof2019" else cache_dir()
+    cache_root = (
+        Path(args.cache_root)
+        if args.cache_root
+        else (cache_dir() / args.corpus if args.corpus != "asvspoof2019" else cache_dir())
     )
     condition = CONDITIONS[args.condition]
     dataset = SpoofDataset(
         manifest,
         DatasetConfig(
-            augment=condition.augment, augment_prob=condition.augment_prob,
-            random_crop=False, cache_dir=condition_cache_dir(condition, cache_root),
+            augment=condition.augment,
+            augment_prob=condition.augment_prob,
+            random_crop=False,
+            cache_dir=condition_cache_dir(condition, cache_root),
             seed=condition.pool_seed,
         ),
     )
@@ -180,14 +197,22 @@ def main() -> int:
         out_dir / f"trials_{args.corpus}{suffix}_{args.condition}.parquet", index=False
     )
 
-    print(f"\nspeakers enrolled : {summary['n_speakers']}"
-          f"  (skipped {summary['skipped_speakers']} with too few genuine clips)")
-    print(f"trials            : {summary['n_trials']} "
-          f"({summary['n_bonafide']} bonafide / {summary['n_spoof']} spoof)")
-    print(f"mean cosine       : bonafide {summary['mean_cosine_bonafide']:.3f}  "
-          f"spoof {summary['mean_cosine_spoof']:.3f}")
-    print(f"EER               : {summary['eer'] * 100:.2f}%  "
-          f"[{summary['eer_lo'] * 100:.2f}-{summary['eer_hi'] * 100:.2f}]")
+    print(
+        f"\nspeakers enrolled : {summary['n_speakers']}"
+        f"  (skipped {summary['skipped_speakers']} with too few genuine clips)"
+    )
+    print(
+        f"trials            : {summary['n_trials']} "
+        f"({summary['n_bonafide']} bonafide / {summary['n_spoof']} spoof)"
+    )
+    print(
+        f"mean cosine       : bonafide {summary['mean_cosine_bonafide']:.3f}  "
+        f"spoof {summary['mean_cosine_spoof']:.3f}"
+    )
+    print(
+        f"EER               : {summary['eer'] * 100:.2f}%  "
+        f"[{summary['eer_lo'] * 100:.2f}-{summary['eer_hi'] * 100:.2f}]"
+    )
     return 0
 
 

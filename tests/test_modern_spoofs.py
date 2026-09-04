@@ -35,12 +35,14 @@ def generator():
 
 
 def base_manifest() -> pd.DataFrame:
-    return pd.DataFrame([
-        {"speaker_id": "LA_0001", "split": "train"},
-        {"speaker_id": "LA_0002", "split": "train"},
-        {"speaker_id": "LA_0050", "split": "validation"},
-        {"speaker_id": "LA_0090", "split": "test"},
-    ])
+    return pd.DataFrame(
+        [
+            {"speaker_id": "LA_0001", "split": "train"},
+            {"speaker_id": "LA_0002", "split": "train"},
+            {"speaker_id": "LA_0050", "split": "validation"},
+            {"speaker_id": "LA_0090", "split": "test"},
+        ]
+    )
 
 
 def clone_rows(*speakers: str) -> pd.DataFrame:
@@ -57,9 +59,7 @@ def test_clones_of_train_speakers_may_join_train(builder):
 def test_a_test_speaker_clone_cannot_enter_training(builder):
     """The failure that would invalidate every eval number without raising."""
     with pytest.raises(SystemExit, match="leak speakers across splits"):
-        builder.check_split_membership(
-            clone_rows("LA_0001", "LA_0090"), base_manifest(), "train"
-        )
+        builder.check_split_membership(clone_rows("LA_0001", "LA_0090"), base_manifest(), "train")
 
 
 def test_a_validation_speaker_clone_cannot_enter_training(builder):
@@ -178,12 +178,14 @@ def test_the_manifest_takes_the_generator_name_from_the_metadata(eval_builder):
     nothing raising and only the per-attack table quietly wrong. The constants differing
     is not enough; the builder has to *use* what the generator recorded.
     """
-    f5 = pd.DataFrame({
-        "utt_id": ["F5_LA_0054_0000", "F5_LA_0054_0001"],
-        "speaker_id": ["LA_0054"] * 2,
-        "label": [0, 0],
-        "system_id": ["F5_TTS", "F5_TTS"],
-    })
+    f5 = pd.DataFrame(
+        {
+            "utt_id": ["F5_LA_0054_0000", "F5_LA_0054_0001"],
+            "speaker_id": ["LA_0054"] * 2,
+            "label": [0, 0],
+            "system_id": ["F5_TTS", "F5_TTS"],
+        }
+    )
     assert eval_builder.spoof_system(f5) == "F5_TTS"
 
     xtts = f5.assign(system_id="XTTS_v2")
@@ -192,11 +194,13 @@ def test_the_manifest_takes_the_generator_name_from_the_metadata(eval_builder):
 
 def test_the_bonafide_controls_do_not_name_the_generator(eval_builder):
     """generate_spoofs.py writes resampled genuine controls with system_id '-'."""
-    frame = pd.DataFrame({
-        "speaker_id": ["LA_0054"] * 3,
-        "label": [0, 1, 1],
-        "system_id": ["F5_TTS", "-", "-"],
-    })
+    frame = pd.DataFrame(
+        {
+            "speaker_id": ["LA_0054"] * 3,
+            "label": [0, 1, 1],
+            "system_id": ["F5_TTS", "-", "-"],
+        }
+    )
     assert eval_builder.spoof_system(frame) == "F5_TTS"
 
 
@@ -206,10 +210,12 @@ def test_a_generated_file_without_a_system_column_falls_back(eval_builder):
 
 
 def test_a_file_mixing_two_generators_is_refused_rather_than_guessed(eval_builder):
-    frame = pd.DataFrame({
-        "speaker_id": ["LA_0054"] * 2,
-        "label": [0, 0],
-        "system_id": ["XTTS_v2", "F5_TTS"],
-    })
+    frame = pd.DataFrame(
+        {
+            "speaker_id": ["LA_0054"] * 2,
+            "label": [0, 0],
+            "system_id": ["XTTS_v2", "F5_TTS"],
+        }
+    )
     with pytest.raises(SystemExit, match="mixes generators"):
         eval_builder.spoof_system(frame)

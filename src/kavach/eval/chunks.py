@@ -153,14 +153,16 @@ def score_chunks(
             offset = 0
             for i, count in enumerate(batch["counts"]):
                 for j in range(count):
-                    rows.append({
-                        "utt_id": batch["utt_id"][i],
-                        "speaker_id": batch["speaker_id"][i],
-                        "system_id": batch["system_id"][i],
-                        "label": batch["label"][i],
-                        "chunk": j,
-                        "speech_s": batch["speech_s"][i][j],
-                        "artifact": float(scores[offset + j]),
-                    })
+                    rows.append(
+                        {
+                            "utt_id": batch["utt_id"][i],
+                            "speaker_id": batch["speaker_id"][i],
+                            "system_id": batch["system_id"][i],
+                            "label": batch["label"][i],
+                            "chunk": j,
+                            "speech_s": batch["speech_s"][i][j],
+                            "artifact": float(scores[offset + j]),
+                        }
+                    )
                 offset += count
     return pd.DataFrame(rows)

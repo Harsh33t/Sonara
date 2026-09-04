@@ -36,14 +36,20 @@ from kavach.utils.paths import models_dir
 MEASURED = {
     "phase2": {
         "source": "models_store/reports/eval_test.phase2.md.bak, 71,237 eval utterances",
-        "clean_on_clean": 4.02, "clean_on_codec": 32.06,
-        "clean_on_unseen": 36.55, "clean_on_unseen_b": 23.03,
-        "codec_on_clean": 6.38, "codec_on_codec": 4.88,
-        "codec_on_unseen": 12.12, "codec_on_unseen_b": 6.03,
+        "clean_on_clean": 4.02,
+        "clean_on_codec": 32.06,
+        "clean_on_unseen": 36.55,
+        "clean_on_unseen_b": 23.03,
+        "codec_on_clean": 6.38,
+        "codec_on_codec": 4.88,
+        "codec_on_unseen": 12.12,
+        "codec_on_unseen_b": 6.03,
     },
     "in_the_wild": {
         "source": "models_store/reports/in_the_wild/eval_test.json, 31,779 utterances",
-        "clean_on_clean": 17.69, "codec_on_clean": 25.44, "codec_on_unseen": 34.12,
+        "clean_on_clean": 17.69,
+        "codec_on_clean": 25.44,
+        "codec_on_unseen": 34.12,
     },
     "signals": {
         "source": "Phase 3 runs; cross-dataset EER on In-the-Wild",
@@ -89,34 +95,46 @@ def section_limits(latency: dict | None) -> list[str]:
     return [
         "## 1. What this system cannot do",
         "",
-        ("Stated first, because a reader who finds the limitations last wonders what else "
-        "was buried."),
+        (
+            "Stated first, because a reader who finds the limitations last wonders what else "
+            "was buried."
+        ),
         "",
-        ("**On an 8 kHz phone call against a corpus it has never seen, Kavach is a weak "
-        f"detector.** Cross-dataset telephony EER is {pct(MEASURED['in_the_wild']['codec_on_unseen'])}"
-        " - meaningfully better than the 50% of a coin flip, and nowhere near the "
-        "confidence that would justify acting automatically. Kavach is a **wideband "
-        "detector that degrades honestly on telephony**, and that is the accurate "
-        "one-sentence description of it."),
+        (
+            "**On an 8 kHz phone call against a corpus it has never seen, Kavach is a weak "
+            f"detector.** Cross-dataset telephony EER is {pct(MEASURED['in_the_wild']['codec_on_unseen'])}"
+            " - meaningfully better than the 50% of a coin flip, and nowhere near the "
+            "confidence that would justify acting automatically. Kavach is a **wideband "
+            "detector that degrades honestly on telephony**, and that is the accurate "
+            "one-sentence description of it."
+        ),
         "",
-        ("**Time-to-detection misses its target.** At 90% confidence the system detects "
-        f"{ttd['clean'][1][2]:.1f}% of cloned calls on wideband audio and "
-        f"**{ttd['codec'][1][2]:.1f}%** through a phone. Detection is immediate or never - "
-        "every median sits at the ~5 s floor set by the window plus the dwell - so the "
-        "system does not accumulate confidence over a call, and the detection rate rather "
-        "than the latency is the number that matters."),
+        (
+            "**Time-to-detection misses its target.** At 90% confidence the system detects "
+            f"{ttd['clean'][1][2]:.1f}% of cloned calls on wideband audio and "
+            f"**{ttd['codec'][1][2]:.1f}%** through a phone. Detection is immediate or never - "
+            "every median sits at the ~5 s floor set by the window plus the dwell - so the "
+            "system does not accumulate confidence over a call, and the detection rate rather "
+            "than the latency is the number that matters."
+        ),
         "",
-        ("**The probability is calibrated in-domain only.** Expected calibration error is "
-        "0.061 on the fitting split and 0.26 on In-the-Wild. Off-domain the score ranks "
-        "reliably and means less than it appears to, so it drives a recommendation to a "
-        "human rather than a decision."),
+        (
+            "**The probability is calibrated in-domain only.** Expected calibration error is "
+            "0.061 on the fitting split and 0.26 on In-the-Wild. Off-domain the score ranks "
+            "reliably and means less than it appears to, so it drives a recommendation to a "
+            "human rather than a decision."
+        ),
         "",
-        ("**Training on modern clones did not close the gap.** It improved every in-corpus "
-        "set and regressed the out-of-corpus one. See section 6."),
+        (
+            "**Training on modern clones did not close the gap.** It improved every in-corpus "
+            "set and regressed the out-of-corpus one. See section 6."
+        ),
         "",
-        ("**Not measured, and therefore not claimed:** the fused score's time-to-detection, "
-        "performance on Indic languages or accents, and anything about real carrier "
-        "networks as opposed to simulated telephony pools."),
+        (
+            "**Not measured, and therefore not claimed:** the fused score's time-to-detection, "
+            "performance on Indic languages or accents, and anything about real carrier "
+            "networks as opposed to simulated telephony pools."
+        ),
         "",
     ]
 
@@ -136,13 +154,13 @@ def section_headline(latency: dict | None) -> list[str]:
     ]
     if latency:
         best = latency["levels"][0]
-        lines.append(
-            f"| Per-window latency p95 | **{best['p95_ms']:.0f} ms** | <300 ms | met |"
-        )
+        lines.append(f"| Per-window latency p95 | **{best['p95_ms']:.0f} ms** | <300 ms | met |")
     lines += [
         "",
-        ("The clean-audio miss is a deliberate trade: codec-augmented training costs 2.36 "
-        "points there and buys 85% relative on telephony. Section 3."),
+        (
+            "The clean-audio miss is a deliberate trade: codec-augmented training costs 2.36 "
+            "points there and buys 85% relative on telephony. Section 3."
+        ),
         "",
     ]
     return lines
@@ -153,26 +171,36 @@ def section_codec() -> list[str]:
     return [
         "## 3. The codec collapse, and what fixes it",
         "",
-        ("The project's central claim. EER over all 71,237 ASVspoof eval utterances, 95% "
-        "bootstrap intervals, two models differing only in whether training saw "
-        "codec-degraded audio."),
+        (
+            "The project's central claim. EER over all 71,237 ASVspoof eval utterances, 95% "
+            "bootstrap intervals, two models differing only in whether training saw "
+            "codec-degraded audio."
+        ),
         "",
         "| Trained on | Clean | Telephony, matched | Telephony, held out | Second held-out |",
         "| --- | --- | --- | --- | --- |",
-        (f"| Clean only | {pct(p2['clean_on_clean'])} | {pct(p2['clean_on_codec'])} | "
-        f"{pct(p2['clean_on_unseen'])} | {pct(p2['clean_on_unseen_b'])} |"),
-        (f"| Codec-augmented | {pct(p2['codec_on_clean'])} | {pct(p2['codec_on_codec'])} | "
-        f"**{pct(p2['codec_on_unseen'])}** | {pct(p2['codec_on_unseen_b'])} |"),
+        (
+            f"| Clean only | {pct(p2['clean_on_clean'])} | {pct(p2['clean_on_codec'])} | "
+            f"{pct(p2['clean_on_unseen'])} | {pct(p2['clean_on_unseen_b'])} |"
+        ),
+        (
+            f"| Codec-augmented | {pct(p2['codec_on_clean'])} | {pct(p2['codec_on_codec'])} | "
+            f"**{pct(p2['codec_on_unseen'])}** | {pct(p2['codec_on_unseen_b'])} |"
+        ),
         "",
-        ("**A clean-trained detector loses 8x on a phone line** - 4.02% to 32.06% - which "
-        "is the failure most published results never surface. Codec-augmented training "
-        "recovers it to 4.88% matched and 12.12% on channels it never saw, with "
-        "non-overlapping intervals."),
+        (
+            "**A clean-trained detector loses 8x on a phone line** - 4.02% to 32.06% - which "
+            "is the failure most published results never surface. Codec-augmented training "
+            "recovers it to 4.88% matched and 12.12% on channels it never saw, with "
+            "non-overlapping intervals."
+        ),
         "",
-        ("**Quote 12.12%, never 4.88%.** The matched cell reuses the very telephony "
-        "configurations the model trained on. Measuring against a held-out pool showed "
-        "roughly half the apparent skill was matched-channel - the single most important "
-        "methodological correction in this project."),
+        (
+            "**Quote 12.12%, never 4.88%.** The matched cell reuses the very telephony "
+            "configurations the model trained on. Measuring against a held-out pool showed "
+            "roughly half the apparent skill was matched-channel - the single most important "
+            "methodological correction in this project."
+        ),
         "",
     ]
 
@@ -188,18 +216,22 @@ def section_signals() -> list[str]:
     return [
         "## 4. What each signal is worth",
         "",
-        ("Cross-dataset EER on In-the-Wild. Fusion weights are fitted on a validation split "
-        "and reported on splits that took no part in fitting."),
+        (
+            "Cross-dataset EER on In-the-Wild. Fusion weights are fitted on a validation split "
+            "and reported on splits that took no part in fitting."
+        ),
         "",
         "| Signal | Wideband | Telephony | Verdict |",
         "| --- | --- | --- | --- |",
         *[f"| {n} | {pct(a)} | {pct(b)} | {v} |" for n, a, b, v in rows],
         "",
-        ("**Only the artifact model survives both shifts at once.** Prosody works in-domain "
-        "and not across corpora; speaker consistency works across corpora and not through "
-        "a phone, its mean cosine gap collapsing from 0.077 to 0.019. An earlier rank-mean "
-        "probe reached 9.91% by tuning its weight on the set it reported on; that figure "
-        "is an upper bound and is recorded here so it is never quoted as a result."),
+        (
+            "**Only the artifact model survives both shifts at once.** Prosody works in-domain "
+            "and not across corpora; speaker consistency works across corpora and not through "
+            "a phone, its mean cosine gap collapsing from 0.077 to 0.019. An earlier rank-mean "
+            "probe reached 9.91% by tuning its weight on the set it reported on; that figure "
+            "is an upper bound and is recorded here so it is never quoted as a result."
+        ),
         "",
     ]
 
@@ -209,25 +241,35 @@ def section_attack_age() -> list[str]:
     return [
         "## 5. Attack age costs about half the real-world gap",
         "",
-        ("1,500 XTTS-v2 clones of 25 ASVspoof speakers, generated locally. Same corpus, "
-        "same speakers, same recording chain - only the attack is modern, which isolates "
-        "attack age from everything else separating ASVspoof from In-the-Wild."),
+        (
+            "1,500 XTTS-v2 clones of 25 ASVspoof speakers, generated locally. Same corpus, "
+            "same speakers, same recording chain - only the attack is modern, which isolates "
+            "attack age from everything else separating ASVspoof from In-the-Wild."
+        ),
         "",
         "| What the detector faces | Clean | Telephony |",
         "| --- | --- | --- |",
-        *[f"| {name} | {pct(v[0])} | {pct(v[1])} |" for name, v in
-          [("ASVspoof 2019 attacks (A07-A19)", a["asvspoof_2019"]),
-           ("XTTS-v2 clones, same speakers", a["xtts_clones"]),
-           ("In-the-Wild, modern clones elsewhere", a["in_the_wild"])]],
+        *[
+            f"| {name} | {pct(v[0])} | {pct(v[1])} |"
+            for name, v in [
+                ("ASVspoof 2019 attacks (A07-A19)", a["asvspoof_2019"]),
+                ("XTTS-v2 clones, same speakers", a["xtts_clones"]),
+                ("In-the-Wild, modern clones elsewhere", a["in_the_wild"]),
+            ]
+        ],
         "",
-        ("**Modern clones roughly double the EER**, +11.2 points, which is about half the "
-        "22-point gap between the in-domain number and the real-world one. The remaining "
-        "half is corpus, speakers and recording conditions."),
+        (
+            "**Modern clones roughly double the EER**, +11.2 points, which is about half the "
+            "22-point gap between the in-domain number and the real-world one. The remaining "
+            "half is corpus, speakers and recording conditions."
+        ),
         "",
-        ("The resampling confound was tested rather than assumed away: scoring genuine "
-        "audio through the identical 24 kHz round trip gives 15.85% / 22.79% against "
-        "17.07% / 23.33%. Had provenance been driving it, the control would have collapsed "
-        "toward chance. It measures synthesis."),
+        (
+            "The resampling confound was tested rather than assumed away: scoring genuine "
+            "audio through the identical 24 kHz round trip gives 15.85% / 22.79% against "
+            "17.07% / 23.33%. Had provenance been driving it, the control would have collapsed "
+            "toward chance. It measures synthesis."
+        ),
         "",
     ]
 
@@ -243,30 +285,38 @@ def section_modern() -> list[str]:
     return [
         "## 6. Training on modern attacks: a measured negative",
         "",
-        ("`codec_modern` adds 2,500 XTTS clones to training; everything else is identical. "
-        "Telephony column, four eval sets ordered by how much each shares with training."),
+        (
+            "`codec_modern` adds 2,500 XTTS clones to training; everything else is identical. "
+            "Telephony column, four eval sets ordered by how much each shares with training."
+        ),
         "",
         "| Eval set | Shares with training | codec_augmented | codec_modern | Change |",
         "| --- | --- | --- | --- | --- |",
         *rows,
         "",
-        ("**The gain is monotonic in what each set shares, and the sign flips at the corpus "
-        "boundary.** It is not memorisation of the generator or of the prompt text - the "
-        "2019 attacks share neither and still improved by a quarter. What the three improved sets "
-        "have in common is the ASVspoof recording chain, so the extra clones bought a "
-        "better in-chain discriminator at the cost of transfer."),
+        (
+            "**The gain is monotonic in what each set shares, and the sign flips at the corpus "
+            "boundary.** It is not memorisation of the generator or of the prompt text - the "
+            "2019 attacks share neither and still improved by a quarter. What the three improved sets "
+            "have in common is the ASVspoof recording chain, so the extra clones bought a "
+            "better in-chain discriminator at the cost of transfer."
+        ),
         "",
-        ("**`codec_augmented` therefore remains the production checkpoint**, because the "
-        "deployment case is a cloned voice over a phone path on audio from neither corpus. "
-        "But 'modern data made it worse' would be false: in-domain telephony improved from "
-        "12.12% to 9.15%, and against a generator never trained on, 20.00% to 12.60%."),
+        (
+            "**`codec_augmented` therefore remains the production checkpoint**, because the "
+            "deployment case is a cloned voice over a phone path on audio from neither corpus. "
+            "But 'modern data made it worse' would be false: in-domain telephony improved from "
+            "12.12% to 9.15%, and against a generator never trained on, 20.00% to 12.60%."
+        ),
         "",
-        ("Two confounds were quantified *before* these numbers existed, which is why they "
-        "read as caveats rather than excuses. Every clone set shares the same 16 prompt "
-        "sentences, so the XTTS cell is an upper bound. And F5-TTS audio is hard-clipped, "
-        "separable from genuine audio at AUC 0.891 on that artefact alone - the telephony "
-        "chain takes it to exactly chance, so the codec column is clean and the clean "
-        "column is not."),
+        (
+            "Two confounds were quantified *before* these numbers existed, which is why they "
+            "read as caveats rather than excuses. Every clone set shares the same 16 prompt "
+            "sentences, so the XTTS cell is an upper bound. And F5-TTS audio is hard-clipped, "
+            "separable from genuine audio at AUC 0.891 on that artefact alone - the telephony "
+            "chain takes it to exactly chance, so the codec column is clean and the clean "
+            "column is not."
+        ),
         "",
     ]
 
@@ -291,38 +341,47 @@ def section_latency(latency: dict | None, high: dict | None) -> list[str]:
         conservative = lv["concurrency"]
     keeps_up = [lv["concurrency"] for lv in levels if lv["real_time_factor"] < 1.0]
     optimistic = max(keeps_up) if keeps_up else 0
-    capacity = (f"{conservative}" if conservative == optimistic
-                else f"{conservative}-{optimistic}")
+    capacity = f"{conservative}" if conservative == optimistic else f"{conservative}-{optimistic}"
     return [
         "## 7. Latency and capacity",
         "",
-        (f"End to end per analysis window on {latency.get('gpu') or latency['device']} - "
-        "VAD, XLS-R forward, AASIST head, calibration and aggregation, not just the model "
-        "call. Timings are bracketed by `torch.cuda.synchronize()`; without that, CUDA's "
-        "asynchrony would report figures about an order of magnitude too good."),
+        (
+            f"End to end per analysis window on {latency.get('gpu') or latency['device']} - "
+            "VAD, XLS-R forward, AASIST head, calibration and aggregation, not just the model "
+            "call. Timings are bracketed by `torch.cuda.synchronize()`; without that, CUDA's "
+            "asynchrony would report figures about an order of magnitude too good."
+        ),
         "",
         "| Concurrent calls | p50 | p95 | p99 | Real-time factor | Verdict |",
         "| --- | --- | --- | --- | --- | --- |",
         *rows,
         "",
-        (f"**The p95 target is met with roughly 6x margin.** One window costs about "
-        f"{levels[0]['p50_ms']:.0f} ms against a 1 s hop, and peak VRAM is "
-        f"{levels[0]['peak_vram_gb']:.2f} GB - so memory is not the constraint, compute is."),
+        (
+            f"**The p95 target is met with roughly 6x margin.** One window costs about "
+            f"{levels[0]['p50_ms']:.0f} ms against a 1 s hop, and peak VRAM is "
+            f"{levels[0]['peak_vram_gb']:.2f} GB - so memory is not the constraint, compute is."
+        ),
         "",
-        (f"**One GPU keeps up with roughly {capacity} concurrent calls.** The real-time "
-        "factor is N windows of work against one hop of wall clock; above 1.0 the backlog "
-        "grows without bound. Measured serially in one process, which is how the server "
-        "actually serves."),
+        (
+            f"**One GPU keeps up with roughly {capacity} concurrent calls.** The real-time "
+            "factor is N windows of work against one hop of wall clock; above 1.0 the backlog "
+            "grows without bound. Measured serially in one process, which is how the server "
+            "actually serves."
+        ),
         "",
-        ("The boundary is noisy and the range above says so rather than picking a flattering "
-        "point from it: mean per-window latency varies between about 44 and 65 ms across "
-        "repeat runs at the same concurrency, enough to move the crossing by several calls. "
-        "Treat it as an order of magnitude - tens of calls per GPU, not hundreds and not "
-        "single digits."),
+        (
+            "The boundary is noisy and the range above says so rather than picking a flattering "
+            "point from it: mean per-window latency varies between about 44 and 65 ms across "
+            "repeat runs at the same concurrency, enough to move the crossing by several calls. "
+            "Treat it as an order of magnitude - tens of calls per GPU, not hundreds and not "
+            "single digits."
+        ),
         "",
-        (f"Cold start is {levels[0]['cold_start_ms']:.0f} ms on the first window - CUDA "
-        "context, cuDNN algorithm selection, lazy kernel loading - once per process, not "
-        "per call. Warm the server before a demo."),
+        (
+            f"Cold start is {levels[0]['cold_start_ms']:.0f} ms on the first window - CUDA "
+            "context, cuDNN algorithm selection, lazy kernel loading - once per process, not "
+            "per call. Warm the server before a demo."
+        ),
         "",
     ]
 
@@ -342,19 +401,23 @@ def section_demo(demo: list | None) -> list[str]:
     return [
         "## 8. End-to-end demonstration",
         "",
-        ("A genuine 37 s call and a 25 s call in a voice cloned from it, both through a "
-        "simulated 8 kHz path on a channel the model never trained on."),
+        (
+            "A genuine 37 s call and a 25 s call in a voice cloned from it, both through a "
+            "simulated 8 kHz path on a channel the model never trained on."
+        ),
         "",
         "| Call | Length | Peak sustained risk | Recommendation | |",
         "| --- | --- | --- | --- | --- |",
         *rows,
         "",
-        ("On wideband audio the clone reaches 0.857 and is flagged; the genuine caller "
-        "stays at 0.365 and is not. Through the phone path the clone still separates "
-        "visibly, 0.712 against 0.283, but never sustains the threshold and is missed. "
-        "**That is one call pair against a 34.12% population error rate** - roughly one "
-        "pair in three would rank the wrong way, so the demonstration is an illustration "
-        "and the matrix is the measurement."),
+        (
+            "On wideband audio the clone reaches 0.857 and is flagged; the genuine caller "
+            "stays at 0.365 and is not. Through the phone path the clone still separates "
+            "visibly, 0.712 against 0.283, but never sustains the threshold and is missed. "
+            "**That is one call pair against a 34.12% population error rate** - roughly one "
+            "pair in three would rank the wrong way, so the demonstration is an illustration "
+            "and the matrix is the measurement."
+        ),
         "",
     ]
 
@@ -369,14 +432,18 @@ def build(report_dir: Path) -> str:
         "",
         "Real-time synthetic-voice detection for phone calls. SIH PS 26104.",
         "",
-        ("Every figure below comes from a run recorded in `models_store/reports/`. This "
-        "document is generated by `scripts/build_eval_report.py` rather than written by "
-        "hand, so it cannot drift from the measurements it describes."),
+        (
+            "Every figure below comes from a run recorded in `models_store/reports/`. This "
+            "document is generated by `scripts/build_eval_report.py` rather than written by "
+            "hand, so it cannot drift from the measurements it describes."
+        ),
         "",
-        ("**Evaluation corpora.** ASVspoof 2019 LA (121,461 utterances, 71,237 in eval) for "
-        "in-domain work; In-the-Wild (31,779 utterances) as a corpus never trained on; "
-        "3,000 locally generated XTTS-v2 and F5-TTS clones of held-out ASVspoof speakers "
-        "for modern attacks. Speakers are disjoint across every split, verified."),
+        (
+            "**Evaluation corpora.** ASVspoof 2019 LA (121,461 utterances, 71,237 in eval) for "
+            "in-domain work; In-the-Wild (31,779 utterances) as a corpus never trained on; "
+            "3,000 locally generated XTTS-v2 and F5-TTS clones of held-out ASVspoof speakers "
+            "for modern attacks. Speakers are disjoint across every split, verified."
+        ),
         "",
         "---",
         "",
@@ -392,14 +459,20 @@ def build(report_dir: Path) -> str:
     lines += [
         "## 9. Method notes",
         "",
-        ("- **Every model sees byte-identical audio per condition.** Eval loaders use a "
-        "deterministic centre crop and seed degradation from the utterance id, so a matrix "
-        "cell differing between models is a model difference."),
-        ("- **min-tDCF is never labelled official.** The official metric needs the "
-        "organisers' per-trial ASV scores, absent from the corpus mirror used here."),
-        ("- **The system recommends verification and never rejects a caller.** At the "
-        "measured error rate a confident automatic block would be wrong often, and being "
-        "wrong means refusing a real person over their voice."),
+        (
+            "- **Every model sees byte-identical audio per condition.** Eval loaders use a "
+            "deterministic centre crop and seed degradation from the utterance id, so a matrix "
+            "cell differing between models is a model difference."
+        ),
+        (
+            "- **min-tDCF is never labelled official.** The official metric needs the "
+            "organisers' per-trial ASV scores, absent from the corpus mirror used here."
+        ),
+        (
+            "- **The system recommends verification and never rejects a caller.** At the "
+            "measured error rate a confident automatic block would be wrong often, and being "
+            "wrong means refusing a real person over their voice."
+        ),
         "- **Raw call audio is never stored.** Features and scores only.",
         "",
         "## 10. Reproduction",
@@ -428,8 +501,9 @@ def main() -> int:
     text = build(report_dir)
     out.write_text(text, encoding="utf-8")
 
-    missing = [n for n in ("latency.json", "demo_call_codec_unseen.json")
-               if not (report_dir / n).exists()]
+    missing = [
+        n for n in ("latency.json", "demo_call_codec_unseen.json") if not (report_dir / n).exists()
+    ]
     print(f"wrote {out}  ({len(text.splitlines())} lines)")
     if missing:
         print(f"sections degraded, these inputs are absent: {', '.join(missing)}")
