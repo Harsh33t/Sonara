@@ -61,14 +61,47 @@ ASVspoof's spoofs often fail to reproduce the speaker while real-world clones su
 Prosody shows the same shape. Silence forensics shows it too, at 44.94% once its corpus
 artefacts are removed.
 
-**So the next work is not a fourth weak scorer.** Two directions, in order:
+### Attack age measured directly, and it is about half the gap
 
-1. **Get modern spoofs into training.** Every signal above was tuned on attacks from 2019.
-   Phase 10 already plans local generation with XTTS-v2 / F5-TTS / OpenVoice — that
-   material is worth far more as *training and evaluation* data than as demo dressing,
-   and it addresses the gap all three signals share.
-2. **Codec-adapt the speaker embedding.** Worth doing, and Phase 2 shows codec
-   augmentation closes that kind of gap — but it is the smaller of the two effects.
+1,500 XTTS-v2 clones of **25 ASVspoof speakers**, generated locally. Same corpus, same
+speakers, same recording chain — only the attack is modern, so the comparison isolates
+attack age from everything else that separates ASVspoof from In-the-Wild.
+
+| what the detector faces | clean | telephony (codec_unseen) |
+| --- | --- | --- |
+| ASVspoof 2019 attacks (A07–A19) | 6.38% | 12.12% |
+| **XTTS-v2 clones, same speakers** | **17.07%** | **23.33%** |
+| In-the-Wild (modern clones, different corpus) | 25.44% | 34.12% |
+
+**Modern clones roughly double the EER**, and the decomposition is clean:
+
+| source of difficulty | telephony EER cost |
+| --- | --- |
+| baseline, 2019 attacks in-domain | 12.12% |
+| + attack age (2019 → 2024, all else fixed) | **+11.2 pts** → 23.33% |
+| + corpus, speakers, recording conditions | +10.8 pts → 34.12% |
+
+Attack age accounts for **about half** of the 22-point gap between the in-domain number
+and the real-world one. That was the hypothesis; it is now measured rather than argued.
+
+**The resampling confound was tested, not assumed away.** XTTS writes 24 kHz resampled to
+16 kHz while genuine audio is native 16 kHz, so a detector could separate on provenance.
+Scoring genuine audio through the *identical* round trip gives 15.85% / 22.79% against
+17.07% / 23.33% — essentially unchanged. Had provenance been driving it, the control would
+have collapsed toward chance. It measures synthesis.
+
+The detector is **degraded, not defeated**: 23.33% is far from the 50% of a coin flip.
+
+### So the next work, in order
+
+1. **Train on the modern spoofs.** They now exist and are known to be ~11 points harder.
+   This is the highest-value change available: Phase 2 already proved that training through
+   a distribution shift closes most of that kind of gap, and this is the same move applied
+   to attack age rather than channel.
+2. **Generate a second modern system** (F5-TTS or OpenVoice) so "modern" is not synonymous
+   with "XTTS-v2". A detector trained on one generator and tested on it is back to the
+   matched-condition mistake Task 1b was built to catch.
+3. **Codec-adapt the speaker embedding.** Still worth doing, still the smaller effect.
 
 ### Task 1b result — the honest telephony number is 12.12%, not 4.88%
 
