@@ -70,8 +70,21 @@ def feature_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | No
     out = frame[["utt_id"]].copy()
 
     for signal, model_name in (("prosody", "prosody_noleak"), ("silence", "silence")):
-        model_path = models_dir() / "signals" / f"{model_name}.joblib"
-        if not model_path.exists():
+        # Prefer a scorer trained on this very condition. Scoring clean audio with a
+        # codec-trained scorer, or the reverse, would silently measure a domain mismatch
+        # and report it as the signal's strength.
+        model_path = next(
+            (
+                candidate
+                for candidate in (
+                    models_dir() / "signals" / f"{model_name}_{condition}.joblib",
+                    models_dir() / "signals" / f"{model_name}.joblib",
+                )
+                if candidate.exists()
+            ),
+            None,
+        )
+        if model_path is None:
             continue
         scorer = SignalScorer.load(model_path)
         if any(f not in frame.columns for f in scorer.features):
