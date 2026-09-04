@@ -29,12 +29,21 @@ from pathlib import Path
 
 import numpy as np
 
-# Sub-scores are probabilities in [0, 1]; a logistic fusion works better on the log-odds
-# scale, where a well-behaved detector's scores are closer to linearly separable.
+# Sub-scores arrive on wildly different scales and this is not negotiable: the artifact
+# model emits raw logits (measured range -45.8 to +12.2), prosody emits a probability in
+# [0, 1], and ECAPA emits a shifted cosine. An earlier version of this module assumed all
+# three were probabilities and pushed them through a logit transform, which clipped 99.6%
+# of the artifact scores to a boundary and produced a *worse* fused EER than the artifact
+# model alone - 23.75% against 12.12% in-domain, and an inverted 84.87% cross-dataset.
+#
+# So nothing is assumed about scale. Each signal is standardised using statistics from the
+# fitting split, and the logistic layer does the calibrating. For a single signal that is
+# exactly Platt scaling, and a test pins that it leaves EER unchanged.
 EPS = 1e-6
 
 
 def to_logit(probabilities: np.ndarray) -> np.ndarray:
+    """Log-odds of a value that really is a probability. Not used on raw model scores."""
     clipped = np.clip(np.asarray(probabilities, dtype=np.float64), EPS, 1.0 - EPS)
     return np.log(clipped / (1.0 - clipped))
 
@@ -47,6 +56,9 @@ class FusionMetadata:
     coefficients: dict[str, float] = field(default_factory=dict)
     intercept: float = 0.0
     presence_rates: dict[str, float] = field(default_factory=dict)
+    # Per-signal centring and scaling, taken from the fitting split and reused unchanged
+    # at evaluation. Recomputing them on the evaluation split would leak it into the model.
+    standardisation: dict[str, list[float]] = field(default_factory=dict)
     notes: str = ""
 
 
@@ -62,17 +74,33 @@ class ScoreFusion:
     def __init__(self, signals: list[str]):
         self.signals = list(signals)
         self.model = None
+        self.standardisation: dict[str, tuple[float, float]] = {}
         self.metadata: FusionMetadata | None = None
 
     # -- feature construction --------------------------------------------------------
 
-    def design_matrix(self, frame) -> np.ndarray:
-        """Build [logit(score), present] per signal.
+    def _fit_standardisation(self, frame) -> None:
+        """Centre and scale each signal using the fitting split only."""
+        self.standardisation = {}
+        for signal in self.signals:
+            values = frame[signal].to_numpy(dtype=np.float64)
+            present = values[np.isfinite(values)]
+            centre = float(present.mean()) if present.size else 0.0
+            spread = float(present.std()) if present.size else 1.0
+            self.standardisation[signal] = (centre, max(spread, 1e-9))
 
-        A missing sub-score contributes 0 to its log-odds column and 0 to its presence
-        column, so the model can learn a different intercept for "this signal is absent"
-        rather than being told a measurement of 0.5 occurred.
+    def design_matrix(self, frame) -> np.ndarray:
+        """Build [standardised score, present] per signal.
+
+        A missing sub-score contributes 0 to its value column - the fitting split's mean,
+        after centring - and 0 to its presence column. The model therefore learns a
+        distinct response to "this signal is absent" rather than being told a measurement
+        occurred. That is the normal case for ECAPA, since most callers are not enrolled.
         """
+        if not self.standardisation:
+            raise RuntimeError(
+                "standardisation has not been fitted; call fit() before design_matrix()"
+            )
         columns = []
         for signal in self.signals:
             if signal not in frame.columns:
@@ -81,9 +109,10 @@ class ScoreFusion:
                 )
             raw = frame[signal].to_numpy(dtype=np.float64)
             present = np.isfinite(raw)
-            logits = np.zeros_like(raw)
-            logits[present] = to_logit(raw[present])
-            columns.append(logits)
+            centre, spread = self.standardisation[signal]
+            scaled = np.zeros_like(raw)
+            scaled[present] = (raw[present] - centre) / spread
+            columns.append(scaled)
             columns.append(present.astype(np.float64))
         return np.column_stack(columns)
 
@@ -92,6 +121,7 @@ class ScoreFusion:
     def fit(self, frame, label_column: str = "label", seed: int = 1234) -> ScoreFusion:
         from sklearn.linear_model import LogisticRegression
 
+        self._fit_standardisation(frame)
         matrix = self.design_matrix(frame)
         labels = frame[label_column].to_numpy().astype(int)
 
@@ -114,6 +144,7 @@ class ScoreFusion:
                 s: float(np.isfinite(frame[s].to_numpy(dtype=np.float64)).mean())
                 for s in self.signals
             },
+            standardisation={k: list(v) for k, v in self.standardisation.items()},
         )
         return self
 
@@ -130,7 +161,14 @@ class ScoreFusion:
 
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump({"model": self.model, "signals": self.signals}, path)
+        joblib.dump(
+            {
+                "model": self.model,
+                "signals": self.signals,
+                "standardisation": self.standardisation,
+            },
+            path,
+        )
         if self.metadata is not None:
             path.with_suffix(".json").write_text(
                 json.dumps(asdict(self.metadata), indent=2), encoding="utf-8"
@@ -144,6 +182,7 @@ class ScoreFusion:
         payload = joblib.load(Path(path))
         fusion = cls(payload["signals"])
         fusion.model = payload["model"]
+        fusion.standardisation = payload.get("standardisation", {})
         return fusion
 
 

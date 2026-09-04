@@ -45,13 +45,15 @@ def eer_of(scores, labels):
 
 def test_a_missing_sub_score_is_not_treated_as_a_measurement_of_half():
     """The rule ECAPA forces: absent is a state, not a value."""
+    fusion = ScoreFusion(["artifact", "speaker"]).fit(two_signal_frame(missing_rate=0.3))
     frame = pd.DataFrame({"artifact": [0.9, 0.9], "speaker": [np.nan, 0.5], "label": [1, 1]})
-    matrix = ScoreFusion(["artifact", "speaker"]).design_matrix(frame)
-    absent, neutral = matrix[0], matrix[1]
-    # Same log-odds contribution of zero, but the presence flag distinguishes them.
-    assert absent[2] == 0.0 and neutral[2] == pytest.approx(0.0)
+    absent, present = fusion.design_matrix(frame)
+
+    # The absent row contributes nothing on the value column and is flagged as absent;
+    # the observed row carries a real standardised value and is flagged as present.
+    assert absent[2] == 0.0
     assert absent[3] == 0.0
-    assert neutral[3] == 1.0
+    assert present[3] == 1.0
 
 
 def test_presence_rates_are_recorded():
@@ -125,7 +127,7 @@ def test_an_unfitted_fusion_refuses_to_predict():
 
 
 def test_a_missing_column_is_reported_clearly():
-    fusion = ScoreFusion(["artifact", "speaker"])
+    fusion = ScoreFusion(["artifact", "speaker"]).fit(two_signal_frame())
     with pytest.raises(ValueError, match="speaker"):
         fusion.design_matrix(pd.DataFrame({"artifact": [0.5], "label": [1]}))
 
@@ -163,3 +165,67 @@ def test_save_and_load_preserve_predictions(tmp_path):
     assert np.allclose(
         ScoreFusion.load(path).predict_proba(frame), fusion.predict_proba(frame)
     )
+
+
+# -- score scale ----------------------------------------------------------------------
+#
+# Sub-scores arrive on incompatible scales: the artifact model emits raw logits measured
+# between -45.8 and +12.2, prosody a probability, ECAPA a shifted cosine. An earlier
+# version assumed probabilities and logit-transformed everything, clipping 99.6% of the
+# artifact scores to a boundary and making fused EER *worse* than the artifact model alone
+# - 23.75% against 12.12% in-domain, inverted to 84.87% cross-dataset. These pin the fix.
+
+
+def test_fusing_one_signal_leaves_its_ranking_untouched():
+    """A single-signal fusion is Platt scaling: monotone, so EER must not move at all."""
+    rng = np.random.default_rng(0)
+    labels = rng.integers(0, 2, 4000)
+    logits = -15.0 + 8.0 * (2 * labels - 1) + rng.normal(0, 6.0, 4000)
+    frame = pd.DataFrame({"artifact": logits, "label": labels})
+
+    fused = ScoreFusion(["artifact"]).fit(frame).predict_proba(frame)
+    assert eer_of(fused, labels) == pytest.approx(eer_of(logits, labels), abs=1e-9)
+
+
+def test_raw_logit_scores_survive_fusion():
+    """The exact regression: scores far outside [0, 1] must not be clipped away."""
+    rng = np.random.default_rng(1)
+    labels = rng.integers(0, 2, 5000)
+    artifact = -15.0 + 7.0 * (2 * labels - 1) + rng.normal(0, 6.0, 5000)
+    prosody = np.clip(0.5 + 0.08 * (2 * labels - 1) + rng.normal(0, 0.25, 5000), 1e-4, 1 - 1e-4)
+    frame = pd.DataFrame({"artifact": artifact, "prosody": prosody, "label": labels})
+
+    fit, held = frame.iloc[:2500], frame.iloc[2500:]
+    held_labels = held.label.to_numpy()
+    fused = ScoreFusion(["artifact", "prosody"]).fit(fit).predict_proba(held)
+    assert eer_of(fused, held_labels) <= eer_of(held.artifact.to_numpy(), held_labels) + 0.01
+
+
+def test_standardisation_comes_from_the_fitting_split_only():
+    """Rescaling on the evaluation split would leak it into the model."""
+    rng = np.random.default_rng(2)
+    fit = pd.DataFrame({"artifact": rng.normal(-15, 6, 2000), "label": rng.integers(0, 2, 2000)})
+    fusion = ScoreFusion(["artifact"]).fit(fit)
+    centre, spread = fusion.standardisation["artifact"]
+    assert centre == pytest.approx(fit.artifact.mean(), abs=1e-9)
+
+    shifted = pd.DataFrame({"artifact": fit.artifact + 1000.0, "label": fit.label})
+    fusion.predict_proba(shifted)
+    assert fusion.standardisation["artifact"] == (centre, spread)
+
+
+def test_design_matrix_refuses_before_fitting():
+    with pytest.raises(RuntimeError, match="standardisation"):
+        ScoreFusion(["artifact"]).design_matrix(
+            pd.DataFrame({"artifact": [1.0], "label": [1]})
+        )
+
+
+def test_saved_standardisation_round_trips(tmp_path):
+    rng = np.random.default_rng(3)
+    frame = pd.DataFrame({"artifact": rng.normal(-15, 6, 1500),
+                          "label": rng.integers(0, 2, 1500)})
+    fusion = ScoreFusion(["artifact"]).fit(frame)
+    reloaded = ScoreFusion.load(fusion.save(tmp_path / "f.joblib"))
+    assert reloaded.standardisation == fusion.standardisation
+    assert np.allclose(reloaded.predict_proba(frame), fusion.predict_proba(frame))
