@@ -292,3 +292,56 @@ def test_fitted_prior_survives_a_save_and_load(tmp_path):
     assert np.allclose(
         reloaded.predict_proba(frame, prior=0.3), fusion.predict_proba(frame, prior=0.3)
     )
+
+
+# -- presence channels that leak ------------------------------------------------------
+
+
+def test_a_signal_can_be_denied_a_presence_indicator():
+    """Absence is usually informative; sometimes it is only corpus bookkeeping.
+
+    On ASVspoof, whether an utterance has analysable silence separates the classes at
+    AUC 0.78. Measured on the real fused scores, that channel carried the silence signal's
+    entire apparent contribution: destroying the silence scores while keeping presence left
+    EER at 5.04% against 5.00%, while keeping the scores and neutralising presence gave
+    7.79%. The fusion layer had rediscovered the corpus artefact through the missing-value
+    design meant to handle honest absence.
+    """
+    frame = two_signal_frame(missing_rate=0.4, seed=11)
+    with_presence = ScoreFusion(["artifact", "speaker"])
+    without = ScoreFusion(["artifact", "speaker"], presence_signals=["artifact"])
+    with_presence.fit(frame)
+    without.fit(frame)
+
+    assert "speaker_present" in with_presence.metadata.coefficients
+    assert "speaker_present" not in without.metadata.coefficients
+    assert "speaker" in without.metadata.coefficients
+    assert without.design_matrix(frame).shape[1] == with_presence.design_matrix(frame).shape[1] - 1
+
+
+def test_withholding_presence_removes_the_label_hint_absence_carried():
+    """Build a signal that is absent exactly when the label is 0, and confirm it is ignored."""
+    rng = np.random.default_rng(12)
+    labels = rng.integers(0, 2, 4000)
+    artifact = -12.0 + 5.0 * (2 * labels - 1) + rng.normal(0, 6.0, 4000)
+    # Pure leak: the score is noise, but its presence perfectly encodes the label.
+    leaky = np.where(labels == 1, rng.normal(0, 1, 4000), np.nan)
+    frame = pd.DataFrame({"artifact": artifact, "leaky": leaky, "label": labels})
+    fit, held = frame.iloc[:2000], frame.iloc[2000:]
+    held_labels = held.label.to_numpy()
+
+    exploited = ScoreFusion(["artifact", "leaky"]).fit(fit).predict_proba(held)
+    withheld = ScoreFusion(
+        ["artifact", "leaky"], presence_signals=["artifact"]
+    ).fit(fit).predict_proba(held)
+
+    assert eer_of(exploited, held_labels) < 0.02, "the leak should be exploitable"
+    assert eer_of(withheld, held_labels) > 0.10, "withholding presence must close it"
+
+
+def test_presence_signals_survive_a_save_and_load(tmp_path):
+    frame = two_signal_frame(missing_rate=0.3, seed=13)
+    fusion = ScoreFusion(["artifact", "speaker"], presence_signals=["artifact"]).fit(frame)
+    reloaded = ScoreFusion.load(fusion.save(tmp_path / "f.joblib"))
+    assert reloaded.presence_signals == ["artifact"]
+    assert np.allclose(reloaded.predict_proba(frame), fusion.predict_proba(frame))

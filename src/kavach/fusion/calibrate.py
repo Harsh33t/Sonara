@@ -56,6 +56,7 @@ class FusionMetadata:
     coefficients: dict[str, float] = field(default_factory=dict)
     intercept: float = 0.0
     presence_rates: dict[str, float] = field(default_factory=dict)
+    presence_signals: list[str] = field(default_factory=list)
     # Per-signal centring and scaling, taken from the fitting split and reused unchanged
     # at evaluation. Recomputing them on the evaluation split would leak it into the model.
     standardisation: dict[str, list[float]] = field(default_factory=dict)
@@ -72,8 +73,25 @@ class ScoreFusion:
     audit and would overfit the small number of effective degrees of freedom.
     """
 
-    def __init__(self, signals: list[str]):
+    def __init__(self, signals: list[str], presence_signals: list[str] | None = None):
+        """`presence_signals` names the signals allowed a presence indicator.
+
+        Absence is usually informative and worth modelling. It is not always *honestly*
+        informative: on ASVspoof, whether an utterance has analysable silence separates the
+        classes at AUC 0.78, because bonafide files there contain silence and spoof files
+        often do not. Measured on the fused scores, the silence presence channel carried
+        the signal's entire apparent contribution - destroying the silence scores while
+        keeping presence left EER at 5.04% against 5.00%, while keeping the scores and
+        neutralising presence gave 7.79%. The fusion layer had rediscovered the corpus
+        artefact through the missing-value channel.
+
+        So a signal whose availability is corpus-dependent is excluded here by name, and
+        its absence contributes nothing rather than a free label hint.
+        """
         self.signals = list(signals)
+        self.presence_signals = (
+            list(signals) if presence_signals is None else list(presence_signals)
+        )
         self.model = None
         self.standardisation: dict[str, tuple[float, float]] = {}
         # The base rate the model's probabilities are expressed against, needed to shift
@@ -117,7 +135,8 @@ class ScoreFusion:
             scaled = np.zeros_like(raw)
             scaled[present] = (raw[present] - centre) / spread
             columns.append(scaled)
-            columns.append(present.astype(np.float64))
+            if signal in self.presence_signals:
+                columns.append(present.astype(np.float64))
         return np.column_stack(columns)
 
     # -- fitting ---------------------------------------------------------------------
@@ -144,7 +163,11 @@ class ScoreFusion:
             (labels == 1).mean()
         )
 
-        names = [f"{s}{suffix}" for s in self.signals for suffix in ("", "_present")]
+        names = []
+        for signal in self.signals:
+            names.append(signal)
+            if signal in self.presence_signals:
+                names.append(f"{signal}_present")
         self.metadata = FusionMetadata(
             signals=list(self.signals),
             n_fit=len(labels),
@@ -156,6 +179,7 @@ class ScoreFusion:
             },
             standardisation={k: list(v) for k, v in self.standardisation.items()},
             fitted_prior=self.fitted_prior,
+            presence_signals=list(self.presence_signals),
         )
         return self
 
@@ -203,6 +227,7 @@ class ScoreFusion:
                 "signals": self.signals,
                 "standardisation": self.standardisation,
                 "fitted_prior": self.fitted_prior,
+                "presence_signals": self.presence_signals,
             },
             path,
         )
@@ -217,7 +242,7 @@ class ScoreFusion:
         import joblib
 
         payload = joblib.load(Path(path))
-        fusion = cls(payload["signals"])
+        fusion = cls(payload["signals"], payload.get("presence_signals"))
         fusion.model = payload["model"]
         fusion.standardisation = payload.get("standardisation", {})
         fusion.fitted_prior = payload.get("fitted_prior", 0.5)

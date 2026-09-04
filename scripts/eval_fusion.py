@@ -38,6 +38,10 @@ from kavach.utils.paths import data_dir, load_dotenv, models_dir
 
 SIGNALS = ("artifact", "prosody", "silence", "speaker")
 
+# Signals whose *availability* tracks the label for corpus reasons rather than acoustic
+# ones. They still contribute their scores; they contribute no free hint from being absent.
+ARTEFACTUAL_AVAILABILITY = ("silence",)
+
 
 def artifact_scores(corpus: str, split: str, condition: str, model: str) -> pd.DataFrame | None:
     path = (
@@ -150,7 +154,15 @@ def main() -> int:
         print(f"    {signal:<10} present on {rate:6.1%} of fitting rows")
     print()
 
-    fusion = ScoreFusion(available).fit(fitting)
+    # Silence gets no presence indicator. Its availability separates ASVspoof at AUC 0.78
+    # for reasons of corpus assembly, and measurement showed the fusion layer taking the
+    # signal's entire apparent contribution from that channel rather than from its scores.
+    presence = [s for s in available if s not in ARTEFACTUAL_AVAILABILITY]
+    dropped = sorted(set(available) - set(presence))
+    if dropped:
+        print(f"presence indicator withheld from: {', '.join(dropped)} "
+              "(availability is corpus-artefactual)")
+    fusion = ScoreFusion(available, presence_signals=presence).fit(fitting)
     print("coefficients:", {k: round(v, 3) for k, v in fusion.metadata.coefficients.items()})
     fusion.save(models_dir() / "fusion" / f"fusion_{args.condition}.joblib")
 

@@ -414,13 +414,41 @@ uv run python scripts/evaluate.py `
       `codec_unseen`, weights from ASVspoof validation and reported on splits that took no
       part in fitting:
 
-  | set | prior | artifact alone | fused | delta | ECE | ECE at true prior |
-  | --- | --- | --- | --- | --- | --- | --- |
-  | asvspoof2019:test | 0.103 | 12.12% | **10.47%** | −1.65 | 0.2026 | **0.0701** |
-  | in_the_wild:test | 0.628 | 34.12% | **33.68%** | −0.44 | 0.2926 | 0.2597 |
+  | set | prior | artifact alone | fused | delta | ECE at true prior |
+  | --- | --- | --- | --- | --- | --- |
+  | asvspoof2019:test | 0.103 | 12.12% | **7.90%** | −4.22 | 0.0595 |
+  | in_the_wild:test | 0.628 | 34.12% | **33.95%** | −0.17 | 0.2820 |
 
-  The honest in-domain gain (1.65 points) is smaller than the 2.21 the test-tuned rank
-  probe suggested — that difference *is* the inflation fitting on validation removes.
+  Signal ablation, all four fitted on validation:
+
+  | signals | ASVspoof | In-the-Wild |
+  | --- | --- | --- |
+  | artifact only | 12.12% | 34.12% |
+  | + speaker | 10.08% | 34.34% |
+  | + prosody | **7.90%** | **33.95%** |
+  | + silence | 7.90% (score adds ~0) | 33.95% |
+
+  Artifact-only fusion reproduces 12.12% / 34.12% exactly, which is the monotone
+  invariant holding on real data rather than only in tests.
+
+  ### A leak found in fusion's own missing-value design
+
+  The first four-signal run reported **5.00%** on ASVspoof. It was not real. Ablation:
+
+  | variant | ASVspoof | In-the-Wild |
+  | --- | --- | --- |
+  | as first measured | 5.00% | 33.13% |
+  | silence *presence* neutralised, scores kept | 7.79% | 33.95% |
+  | silence *scores* destroyed, presence kept | **5.04%** | **33.13%** |
+
+  Destroying the silence scores changed nothing. The entire contribution came from the
+  **presence indicator** — the fusion layer had rediscovered "ASVspoof bonafide files
+  contain silence" (availability AUC 0.78) through the very mechanism built to handle
+  honest absence. `ScoreFusion` now takes `presence_signals`, silence is denied one, and
+  two tests pin it, including one with a synthetic signal whose absence perfectly encodes
+  the label.
+
+  **Quote 7.90% / 33.95%, never 5.00%.**
 
 - [x] **Missing-sub-score handling.** Each signal contributes a value column and a
       presence column; absent contributes zero to both, so the model learns a distinct
