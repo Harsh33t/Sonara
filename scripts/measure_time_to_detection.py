@@ -46,18 +46,15 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import torch
-from torch.utils.data import DataLoader, Dataset
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from kavach.audio.chunker import DEFAULT_HOP_S, chunk_array
-from kavach.audio.io import TARGET_SR, load_audio
-from kavach.audio.vad import SileroVAD
+from kavach.audio.chunker import DEFAULT_HOP_S
 from kavach.data.asvspoof import Manifest
 from kavach.data.dataset import DatasetConfig, SpoofDataset
+from kavach.eval.chunks import ChunkedUtterances, collate, score_chunks  # noqa: F401
 from kavach.eval.matrix import CONDITIONS, condition_cache_dir
 from kavach.eval.metrics import compute_eer
 from kavach.features.ssl import FrozenSslExtractor, SslConfig
@@ -67,132 +64,6 @@ from kavach.training.loop import load_checkpoint
 from kavach.utils.paths import cache_dir, data_dir, load_dotenv, models_dir
 
 THRESHOLDS = (0.80, 0.90, 0.95)
-
-
-class ChunkedUtterances(Dataset):
-    """One item per utterance, carrying every analysis window cut from it.
-
-    Degradation goes through `SpoofDataset` rather than being reimplemented: the same
-    `planned_variant` selection, the same seeded ffmpeg chain, the same disk cache. A
-    second implementation would drift from the one the eval matrix used and the latency
-    would no longer belong to the same measured detector.
-    """
-
-    def __init__(
-        self,
-        manifest: Manifest,
-        base: SpoofDataset,
-        window_s: float,
-        hop_s: float,
-        use_vad: bool = True,
-    ):
-        self.manifest = manifest
-        self.base = base
-        self.window_s = window_s
-        self.hop_s = hop_s
-        self.use_vad = use_vad
-        self._vad: SileroVAD | None = None
-
-    def __len__(self) -> int:
-        return len(self.manifest)
-
-    def _speech_seconds(self, audio: np.ndarray, rate: int, chunks) -> list[float]:
-        """Speech each window actually contained, from VAD run on the degraded audio.
-
-        On the degraded audio deliberately, not the clean source: in deployment the VAD
-        sees only what came through the channel, and giving the metric a cleaner signal
-        than production has would flatter it.
-        """
-        if not self.use_vad:
-            return [c.duration_s for c in chunks]
-        if self._vad is None:
-            self._vad = SileroVAD()
-        speech = self._vad.segment(audio, rate).speech
-        spans = np.array([[s.start_s, s.end_s] for s in speech]) if speech else np.zeros((0, 2))
-        out = []
-        for chunk in chunks:
-            if not spans.size:
-                out.append(0.0)
-                continue
-            overlap = np.minimum(spans[:, 1], chunk.end_s) - np.maximum(spans[:, 0], chunk.start_s)
-            out.append(float(np.clip(overlap, 0.0, None).sum()))
-        return out
-
-    def __getitem__(self, index: int) -> dict:
-        utt = self.manifest[index]
-        audio, rate = load_audio(utt.path, target_sr=TARGET_SR)
-        variant = self.base.planned_variant(utt.utt_id)
-        if variant >= 0:
-            audio, rate = self.base.degrade(utt.utt_id, variant, audio, rate)
-
-        chunks = chunk_array(audio, rate, self.window_s, self.hop_s)
-        speech = self._speech_seconds(audio, rate, chunks)
-        waveforms = np.stack([c.samples for c in chunks]) if chunks else np.zeros((0, 1), np.float32)
-        return {
-            "waveform": torch.from_numpy(np.ascontiguousarray(waveforms, dtype=np.float32)),
-            "speech_s": speech,
-            "label": int(utt.label),
-            "utt_id": utt.utt_id,
-            "speaker_id": utt.speaker_id,
-            "system_id": utt.system_id,
-        }
-
-
-def collate(batch: list[dict]) -> dict:
-    """Flatten every utterance's windows into one tensor, keeping the boundaries."""
-    batch = [item for item in batch if item["waveform"].shape[0] > 0]
-    if not batch:
-        return {"waveform": torch.zeros(0), "counts": []}
-    return {
-        "waveform": torch.cat([item["waveform"] for item in batch], dim=0),
-        "counts": [item["waveform"].shape[0] for item in batch],
-        "speech_s": [item["speech_s"] for item in batch],
-        "label": [item["label"] for item in batch],
-        "utt_id": [item["utt_id"] for item in batch],
-        "speaker_id": [item["speaker_id"] for item in batch],
-        "system_id": [item["system_id"] for item in batch],
-    }
-
-
-def score_chunks(
-    model, extractor, dataset: ChunkedUtterances, batch_size: int, workers: int, amp: bool = True
-) -> pd.DataFrame:
-    """One row per window: the model's raw logit, plus where the window came from."""
-    loader = DataLoader(
-        dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=workers,
-        collate_fn=collate,
-        pin_memory=True,
-    )
-    device = next(model.parameters()).device
-    model.eval()
-    rows: list[dict] = []
-
-    with torch.no_grad():
-        for batch in loader:
-            if not batch.get("counts"):
-                continue
-            features = extractor(batch["waveform"].to(device, non_blocking=True)).float()
-            with torch.amp.autocast("cuda", enabled=amp):
-                scores = model.score(features)
-            scores = scores.float().cpu().numpy()
-
-            offset = 0
-            for i, count in enumerate(batch["counts"]):
-                for j in range(count):
-                    rows.append({
-                        "utt_id": batch["utt_id"][i],
-                        "speaker_id": batch["speaker_id"][i],
-                        "system_id": batch["system_id"][i],
-                        "label": batch["label"][i],
-                        "chunk": j,
-                        "speech_s": batch["speech_s"][i][j],
-                        "artifact": float(scores[offset + j]),
-                    })
-                offset += count
-    return pd.DataFrame(rows)
 
 
 def speaker_split(frame: pd.DataFrame, seed: int) -> tuple[np.ndarray, np.ndarray]:

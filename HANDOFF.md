@@ -212,6 +212,35 @@ shifted one epoch late.
 
 Do not start the frontend under any circumstances until the backend returns real scores.
 
+## Phase 10 - the demo runs, and it misses the clone
+
+Built 2026-08-29: `scripts/demo_call.py` streams a clip through the real pipeline -
+telephony degradation, chunker, VAD, artifact model, saved calibrator, EMA aggregator -
+and prints a per-second risk trajectory with a recommendation. Supporting pieces:
+`scripts/generate_avi_clone.py` (F5 clones of Avi, peak-limited so the clipping confound
+cannot recur), `scripts/fit_chunk_calibrator.py` (chunk EER 5.08%, in-domain ECE 0.061,
+saved to `models_store/calibrators/`), and `src/kavach/eval/chunks.py` (window scoring,
+shared with the time-to-detection harness).
+
+On Avi's voice through `codec_unseen`:
+
+| clip | final risk | peak | verdict | speaker signal |
+|---|---|---|---|---|
+| `avi_03.wav` genuine | 0.045 | 0.438 | NO ACTION (correct) | 0.844 |
+| `AVI_CLONE_00.wav` F5 clone | 0.398 | 0.441 | NO ACTION (**missed**) | 0.822 |
+
+**The clone is not caught.** Its peak is indistinguishable from the genuine clip's, and
+the speaker signal separates them by 0.02 - consistent with ECAPA's measured 46.17% EER on
+telephony. This is the hardest cell in the whole matrix: a third corpus, an unseen channel,
+an unseen generator. It is what 34.12% EER and a 1.0% detection rate look like on one pair
+of clips, and the demo is built to show that rather than hide it.
+
+**Time-to-detection, corrected.** 4.77 s at 90% on clean, 6.42 s on telephony, superseding
+a wrong 15.12 s that came from a speech clock counting overlapping windows four times over.
+Every median sits at the ~5 s floor set by the window plus dwell, which means detection is
+immediate or never - the system does not accumulate confidence over a call. Detection rate
+is the number that matters: 15.8% clean, 1.0% telephony.
+
 ## Context
 
 - Repo: `D:\kavach`, remote `github.com/xOAviOx/kavach` (private). **Not** the OneDrive folder — C: had

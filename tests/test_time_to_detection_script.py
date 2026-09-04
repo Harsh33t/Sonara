@@ -58,15 +58,20 @@ def chunked(ttd, use_vad=True, spans=None):
 
 
 def test_speech_seconds_counts_only_the_overlap_with_speech(ttd):
-    """A window straddling a pause must contribute the speech it held, not its length."""
+    """A window contributes the speech in the region it *adds*, not in its whole span.
+
+    An earlier version charged each window its full content, which counted every second
+    of a call about four times at a 4 s window on a 1 s hop.
+    """
     audio = np.zeros(16000 * 10, dtype=np.float32)
     chunks = chunk_array(audio, 16000, 4.0, 1.0, include_tail=False)
     # Speech from 0-2 s and 6-10 s; the 2-6 s stretch is a pause.
     speech = chunked(ttd, spans=[(0.0, 2.0), (6.0, 10.0)])._speech_seconds(audio, 16000, chunks)
 
-    assert speech[0] == pytest.approx(2.0)   # window 0-4 s holds 0-2 s of speech
-    assert speech[2] == pytest.approx(0.0)   # window 2-6 s is entirely inside the pause
-    assert speech[-1] == pytest.approx(4.0)  # window 6-10 s is entirely speech
+    assert speech[0] == pytest.approx(2.0)   # first window is all new: 0-2 s of speech
+    assert speech[2] == pytest.approx(0.0)   # window 2-6 s adds 5-6 s, inside the pause
+    assert speech[-1] == pytest.approx(1.0)  # window 6-10 s adds only 9-10 s
+    assert sum(speech) == pytest.approx(6.0)  # 2 s + 4 s, the real speech in the clip
 
 
 def test_a_window_with_no_speech_scores_zero_rather_than_its_duration(ttd):
@@ -76,11 +81,14 @@ def test_a_window_with_no_speech_scores_zero_rather_than_its_duration(ttd):
     assert speech == [0.0] * len(chunks)
 
 
-def test_without_vad_a_window_is_worth_its_own_length(ttd):
+def test_without_vad_a_window_is_worth_the_audio_it_adds(ttd):
+    """With the VAD off the clock is wall-clock audio, which still must not double-count."""
     audio = np.zeros(16000 * 8, dtype=np.float32)
     chunks = chunk_array(audio, 16000, 4.0, 1.0, include_tail=False)
     speech = chunked(ttd, use_vad=False)._speech_seconds(audio, 16000, chunks)
-    assert speech == pytest.approx([c.duration_s for c in chunks])
+    assert speech[0] == pytest.approx(4.0)
+    assert all(s == pytest.approx(1.0) for s in speech[1:])
+    assert sum(speech) == pytest.approx(chunks[-1].end_s)
 
 
 def test_speech_never_exceeds_the_window(ttd):
@@ -237,3 +245,33 @@ def test_the_report_renders_with_the_numbers_it_was_given(ttd):
     assert "in_the_wild" in text
     assert "false alarm" in text.lower()
     assert "censored" in text
+
+
+# -- the speech clock must not double-count overlap ------------------------------------
+
+
+def test_windows_are_charged_only_for_the_audio_they_add(ttd):
+    """At a 4 s window on a 1 s hop every second sits in four windows. Charging each
+    window its full content counted every second roughly four times, which inflated the
+    clock time-to-detection is reported in - the latency, not the detection rate."""
+    audio = np.zeros(16000 * 20, dtype=np.float32)
+    chunks = chunk_array(audio, 16000, 4.0, 1.0, include_tail=False)
+    speech = chunked(ttd, spans=[(0.0, 20.0)])._speech_seconds(audio, 16000, chunks)
+
+    assert sum(speech) <= 20.0 + 1e-6          # never more than the audio contains
+    assert speech[0] == pytest.approx(4.0)     # the first window is entirely new
+    assert all(s == pytest.approx(1.0) for s in speech[1:])  # the rest add one hop each
+
+
+def test_the_clock_matches_the_vad_total_when_all_speech(ttd):
+    audio = np.zeros(16000 * 15, dtype=np.float32)
+    chunks = chunk_array(audio, 16000, 4.0, 1.0, include_tail=False)
+    speech = chunked(ttd, spans=[(0.0, 15.0)])._speech_seconds(audio, 16000, chunks)
+    assert sum(speech) == pytest.approx(chunks[-1].end_s)
+
+
+def test_a_pause_is_still_excluded_from_the_added_audio(ttd):
+    audio = np.zeros(16000 * 12, dtype=np.float32)
+    chunks = chunk_array(audio, 16000, 4.0, 1.0, include_tail=False)
+    speech = chunked(ttd, spans=[(0.0, 3.0), (8.0, 12.0)])._speech_seconds(audio, 16000, chunks)
+    assert sum(speech) == pytest.approx(7.0, abs=1e-6)   # 3 s + 4 s of real speech

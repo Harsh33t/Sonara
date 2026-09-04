@@ -766,33 +766,37 @@ Two caveats to carry into any number produced from these clips:
         beside the latency: the head trained on 4 s crops, and a fast detection from a
         detector pushed off its training distribution is not a result.
       - **Blocked on the GPU**, which is running codec_modern training and F5 generation.
-- [x] **Time-to-detection — MEASURED, and it misses the target badly.**
+- [x] **Time-to-detection — MEASURED. Latency is nearly fine; the detection rate is not.**
       `codec_augmented` on In-the-Wild, 3,481 calls >= 8 s, 54 speakers, 4 s window on a
       1 s hop, calibration fitted on half the speakers and reported on the other half.
 
       | condition | chunk EER | p>=0.80 | p>=0.90 | p>=0.95 |
       | --- | --- | --- | --- | --- |
-      | clean | 20.51% | 7.81 s / 29.6% det / 2.6% FA | 10.61 s / 16.5% / 1.4% | 13.93 s / 9.6% / 0.3% |
-      | codec_unseen | 30.04% | 11.77 s / 11.8% / 4.1% | **15.12 s / 1.3% / 0.4%** | never / 0% / 0% |
+      | clean | 20.51% | 4.71 s / 27.7% det / 2.1% FA | **4.77 s / 15.8% / 1.0%** | 4.81 s / 8.7% / 0.3% |
+      | codec_unseen | 30.04% | 4.74 s / 9.8% / 3.4% | **6.42 s / 1.0% / 0.2%** | never / 0% / 0% |
 
-      CLAUDE.md asks **2-4 s at 90% confidence**. On cross-dataset telephony we get
-      15.12 s, and **only 1.3% of cloned calls reach 90% confidence at all**. At 95%,
-      none do. Read the median correctly: it is over the 1.3% that detected, so the
-      honest sentence is "98.7% of cloned calls never reach 90% confidence", not
-      "detection takes 15 seconds". The censoring is why the metric reports a detection
-      rate beside the median.
+      **Supersedes an earlier wrong figure.** A first run reported 15.12 s at 90% on
+      telephony. The speech clock summed each window's whole content, but windows overlap
+      by `window - hop`, so at 4 s on a 1 s hop every second was counted about four times.
+      The demo exposed it - a 37 s clip reported 116.96 s of speech. Each window is now
+      charged only for the audio it adds, pinned by three tests including one asserting
+      summed speech can never exceed the clip duration. Two existing tests failed on the
+      change and deserved to; they had encoded the bug. The **detection rate was never
+      affected** - whether a call crosses does not depend on the clock's units.
 
-      **This follows from the per-chunk EER and is not a bug in the aggregator.** At
-      30.04% chunk EER the score distributions overlap heavily, so a calibrated
-      probability rarely exceeds 0.9 however long you listen. An accumulating aggregator
-      would have sailed past 0.9 on every long call and reported a fictional ~3 s
-      latency; averaging is what stops that, and the price of honesty is this number.
+      **Every median sits at the floor, and that is the finding.** The first window is
+      charged ~4 s and each later one ~1 s, so with a dwell of 2 the earliest possible
+      declaration is ~5 s. Medians of 4.71-4.81 s across every threshold mean detection,
+      when it happens, happens in the first two windows. **The system is confident
+      immediately or never; it does not accumulate confidence over a call.** So latency
+      was never the interesting number - the detection rate is: 15.8% clean, **1.0% on
+      telephony**.
 
-      **Consequence: stop claiming the score diverges within ~3 s on a phone path.** It
-      does not, against an unseen corpus. Not measured yet: the *fused* score's latency
-      (the system's real output, 23.03% vs 25.44% artifact-alone on clean In-the-Wild),
-      and the enrolled-speaker case the demo actually is. Neither is expected to rescue
-      it, but neither has been measured, so neither is being claimed.
+      **The 4 s window is the latency floor**, which makes CLAUDE.md's 2-4 s target barely
+      reachable by construction. Getting under it needs a 2 s window, which pushes the
+      model off the 4 s crops it trained on and would likely worsen chunk EER. That is a
+      trade to measure, not a knob to turn.
+
 - [ ] Run `peer-review` against this design. A subtly wrong probability here poisons every
       downstream number.
 
