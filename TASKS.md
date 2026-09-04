@@ -829,7 +829,7 @@ Two caveats to carry into any number produced from these clips:
       an optimisation, not a requirement.
 - [ ] SQLite persistence. Currently nothing is stored between calls at all.
 
-## Phase 6 — dashboard — FUNCTIONAL, NOT DESIGNED
+## Phase 6 — dashboard — DONE
 
 - [x] `docs/live.html` — mic capture and drag-drop upload against the live API, drawing
       the trajectory as it arrives. Dark operator console, recommends verification and
@@ -837,8 +837,25 @@ Two caveats to carry into any number produced from these clips:
 - [x] `docs/console.html` — the presentation console for judges: the demo trajectories
       wideband against telephony, the 2×2 collapse, what each signal is worth, and a
       "what we cannot yet claim" panel. Published as an artifact.
-- [ ] The real dashboard: call list, per-signal breakdown, operator history. `live.html`
-      is a demo surface, not an operator console.
+- [x] **The operator console — BUILT.** `docs/ops.html` at `/ops`: recent calls with
+      band tallies, one call's **three signals side by side** (voice artifacts, live
+      verification, what was asked for), the evidence phrases that justify a flag, and the
+      pending-transfer decision screen CLAUDE.md asks for.
+- [x] **The transfer screen recommends verification and has no reject button**, which is
+      the point rather than an omission — 34.12% cross-dataset error means a confident
+      automatic block would be wrong often, and being wrong means refusing a real person
+      over their own voice. Requesting verification holds the transfer without accusing
+      anyone; approving records that the recommendation was overridden, which is the
+      outcome worth measuring.
+- [x] **A signal that did not run is shown as absent, never as reassurance.** The
+      recommendation names what was not run, because "no challenge issued" is not the same
+      as "the caller passed".
+- [x] **Persistence, which Phase 5 had left undone.** `src/kavach/serving/store.py` plus
+      `GET /calls` and `GET /call/{id}/report`, 12 tests. Features and scores only: there
+      is no audio column at all, and the transcript is dropped by default while the
+      evidence phrases survive, because a recommendation an operator cannot audit is worse
+      than no recommendation. Retention is a recorded choice, so a later reader knows which
+      policy was in force.
 
 
 

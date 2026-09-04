@@ -41,6 +41,7 @@ from kavach.semantic.analyse import analyse as analyse_semantics
 from kavach.semantic.analyse import combine as combine_semantics
 from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import StreamingSession
+from kavach.serving.store import CallStore
 from kavach.utils.paths import models_dir, project_root
 
 STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": None}
@@ -57,6 +58,13 @@ _OPTIONAL_UPLOAD = File(default=None)
 # Issued challenges, held only until answered. The expected answer must not travel to
 # the client, or an attacker reads it off the wire and the whole mechanism is theatre.
 CHALLENGES: dict[str, object] = {}
+
+# Calls the console remembers. Features and scores only - see store.py for what
+# is deliberately dropped and why.
+STORE = CallStore(
+    Path(os.environ.get("KAVACH_DB", str(project_root() / "data" / "calls.db"))),
+    keep_transcripts=os.environ.get("KAVACH_KEEP_TRANSCRIPTS", "") == "1",
+)
 
 
 def _load() -> None:
@@ -142,6 +150,35 @@ def index() -> FileResponse | JSONResponse:
     return FileResponse(page)
 
 
+@app.get("/calls")
+def list_calls(limit: int = 50) -> JSONResponse:
+    """Recent calls for the console, newest first, with the band tallies for the header."""
+    return JSONResponse({
+        "status": "ok",
+        "counts": STORE.counts(),
+        "calls": [c.as_dict() for c in STORE.recent(limit)],
+        "stores_transcripts": STORE.keep_transcripts,
+    })
+
+
+@app.get("/call/{call_id}/report", response_model=None)
+def call_report(call_id: str) -> JSONResponse:
+    """Everything retained about one call - every signal beside the others."""
+    record = STORE.get(call_id)
+    if record is None:
+        return JSONResponse({"status": "unknown_call", "detail": call_id}, 404)
+    return JSONResponse({"status": "ok", **record.as_dict()})
+
+
+@app.get("/ops", response_model=None)
+def operator_console() -> FileResponse | JSONResponse:
+    """The operator console: recent calls, every signal beside the others, the decision."""
+    page = _DOCS / "ops.html"
+    if not page.exists():
+        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
+    return FileResponse(page)
+
+
 @app.post("/analyze")
 async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
     """Score an uploaded clip end to end. Audio is decoded in memory and discarded."""
@@ -174,8 +211,19 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
              "detail": "no analysis window completed; the clip is shorter than 4s"},
             status_code=400,
         )
+    record = STORE.record(
+        label=file.filename or "upload",
+        duration_s=round(audio.size / rate, 2),
+        windows=summary.windows,
+        speech_s=summary.speech_s,
+        peak_risk=summary.peak,
+        final_risk=summary.final,
+        band=summary.band,
+        declared_at_s=summary.declared_at,
+    )
     return JSONResponse({
         "status": "ok",
+        "call_id": record.id,
         "filename": file.filename,
         "duration_s": round(audio.size / rate, 2),
         "summary": {k: v for k, v in vars(summary).items() if k != "history"},
