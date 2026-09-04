@@ -86,11 +86,39 @@ Do this, in order:
 
    The SIH judge demo - a cloned voice over a phone path - is an unseen synthesiser on
    unseen telephony. That is the **34.12%** cell, not the 4.88% one.
-3. **Phase 3 - secondary signals**, now with a concrete target: beat 34.12% on
-   In-the-Wild. Prosody and silence forensics have no blockers. ECAPA speaker consistency
-   waits on Avi's voice clips and must return `null`, never a fabricated score, when no
-   enrollment exists. A single SSL+AASIST model is demonstrably not enough for the demo
-   claim, which is exactly what the secondary signals and Phase 4 fusion are for.
+3. **Phase 3 - secondary signals. Largely built and measured.** The target was to beat
+   34.12% on In-the-Wild. What the three signals are actually worth, measured rather than
+   hoped for:
+
+   | signal | ASVspoof | In-the-Wild | verdict |
+   |---|---|---|---|
+   | artifact model (Phase 2) | 12.12% | 34.12% | the backbone |
+   | prosody | 24.9-26.5% | **44.0%** | near chance off-corpus |
+   | speaker consistency (ECAPA) | pending | **35.55%** | survives the corpus change |
+   | silence forensics | built, not yet trained | - | availability is itself an artefact |
+
+   **Prosody does not transfer.** Only 4 of its 27 features clear chance on both corpora,
+   and half its in-domain skill was the silence artefact - dropping the
+   silence-proportion family costs 8 points in-domain and *improves* cross-dataset.
+   It is decorrelated from the artifact model (Spearman +0.13 to +0.22), which is the only
+   reason it is still worth fusing at all.
+
+   **Speaker consistency is the one that works.** 35.55% EER on In-the-Wild, mean cosine
+   0.601 bonafide against 0.524 spoof, 52 speakers, 31,462 trials with enrollment held
+   out. It is cross-domain twice over, since ECAPA was trained on VoxCeleb. It is also the
+   signal that matches the demo exactly - a judge speaks, then a clone of their voice
+   speaks - and unlike everything else in Kavach it asks about identity rather than
+   production artefacts, so it fails differently.
+
+4. **Phase 4 - calibrated fusion. Module built and tested; the fused number is the next
+   measurement.** `src/kavach/fusion/calibrate.py`. Logistic regression over sub-score
+   log-odds, each signal carrying an explicit presence indicator so a missing sub-score is
+   a state rather than a value of 0.5 - which is the normal case for ECAPA, because most
+   callers are not enrolled. Weights are fitted on the ASVspoof validation split and
+   reported on splits that took no part in fitting; an earlier rank-mean probe that scanned
+   its weight over the eval set produced 9.91% and that figure is an upper bound, not a
+   result. Calibration is measured with `expected_calibration_error`, because an operator
+   is shown a probability about a real caller, not a ranking.
 
 **Resume support now exists** (task 3, done and verified in real runs). Long Phase 3-4
 runs can be interrupted safely, and a fresh run can no longer silently destroy an existing
