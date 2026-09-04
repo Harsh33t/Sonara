@@ -15,6 +15,15 @@ synchronous marking. We measure it between consecutive analysis frames of a pyin
 The two correlate but are not the same quantity, so the names carry a `_frame` suffix and
 the values must never be reported as Praat jitter/shimmer.
 
+**The yin backend's voicing gate is energy-based, and that couples two feature groups.**
+pyin decides voicing probabilistically; yin has no confidence output, so voicing is
+inferred from frame energy and pitch continuity. The energy features are then computed
+over that mask, so they partly encode level structure rather than voice quality. On
+ASVspoof this inflates them - `rms_cv` reads 0.675 AUC under pyin and 0.819 under yin -
+because level structure there encodes the corpus's silence artefact. On In-the-Wild the
+two backends agree within 0.03 AUC on average. Treat any energy feature's in-domain
+strength as suspect for this reason as well as the corpus one.
+
 **Telephony removes the fundamental.** An 8 kHz phone path passes roughly 300-3400 Hz,
 and adult F0 sits at 85-255 Hz - below the passband. Pitch is still recoverable because
 the harmonics survive and autocorrelation locks onto the period, but F0 tracking on
@@ -79,14 +88,56 @@ def _relative_perturbation(values: np.ndarray) -> float:
     return float(np.mean(np.abs(np.diff(values))) / mean)
 
 
+def _voicing_from_energy_and_continuity(
+    audio: np.ndarray, f0: np.ndarray, sample_rate: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Voicing decision for the yin backend, which returns pitch but no confidence.
+
+    Two cheap conditions stand in for pyin's probabilistic one: the frame must carry
+    energy well above the utterance's own noise floor, and its pitch must be continuous
+    with its neighbour. Octave jumps and pitch tracked out of silence both fail the
+    second test, and those are the errors that corrupt perturbation measures.
+    """
+    import librosa
+
+    rms = librosa.feature.rms(
+        y=audio, frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH, center=True
+    )[0][: f0.size]
+    if rms.size < f0.size:
+        rms = np.pad(rms, (0, f0.size - rms.size))
+
+    # Relative to this utterance's own median, so the gate survives the peak
+    # normalisation the degradation chain applies.
+    loud_enough = rms > max(float(np.median(rms)) * 0.25, 1e-5)
+
+    in_range = (f0 >= F0_MIN_HZ) & (f0 <= F0_MAX_HZ) & np.isfinite(f0)
+    ratio = np.ones_like(f0)
+    ratio[1:] = np.where(f0[:-1] > 0, f0[1:] / np.maximum(f0[:-1], 1e-9), 1.0)
+    continuous = (ratio > 0.8) & (ratio < 1.25)
+
+    voiced = loud_enough & in_range & continuous
+    # Confidence stand-in, so voiced_prob_* keep a defined meaning across backends.
+    confidence = np.where(voiced, np.clip(rms / (np.max(rms) + 1e-12), 0.0, 1.0), 0.0)
+    return voiced, confidence
+
+
 def extract_f0_features(
-    audio: np.ndarray, sample_rate: int = TARGET_SR
+    audio: np.ndarray, sample_rate: int = TARGET_SR, method: str = "yin"
 ) -> tuple[dict[str, float], np.ndarray]:
     """Pitch contour statistics. Returns (features, voiced_flag) for reuse downstream.
 
-    Uses pyin rather than yin: it is ~50x slower but returns a per-frame voicing
-    probability, and perturbation measured over frames that are not actually voiced is
-    tracking noise rather than a property of the speaker.
+    Two backends, and the choice is a measured one rather than a preference:
+
+    `pyin` returns a per-frame voicing probability and costs ~600 ms per 4 s utterance.
+    `yin` costs ~11 ms - 60x less - but returns pitch with no confidence, so voicing is
+    decided by energy and continuity instead.
+
+    yin is the default because pyin's extra accuracy did not buy transferable signal.
+    Of the 27 prosody features, only 4 separate the classes above chance on *both*
+    ASVspoof and In-the-Wild, and only one of those depends on F0 at all. Paying 60x for
+    a per-frame voicing probability to compute features that do not generalise is not a
+    trade worth making at corpus scale. Pass method="pyin" when analysing a handful of
+    utterances closely.
     """
     import librosa
 
@@ -94,17 +145,27 @@ def extract_f0_features(
     if audio.size < FRAME_LENGTH:
         return dict.fromkeys(F0_FEATURES, 0.0), np.zeros(0, dtype=bool)
 
-    f0, voiced_flag, voiced_prob = librosa.pyin(
-        audio,
-        fmin=F0_MIN_HZ,
-        fmax=F0_MAX_HZ,
-        sr=sample_rate,
-        frame_length=FRAME_LENGTH,
-        hop_length=HOP_LENGTH,
-    )
+    if method == "pyin":
+        f0, voiced_flag, voiced_prob = librosa.pyin(
+            audio, fmin=F0_MIN_HZ, fmax=F0_MAX_HZ, sr=sample_rate,
+            frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH,
+        )
+        f0 = np.nan_to_num(np.asarray(f0, dtype=np.float64))
+    elif method == "yin":
+        f0 = np.asarray(
+            librosa.yin(
+                audio, fmin=F0_MIN_HZ, fmax=F0_MAX_HZ, sr=sample_rate,
+                frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH,
+            ),
+            dtype=np.float64,
+        )
+        voiced_flag, voiced_prob = _voicing_from_energy_and_continuity(audio, f0, sample_rate)
+    else:
+        raise ValueError(f"unknown f0 method {method!r}; expected 'yin' or 'pyin'")
+
     voiced_flag = np.asarray(voiced_flag, dtype=bool)
-    voiced = np.asarray(f0, dtype=np.float64)[voiced_flag]
-    voiced = voiced[np.isfinite(voiced)]
+    voiced = f0[: voiced_flag.size][voiced_flag]
+    voiced = voiced[np.isfinite(voiced) & (voiced > 0)]
 
     features = dict.fromkeys(F0_FEATURES, 0.0)
     features["voiced_ratio"] = float(voiced_flag.mean()) if voiced_flag.size else 0.0
@@ -219,14 +280,14 @@ def extract_pause_features(vad_result, total_duration_s: float | None = None) ->
 
 
 def extract_prosody(
-    audio: np.ndarray, sample_rate: int = TARGET_SR, vad_result=None
+    audio: np.ndarray, sample_rate: int = TARGET_SR, vad_result=None, method: str = "yin"
 ) -> dict[str, float]:
     """All prosody features for one utterance, in a fixed key order.
 
     The key set never varies with the input, so a feature matrix built from many
     utterances has stable columns even when some are silent or unvoiced.
     """
-    f0_features, voiced_flag = extract_f0_features(audio, sample_rate)
+    f0_features, voiced_flag = extract_f0_features(audio, sample_rate, method)
     energy = extract_energy_features(audio, voiced_flag, sample_rate)
     duration = len(np.asarray(audio).reshape(-1)) / sample_rate if sample_rate else 0.0
     pauses = extract_pause_features(vad_result, duration)

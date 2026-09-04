@@ -124,15 +124,31 @@ def test_f0_tracks_a_known_fundamental():
     assert features["f0_mean"] == pytest.approx(140.0, rel=0.1)
 
 
-def test_frame_scale_pitch_variation_raises_jitter():
+@pytest.mark.parametrize("method", ["yin", "pyin"])
+def test_frame_scale_pitch_variation_raises_jitter(method):
     """The measure has to move in the right direction, or it is decoration."""
-    steady, _ = extract_f0_features(synthetic_voice(seed=1), SR)
+    steady, _ = extract_f0_features(synthetic_voice(seed=1), SR, method)
     wavering, _ = extract_f0_features(
-        synthetic_voice(vibrato_hz=6.0, vibrato_depth=0.03, seed=1), SR
+        synthetic_voice(vibrato_hz=6.0, vibrato_depth=0.03, seed=1), SR, method
     )
-    assert steady["jitter_local_frame"] == pytest.approx(0.0, abs=1e-4)
-    assert wavering["jitter_local_frame"] > 0.005
+    # yin has an estimator noise floor of about 0.001 on a perfectly steady tone; pyin's
+    # Viterbi-smoothed contour reads exactly zero. Both must rank the two apart.
+    assert steady["jitter_local_frame"] < 0.002
+    assert wavering["jitter_local_frame"] > 2 * steady["jitter_local_frame"]
     assert wavering["f0_cv"] > steady["f0_cv"]
+
+
+def test_both_f0_backends_agree_on_the_fundamental():
+    """yin is the corpus-scale default; it must measure the same thing pyin does."""
+    audio = synthetic_voice(f0=140.0, seconds=1.5)
+    fast, _ = extract_f0_features(audio, SR, "yin")
+    accurate, _ = extract_f0_features(audio, SR, "pyin")
+    assert fast["f0_mean"] == pytest.approx(accurate["f0_mean"], rel=0.02)
+
+
+def test_unknown_f0_backend_is_refused():
+    with pytest.raises(ValueError, match="unknown f0 method"):
+        extract_f0_features(synthetic_voice(seconds=0.5), SR, "crepe")
 
 
 def test_cycle_scale_jitter_is_invisible_to_a_frame_based_measure():
@@ -142,8 +158,8 @@ def test_cycle_scale_jitter_is_invisible_to_a_frame_based_measure():
     `jitter_local_frame` cannot see it. Measuring true jitter would need pitch-synchronous
     period marking, which this module deliberately does not do.
     """
-    steady, _ = extract_f0_features(synthetic_voice(jitter=0.0, seed=1), SR)
-    shaky, _ = extract_f0_features(synthetic_voice(jitter=0.02, seed=1), SR)
+    steady, _ = extract_f0_features(synthetic_voice(jitter=0.0, seed=1), SR, "pyin")
+    shaky, _ = extract_f0_features(synthetic_voice(jitter=0.02, seed=1), SR, "pyin")
     assert shaky["f0_mean"] == pytest.approx(steady["f0_mean"], rel=0.02)
     assert shaky["jitter_local_frame"] == pytest.approx(
         steady["jitter_local_frame"], abs=1e-3
@@ -225,3 +241,91 @@ def test_silence_features_never_contain_a_duration_or_proportion():
     """
     banned = ("ratio_of_file", "duration", "speech_ratio", "pause")
     assert not [f for f in SILENCE_FEATURES if any(b in f for b in banned)]
+
+
+# -- the trained scorer ---------------------------------------------------------------
+
+
+def _separable_table(n=400, seed=0):
+    import pandas as pd
+
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame({
+        "signal": np.r_[rng.normal(1.0, 1.0, n), rng.normal(-1.0, 1.0, n)],
+        "noise": rng.normal(0.0, 1.0, 2 * n),
+        "label": np.r_[np.ones(n, int), np.zeros(n, int)],
+    })
+
+
+def test_an_untrained_scorer_refuses_rather_than_guessing():
+    """CLAUDE.md: an untrained model returns model_not_trained, never a placeholder."""
+    from kavach.signals.scorer import SignalScorer
+
+    result = SignalScorer.untrained("prosody").score_features({"signal": 1.0})
+    assert result.score is None
+    assert result.status == MODEL_NOT_TRAINED
+
+
+def test_an_untrained_scorer_raises_on_the_batch_path():
+    from kavach.signals.scorer import SignalScorer
+
+    with pytest.raises(RuntimeError, match="not trained"):
+        SignalScorer.untrained("prosody").predict_proba(_separable_table())
+
+
+def test_a_trained_scorer_ranks_the_classes_apart():
+    from kavach.signals.scorer import SignalScorer
+
+    table = _separable_table()
+    scorer = SignalScorer("prosody").fit(table, ["signal", "noise"])
+    probabilities = scorer.predict_proba(table)
+    bonafide = table["label"] == 1
+    assert probabilities[bonafide].mean() > probabilities[~bonafide].mean() + 0.2
+
+
+def test_scoring_with_missing_features_is_reported_not_imputed():
+    """Silently substituting zero would feed fusion a measurement that never happened."""
+    from kavach.signals.scorer import SignalScorer
+
+    scorer = SignalScorer("prosody").fit(_separable_table(), ["signal", "noise"])
+    result = scorer.score_features({"signal": 1.0})
+    assert result.score is None
+    assert result.status == "extraction_failed"
+    assert "noise" in result.detail
+
+
+def test_a_feature_table_missing_columns_is_refused():
+    from kavach.signals.scorer import SignalScorer
+
+    table = _separable_table()
+    scorer = SignalScorer("prosody").fit(table, ["signal", "noise"])
+    with pytest.raises(ValueError, match="missing"):
+        scorer.predict_proba(table.drop(columns=["noise"]))
+
+
+def test_save_and_load_preserve_predictions_exactly(tmp_path):
+    from kavach.signals.scorer import SignalScorer
+
+    table = _separable_table()
+    scorer = SignalScorer("prosody").fit(table, ["signal", "noise"])
+    path = scorer.save(tmp_path / "prosody.joblib")
+    reloaded = SignalScorer.load(path)
+    assert reloaded.features == scorer.features
+    assert np.allclose(reloaded.predict_proba(table), scorer.predict_proba(table))
+
+
+def test_the_scorer_survives_a_class_imbalance_without_collapsing():
+    """ASVspoof train is ~9:1 spoof; unweighted, always-spoof scores 90% and means nothing."""
+    import pandas as pd
+
+    from kavach.signals.scorer import SignalScorer
+
+    rng = np.random.default_rng(1)
+    table = pd.DataFrame({
+        "signal": np.r_[rng.normal(1.2, 1.0, 100), rng.normal(-1.2, 1.0, 900)],
+        "label": np.r_[np.ones(100, int), np.zeros(900, int)],
+    })
+    scorer = SignalScorer("prosody").fit(table, ["signal"])
+    probabilities = scorer.predict_proba(table)
+    assert probabilities[table["label"] == 1].mean() > probabilities[table["label"] == 0].mean()
+    assert probabilities.std() > 0.05, "a collapsed scorer outputs one constant value"

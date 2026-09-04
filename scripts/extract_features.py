@@ -127,7 +127,7 @@ def main() -> int:
     out_dir = Path(args.out).parent if args.out else data_dir() / "processed" / "features"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = Path(args.out) if args.out else (
-        out_dir / f"{args.corpus}_{args.split}_{args.condition}_prosody.parquet"
+        out_dir / f"{args.corpus}_{args.split}_{args.condition}_prosody_yin.parquet"
     )
 
     # A subsample must never overwrite the full extraction it was sanity-checking.
