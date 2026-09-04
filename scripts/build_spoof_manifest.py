@@ -34,8 +34,36 @@ from kavach.data.asvspoof import BONAFIDE_SYSTEM, MANIFEST_COLUMNS, Manifest
 from kavach.utils.paths import data_dir, load_dotenv
 
 # Not an ASVspoof A-code: per_attack_eer keys on A07-A19 and inventing one would corrupt
-# that table. This is a 2024 system and says so.
+# that table. This is a 2024 system and says so. It is only the fallback - the generator
+# records its own name and `spoof_system` prefers that, see below.
 SPOOF_SYSTEM = "XTTS_v2"
+
+
+def spoof_system(generated: pd.DataFrame, default: str = SPOOF_SYSTEM) -> str:
+    """The name the generator recorded for itself, not the one this script prefers.
+
+    This used to be the constant above, unconditionally. Run against the F5-TTS output it
+    would have stamped `XTTS_v2` onto every F5 clone - silently merging the two generators
+    in the one comparison built to keep them apart, and answering "can we detect this one
+    generator" while reading as "can we detect modern cloning". Nothing would have raised;
+    the per-attack table would simply have been wrong.
+
+    A file mixing two generators is refused rather than guessed at: one manifest per
+    generator is the whole point.
+    """
+    if "system_id" not in generated.columns:
+        return default
+    declared = sorted({
+        str(s) for s in generated.loc[generated.label == 0, "system_id"].dropna().unique()
+        if str(s) not in ("", "-")
+    })
+    if not declared:
+        return default
+    if len(declared) > 1:
+        raise SystemExit(
+            f"generated.csv mixes generators {declared}; build one manifest per generator"
+        )
+    return declared[0]
 
 
 def main() -> int:
@@ -65,6 +93,7 @@ def main() -> int:
 
     cloned = sorted(generated.loc[generated.label == 0, "speaker_id"].unique())
     spoofs = generated[generated.label == 0].copy()
+    system = spoof_system(generated)
 
     # Reference clips conditioned the generator, so they cannot also be trials.
     reference_ids: set[str] = set()
@@ -103,7 +132,7 @@ def main() -> int:
         info = sf.info(record.path)
         rows.append({
             "utt_id": record.utt_id, "speaker_id": record.speaker_id,
-            "system_id": SPOOF_SYSTEM, "label": 0, "split": "test",
+            "system_id": system, "label": 0, "split": "test",
             "path": record.path, "duration_s": round(float(info.duration), 4),
         })
     for record in genuine.itertuples(index=False):
@@ -118,7 +147,7 @@ def main() -> int:
 
     counts = manifest.label_counts()
     print(f"speakers          : {len(cloned)} (cloned from ASVspoof {args.split})")
-    print(f"spoof   (XTTS_v2) : {counts['spoof']}")
+    print(f"spoof   ({system}) : {counts['spoof']}")
     print(f"bonafide (genuine): {counts['bonafide']}")
     print(f"duration          : {manifest.total_hours():.2f} h")
     print(f"reference clips excluded from trials: {len(reference_ids)}")
