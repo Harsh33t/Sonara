@@ -42,11 +42,13 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
 
 ### 2. The deliverable describes a one-signal system, and there are three
 
-- [ ] **Regenerate `models_store/reports/EVALUATION.md`.** Built by
-      `scripts/build_eval_report.py`, and it predates Phases 7, 8 and 9 — so the SIH
-      submission omits challenge-response, the semantic layer, Indic, and the Opus
-      finding. Carry the caveats: no calibrated probability for Phases 7 or 8, and **do
-      not quote the Indic 1.000**.
+- [x] **`models_store/reports/EVALUATION.md` regenerated — 12 sections, 179 lines.**
+      Section 9 covers the three signals and states that two of them have no EER because
+      no labelled corpus exists to fit one on. Section 10 is the Opus false positive, with
+      the full narrowband-versus-wideband table. Both are named in section 1, the
+      limitations, which still leads the document. Regenerate any time with
+      `uv run python scripts/build_eval_report.py` — it reads the JSON the runs wrote, so
+      it cannot drift from them.
 - [ ] **Same gap in `docs/console.html`**, the judge-facing evidence page, published as an
       artifact. It still tells the codec-collapse story alone. The new story is three
       independent questions, one of which telephony cannot touch.
