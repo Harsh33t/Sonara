@@ -97,3 +97,34 @@ def test_the_server_never_handles_media():
     assert "receive_text" in source
     assert "receive_bytes" not in source
     assert "MediaStream" not in source
+
+
+# -- telling the second device where to connect ----------------------------------------
+
+
+def test_net_reports_only_addresses_another_device_could_use(client):
+    """A machine has many interfaces and most are useless here: loopback, VirtualBox
+    host-only adapters, Bluetooth PANs, and link-local 169.254 leftovers from interfaces
+    with no lease. Handing those to a demo is how an address gets typed into a phone that
+    was never going to answer, which is exactly what happened once."""
+    body = client.get("/net").json()
+    assert body["status"] == "ok"
+    for address in body["addresses"]:
+        assert not address.startswith("127."), "loopback is not reachable from a phone"
+        assert not address.startswith("169.254."), "link-local means no DHCP lease"
+
+
+def test_the_routable_address_is_listed_first(monkeypatch):
+    """The interface the OS would actually route from, not whichever enumerates first."""
+    from kavach.serving import app as mod
+    addresses = mod._lan_addresses()
+    if len(addresses) > 1:
+        import socket
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("10.255.255.255", 1))
+            assert addresses[0] == probe.getsockname()[0]
+        except OSError:
+            pass
+        finally:
+            probe.close()

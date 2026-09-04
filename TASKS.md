@@ -875,6 +875,29 @@ Two caveats to carry into any number produced from these clips:
 
 ## Live calls — WebRTC, because PSTN costs money
 
+- [x] **The call warns the person being called.** Once the incoming voice sustains
+      ELEVATED or higher, `/call` raises a full-width banner naming what happened, the
+      peak score, and three concrete things to do — do not act on the request, hang up and
+      call back on a number you already have, ask something only the real person knows.
+      Plus a short two-tone chime, deliberately not a siren: this is advice to someone
+      mid-call, and a frightening noise pushes people to hang up on a relative rather than
+      calmly verify. A **Test alert** button exists so the sound is known to work before
+      anyone relies on it.
+- [x] **The alert sticks once raised.** The risk score is recency-weighted, so a caller
+      who says one incriminating thing and then chats normally would otherwise watch the
+      warning quietly vanish at exactly the moment it mattered.
+- [x] **The banner states that Kavach can be wrong**, names the 34% cross-dataset error
+      and the wideband-Opus false-positive regime, and calls itself a prompt to verify
+      rather than an accusation. A real person can fail it.
+- [x] **PC-to-phone joining made survivable.** `GET /net` reports the address the OS would
+      actually route from — filtering loopback, link-local and VirtualBox adapters, which
+      is how a dead address got typed into a phone once — and the page shows it as a join
+      URL with a QR code. The QR degrades to a printed URL offline.
+- [x] **Connection failures are legible.** ICE state is displayed, and a failed connection
+      says "peer-to-peer blocked — try a phone hotspot instead of shared wifi" rather than
+      "not connected", because that is the actual cause on hostel and venue networks.
+
+
 - [x] **`/call` scores a real two-party call**, `docs/call.html` plus `WS /rtc/{room}`
       signalling, 7 tests. Two devices, real network, Opus, real jitter. It scores the
       **incoming** leg, because whether *you* are real is not the question.
