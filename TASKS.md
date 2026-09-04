@@ -898,6 +898,30 @@ Two caveats to carry into any number produced from these clips:
       *described-voice* synthesis and cannot clone a specific person, which is the whole
       attack. IndicF5's terms require cloning only voices you have permission for, so keep
       this scoped to Avi's voice and public corpora.
+
+      **Attempted 2026-08-30 and it does not load on this machine.** Correcting an earlier
+      claim in this file that it was "a checkpoint swap, not a new pipeline" - that was
+      wrong, and access being easy is not the same as integration being easy. Two
+      independent blockers, both in IndicF5's own remote code:
+
+      1. Its `__init__` wraps the vocoder and the DiT in `torch.compile`, which needs
+         Triton. Triton is **not installed and not officially supported on Windows** -
+         confirmed directly: `torch.compile` on a trivial lambda raises `TritonMissing`.
+      2. That `__init__` also builds on CUDA *inside* transformers' meta-device init, so
+         loading dies with "Cannot copy out of meta tensor". Neutralising `torch.compile`
+         to identity does not help, because this failure is independent of it, and neither
+         does `low_cpu_mem_usage=False`, `_fast_init=False`, `device_map="cpu"`, nor an
+         explicit `torch.device("cpu")` context. Tried under transformers 5.16.1 and
+         4.57.6 both.
+
+      Not abandoned, just not cheap. The remote code is cached under
+      `data/cache/huggingface/modules/transformers_modules/ai4bharat/IndicF5/` and could
+      be patched locally to drop `torch.compile` and construct on CPU, or the checkpoint
+      loaded into a plain F5-TTS `DiT` by hand. Budget an afternoon, not ten minutes.
+
+      Side effect of the attempt, and it is a safe one: `.venv-f5` now has
+      **transformers 4.57.6** rather than 5.16.1. F5-TTS was re-verified loading under it,
+      so the working generator is unaffected.
 - [ ] **10** — demo harness + eval report. The SIH deliverable. Needs the clips (have them).
 
 ---
