@@ -763,7 +763,11 @@ uv run python scripts/evaluate.py `
 ## Phases 7–10
 
 - [ ] **7** — active challenge-response (`avi_03` has digit strings for this).
-- [!] **8** — Ollama semantic layer. Needs the Ubuntu server's LAN IP.
+- [ ] **8** — Ollama semantic layer. **Not blocked, just not urgent.** The home Ubuntu
+      server is not always to hand, and it was never required: Ollama runs on the 4070
+      SUPER, where Qwen2.5 7B at Q4 (~4.5 GB) and the detector (2.2 GB) fit in 12 GB
+      together. Same locked stack, different host, so no ASK AVI needed. Use the server
+      when it is available, localhost otherwise.
 - [!] **9** — Indic spoof dataset. Needs AI4Bharat / IndicTTS access.
 - [ ] **10** — demo harness + eval report. The SIH deliverable. Needs the clips (have them).
 
