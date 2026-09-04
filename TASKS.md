@@ -340,12 +340,32 @@ uv run python scripts/evaluate.py `
     0.662. Now a diagnostic. The guarding test banned "duration" and "pause" by name and a
     frame count walked past it; the ban now covers counts, frames, seconds and lengths.
 
-  Result on ASVspoof validation, `codec_unseen`: **44.94% EER, AUC 0.577.** Weak even
-  in-domain. The likely reason is physical — telephony degradation overwrites the original
-  noise floor, so on codec audio these features largely measure *our own codec* rather
-  than the source. A clean-condition comparison is queued to test that rather than assert
-  it; the genuine signal that does show is spectral, bonafide noise floors being less flat
-  than synthetic ones (AUC 0.626 inverted).
+  **On clean audio it is the strongest cross-dataset secondary signal we have. Telephony
+  annihilates it.** The clean-condition comparison was run to test that rather than assert
+  it:
+
+  | evaluation | clean | codec_unseen |
+  | --- | --- | --- |
+  | ASVspoof validation | **14.05%** (AUC 0.941) | 44.94% (AUC 0.577) |
+  | ASVspoof test | 28.36% (AUC 0.794) | 43.27% (AUC 0.606) |
+  | **In-the-Wild test** | **33.28%** (AUC 0.719) | 47.98% (AUC 0.532) |
+
+  33.28% cross-dataset beats speaker consistency (35.55%) and buries prosody (44.66%).
+  The hypothesis it was built on — real rooms have structured noise floors, generators do
+  not — holds, and holds *across corpora*, which nothing else here manages.
+
+  **Why telephony destroys it, measured on real audio.** The degradation chain replaces the
+  source's noise floor with the channel's. On one utterance the non-speech floor moved from
+  −45.6 dBFS to −36.3 dBFS through the harsher path (12 dB SNR added) and barely moved
+  through a gentler one (21 dB). Between the added line noise and the codec's own
+  bandlimiting, the room tone the scorer keys on is largely gone.
+
+  **This is most likely a real-world limit, not a simulation artefact** — a genuine phone
+  call's silence also carries line noise rather than the speaker's room tone. Stated as
+  inference, not measurement: confirming it needs real call recordings. If it holds, silence
+  forensics belongs to a wideband deployment (an app, a VoIP leg with a wideband codec) and
+  not to the 8 kHz telephony case, and no amount of codec-augmented training recovers
+  information the channel has erased.
 - [x] **ECAPA-TDNN speaker consistency — built and measured. The first secondary signal
       that survives a change of corpus.** `src/kavach/signals/speaker.py`.
       Returns `null` with status `no_enrollment` when nothing is enrolled, and refuses an
