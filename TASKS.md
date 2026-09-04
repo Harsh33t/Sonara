@@ -319,10 +319,27 @@ uv run python scripts/evaluate.py `
   upper bound** - the fusion weight was scanned on the same set it is reported on. Phase 4
   must fit fusion weights on validation and re-measure. Reproduce with
   `--save-scores` on `scripts/evaluate.py`.
-- [ ] **Silence forensics.** Operates on VAD-negative frames only; `src/kavach/audio/vad.py`
-      already returns them as a first-class output for exactly this.
-      No blockers — developed and evaluated on VAD-negative frames from the 121,461-utterance
-      ASVspoof corpus, *not* on Avi's clips.
+- [x] **Silence forensics — built, gated, trained. Almost nothing survives on telephony.**
+      `src/kavach/signals/silence.py`. Describes the *character* of the noise floor —
+      level, drift, stationarity, spectral shape, digital-zero fraction — and never how
+      much silence there is.
+
+  Two artefacts had to be removed before it could be measured honestly, and both were
+  caught by measurement rather than reasoning:
+  - **Availability is itself a class signal.** ASVspoof bonafide files have usable
+    non-speech 100% of the time against 44.6% for spoof, AUC 0.78 from that alone. The
+    scorer is therefore trained and evaluated only on rows where it can answer (83.1% of
+    train), and availability is never a feature.
+  - **`silence_frames` was duration in disguise**, and was the strongest feature at AUC
+    0.662. Now a diagnostic. The guarding test banned "duration" and "pause" by name and a
+    frame count walked past it; the ban now covers counts, frames, seconds and lengths.
+
+  Result on ASVspoof validation, `codec_unseen`: **44.94% EER, AUC 0.577.** Weak even
+  in-domain. The likely reason is physical — telephony degradation overwrites the original
+  noise floor, so on codec audio these features largely measure *our own codec* rather
+  than the source. A clean-condition comparison is queued to test that rather than assert
+  it; the genuine signal that does show is spectral, bonafide noise floors being less flat
+  than synthetic ones (AUC 0.626 inverted).
 - [x] **ECAPA-TDNN speaker consistency — built and measured. The first secondary signal
       that survives a change of corpus.** `src/kavach/signals/speaker.py`.
       Returns `null` with status `no_enrollment` when nothing is enrolled, and refuses an
