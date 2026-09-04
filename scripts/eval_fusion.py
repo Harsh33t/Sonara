@@ -161,21 +161,29 @@ def main() -> int:
             print(f"\n(skipping {corpus}:{split} - no artifact scores saved)")
             continue
         labels = table["label"].to_numpy().astype(int)
+        prior = float((labels == 1).mean())
         fused = fusion.predict_proba(table)
-        row = {"set": f"{corpus}:{split}"}
+        # The same scores expressed against this set's own base rate. The ranking is
+        # identical; only what the probability claims about a caller changes.
+        at_prior = fusion.predict_proba(table, prior=prior)
+        row = {"set": f"{corpus}:{split}", "prior": prior}
         row.update({f"artifact_{k}": v for k, v in
                     measure(table["artifact"].to_numpy(), labels, args.bootstrap).items()})
         row.update({f"fused_{k}": v for k, v in measure(fused, labels, args.bootstrap).items()})
         row["ece"] = expected_calibration_error(fused, labels)
+        row["ece_at_prior"] = expected_calibration_error(at_prior, labels)
         rows.append(row)
 
     report = pd.DataFrame(rows)
-    print(f"\n{'set':<22} {'artifact EER':>14} {'fused EER':>14} {'delta':>8} {'ECE':>7}")
-    print("-" * 70)
+    header = (f"{'set':<20} {'prior':>6} {'artifact EER':>13} {'fused EER':>11} "
+              f"{'delta':>7} {'ECE':>7} {'ECE@prior':>10}")
+    print("\n" + header)
+    print("-" * len(header))
     for row in report.itertuples(index=False):
         delta = (row.fused_eer - row.artifact_eer) * 100
-        print(f"{row.set:<22} {row.artifact_eer * 100:13.2f}% {row.fused_eer * 100:13.2f}% "
-              f"{delta:+7.2f} {row.ece:7.4f}")
+        print(f"{row.set:<20} {row.prior:6.3f} {row.artifact_eer * 100:12.2f}% "
+              f"{row.fused_eer * 100:10.2f}% {delta:+7.2f} {row.ece:7.4f} "
+              f"{row.ece_at_prior:10.4f}")
 
     out = models_dir() / "reports" / f"fusion_{args.condition}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -183,6 +191,8 @@ def main() -> int:
     print(f"\nreport: {out}")
     print("Negative delta means fusion helped. Weights came from "
           f"{args.fit_corpus}:{args.fit_split}, which appears in neither row above.")
+    print("ECE@prior reads the same scores against each set's own base rate; EER is "
+          "identical either way, because a prior shift is monotone.")
     return 0
 
 

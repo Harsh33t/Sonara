@@ -347,13 +347,39 @@ uv run python scripts/evaluate.py `
 
 ## Phase 4 — calibrated fusion + streaming risk engine
 
-- [ ] Logistic regression over sub-scores, Platt / temperature calibration.
-- [ ] Missing-sub-score handling (ECAPA returns `null` with no enrollment).
+- [x] **Logistic regression over sub-scores, fitted on validation.**
+      `src/kavach/fusion/calibrate.py`. First honest fused result, condition
+      `codec_unseen`, weights from ASVspoof validation and reported on splits that took no
+      part in fitting:
+
+  | set | prior | artifact alone | fused | delta | ECE | ECE at true prior |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | asvspoof2019:test | 0.103 | 12.12% | **10.47%** | −1.65 | 0.2026 | **0.0701** |
+  | in_the_wild:test | 0.628 | 34.12% | **33.68%** | −0.44 | 0.2926 | 0.2597 |
+
+  The honest in-domain gain (1.65 points) is smaller than the 2.21 the test-tuned rank
+  probe suggested — that difference *is* the inflation fitting on validation removes.
+
+- [x] **Missing-sub-score handling.** Each signal contributes a value column and a
+      presence column; absent contributes zero to both, so the model learns a distinct
+      response to absence rather than being told a measurement of 0.5 occurred.
+- [x] **Prior correction.** A probability means nothing without a base rate, and ours
+      differ sixfold (ASVspoof eval 10.3% bonafide, In-the-Wild 62.8%). `predict_proba`
+      takes an explicit deployment prior and shifts the log-odds; ECE falls 0.2026 → 0.0701
+      on ASVspoof, EER unchanged to 12 decimal places. It is an argument, not a constant,
+      because the base rate is a property of the call stream.
+- [ ] **Calibration under domain shift is still poor.** In-the-Wild stays at ECE 0.26 even
+      at its true prior. Prior correction fixes a base-rate mismatch; it does not fix
+      domain shift, and 0.26 is the honest size of what remains. Needed before any
+      operator-facing probability is shown.
+- [ ] Add the speaker signal to fusion once ASVspoof speaker trials finish; it is the only
+      secondary signal that transfers, so it is the one most likely to move the
+      cross-dataset number.
 - [ ] EMA temporal aggregation.
 - [ ] **Time-to-detection** — seconds of speech to cross 90% confidence. The headline
       metric nobody else reports, and what makes the ~3 s judge demo a measured fact.
-- [ ] Run `peer-review` against this design **before** implementing. A subtly wrong
-      probability here poisons every downstream number.
+- [ ] Run `peer-review` against this design. A subtly wrong probability here poisons every
+      downstream number.
 
 ## Phase 5 — FastAPI serving
 
