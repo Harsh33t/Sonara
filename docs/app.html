@@ -1097,7 +1097,7 @@ img { display: block; max-width: 100%; }
 'use strict';
 
 /* ── Helpers ──────────────────────────────────────────── */
-const $  = id => document.getElementById(id);
+const $  = sel => (typeof sel === 'string' ? (document.getElementById(sel) || document.querySelector(sel)) : sel);
 const qs = (sel, ctx=document) => ctx.querySelector(sel);
 const qsa = (sel, ctx=document) => [...ctx.querySelectorAll(sel)];
 const fmt3 = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(3);
@@ -1763,8 +1763,8 @@ async function loadReport(id) {
 }
 
 /* ── Back button for report ───────────────────────────── */
-$('report-back').addEventListener('click', () => { location.hash='#history'; });
-$('report-back').addEventListener('keydown', e => { if(e.key==='Enter'||e.key===' '){e.preventDefault();location.hash='#history';} });
+$('report-back')?.addEventListener('click', () => { location.hash='#history'; });
+$('report-back')?.addEventListener('keydown', e => { if(e.key==='Enter'||e.key===' '){e.preventDefault();location.hash='#history';} });
 
 /* ── Error boundary ───────────────────────────────────── */
 window.addEventListener('error', e => {
@@ -1775,9 +1775,10 @@ window.addEventListener('unhandledrejection', e => {
 });
 
 /* ── Boot ─────────────────────────────────────────────── */
+try { navigate(location.hash); } catch(e) { console.error('Router boot error:', e); }
 pollHealth();
-// Re-poll health every 60s
-setInterval(pollHealth, 60000);
+// Re-poll health every 10s
+setInterval(pollHealth, 10000);
 // Refresh history every 5s when on that route
 setInterval(() => { if(currentRoute==='history') loadHistory(); }, 5000);
 </script>
