@@ -132,6 +132,10 @@ def main() -> int:
     parser.add_argument("--condition", default="clean", choices=sorted(CONDITIONS))
     parser.add_argument("--manifest", default=None)
     parser.add_argument("--corpus", default="in_the_wild")
+    parser.add_argument("--split-name", default="test",
+                        choices=["train", "validation", "test"],
+                        help="fusion weights are fitted on validation, so that split "
+                             "needs its own speaker scores")
     parser.add_argument("--cache-root", default=None)
     parser.add_argument("--n-enroll", type=int, default=5, help="genuine clips per speaker")
     parser.add_argument("--batch-size", type=int, default=32)
@@ -143,7 +147,7 @@ def main() -> int:
     manifest_path = Path(args.manifest) if args.manifest else (
         data_dir() / "processed" / args.corpus / "manifest.csv"
     )
-    manifest = Manifest.load(manifest_path).for_split("test")
+    manifest = Manifest.load(manifest_path).for_split(args.split_name)
     if args.limit:
         from kavach.training.loop import stratified_subset
 
@@ -162,7 +166,7 @@ def main() -> int:
         ),
     )
 
-    print(f"corpus    : {args.corpus}  ({len(manifest)} utterances)")
+    print(f"corpus    : {args.corpus}:{args.split_name}  ({len(manifest)} utterances)")
     print(f"condition : {args.condition}  pool seed {condition.pool_seed}")
     print(f"enroll    : {args.n_enroll} genuine clips per speaker, excluded from trials\n")
 
@@ -171,7 +175,10 @@ def main() -> int:
 
     out_dir = models_dir() / "reports" / "speaker"
     out_dir.mkdir(parents=True, exist_ok=True)
-    table.to_parquet(out_dir / f"trials_{args.corpus}_{args.condition}.parquet", index=False)
+    suffix = "" if args.split_name == "test" else f"_{args.split_name}"
+    table.to_parquet(
+        out_dir / f"trials_{args.corpus}{suffix}_{args.condition}.parquet", index=False
+    )
 
     print(f"\nspeakers enrolled : {summary['n_speakers']}"
           f"  (skipped {summary['skipped_speakers']} with too few genuine clips)")

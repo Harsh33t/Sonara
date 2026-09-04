@@ -82,8 +82,11 @@ def feature_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | No
     return out
 
 
-def speaker_scores(corpus: str, condition: str) -> pd.DataFrame | None:
-    path = models_dir() / "reports" / "speaker" / f"trials_{corpus}_{condition}.parquet"
+def speaker_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | None:
+    suffix = "" if split == "test" else f"_{split}"
+    path = (
+        models_dir() / "reports" / "speaker" / f"trials_{corpus}{suffix}_{condition}.parquet"
+    )
     if not path.exists():
         return None
     frame = pd.read_parquet(path)
@@ -95,7 +98,7 @@ def assemble(corpus: str, split: str, condition: str, model: str) -> pd.DataFram
     base = artifact_scores(corpus, split, condition, model)
     if base is None:
         return None
-    for extra in (feature_scores(corpus, split, condition), speaker_scores(corpus, condition)):
+    for extra in (feature_scores(corpus, split, condition), speaker_scores(corpus, split, condition)):
         if extra is not None:
             base = base.merge(extra, on="utt_id", how="left")
     for signal in SIGNALS:
