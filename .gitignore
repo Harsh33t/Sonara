@@ -44,3 +44,4 @@ node_modules/
 # transformers; installing it into the main venv would downgrade a verified
 # training environment for the sake of an offline generation tool.
 .venv-tts/
+.venv-f5/
