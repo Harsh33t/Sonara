@@ -246,7 +246,29 @@ Read these before touching the training path.
     `curl -L -C -` against the `resolve/main` URL ran steadily at ~11 MB/s and finished in
     about 12 minutes. If a large HF download looks hung, check *disk* growth rather than
     the process being alive, and fall back to curl.
-14. **`--limit` size estimates were computed against the whole cache directory.**
+14. **ASVspoof 2019 LA separates bonafide from spoof by how much silence a file has.**
+    Measured on the eval split: `speech_ratio` reaches **AUC 0.88** on its own - bonafide
+    files average 0.53, spoof files 0.85. That is stronger than any genuine voice-quality
+    cue in the feature set, and it is a property of how the corpus was assembled, not of
+    how the audio was produced. Ruled out as *our* bug first: the 4 s crop tiles short
+    utterances, but the tiled fraction is nearly identical by class (0.78 spoof vs 0.76
+    bonafide) and the gap persists inside both the tiled and untiled groups.
+    Consequences, both acted on: silence forensics measures the *character* of the noise
+    floor and never its duration or proportion (there is a test forbidding such a
+    feature), and many ASVspoof spoof utterances contain **zero** non-speech, so the
+    silence scorer must return `INSUFFICIENT_AUDIO` rather than a row of zeros that a
+    model would happily read as "spoof".
+15. **Prosody features mostly do not transfer between corpora - measured, not assumed.**
+    Per-feature AUC on 3,000 utterances of each corpus, against a max-corrected shuffled-
+    label band: only **4 of 27** features separate above chance on both ASVspoof and
+    In-the-Wild in the same direction (`rms_std`, `shimmer_db_frame`, `speech_ratio`,
+    `f0_delta_abs_mean`), and the best of them reaches only AUC 0.65. Features that look
+    strong in-domain collapse: `jitter_local_frame` 0.642 -> 0.519, `rms_cv` 0.675 ->
+    0.528, and `f0_cv` 0.637 -> 0.487 actually *inverts*. An earlier note in this session
+    called jitter and f0_cv "the real prosody signal" on the ASVspoof numbers alone; the
+    cross-corpus check refutes that. Treat any single-corpus feature ranking as a
+    hypothesis until it is checked on the other corpus.
+16. **`--limit` size estimates were computed against the whole cache directory.**
     `warm_cache.py` divided the entire directory's bytes by the sampled entry count, so
     re-measuring against an already-warm cache extrapolated 347.9 GB for a cache that is
     actually 2.93 GB. Its `entries/s` was also multiplied by the pool size in
