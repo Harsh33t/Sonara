@@ -291,3 +291,27 @@ def test_degraded_speech_still_has_passband_energy(speech_with_silence):
         speech_with_silence, SR, seed=4
     )
     assert band_energy(result.audio, result.sample_rate, 300.0, 3400.0) > 0.0
+
+
+def test_load_audio_accepts_an_open_stream(tmp_path):
+    """The serving upload path decodes a posted clip in memory, never to disk.
+
+    `str()` on a file object yields its repr rather than a handle, so the stream case has
+    to be recognised explicitly - it silently produced 'unreadable audio' otherwise.
+    """
+    import io as _io
+
+    import numpy as np
+    import soundfile as sf
+
+    from kavach.audio.io import TARGET_SR, load_audio
+
+    tone = (0.2 * np.sin(2 * np.pi * 220 * np.arange(TARGET_SR) / TARGET_SR)).astype("float32")
+    path = tmp_path / "tone.wav"
+    sf.write(path, tone, TARGET_SR)
+
+    from_path, rate_a = load_audio(path)
+    from_stream, rate_b = load_audio(_io.BytesIO(path.read_bytes()))
+
+    assert rate_a == rate_b == TARGET_SR
+    assert np.allclose(from_path, from_stream)

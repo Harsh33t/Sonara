@@ -9,6 +9,7 @@ and it is what the Phase 1 test suite asserts on.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import IO
 
 import numpy as np
 import soundfile as sf
@@ -28,12 +29,19 @@ TELEPHONY_CUTOFF_HZ = 4000.0
 
 
 def load_audio(
-    path: str | Path,
+    path: str | Path | IO[bytes],
     target_sr: int | None = TARGET_SR,
     mono: bool = True,
 ) -> tuple[np.ndarray, int]:
-    """Read any soundfile-supported format as float32. Returns (samples, sample_rate)."""
-    data, sr = sf.read(str(path), dtype="float32", always_2d=True)
+    """Read any soundfile-supported format as float32. Returns (samples, sample_rate).
+
+    Accepts a path or an open binary stream. The stream case is what the serving upload
+    endpoint needs: a posted clip is decoded in memory and never touches disk, which is
+    the storage rule the rest of the system is built to. `str()` on a file object yields
+    its repr rather than a handle, so the two cases cannot share one coercion.
+    """
+    source = path if hasattr(path, "read") else str(path)
+    data, sr = sf.read(source, dtype="float32", always_2d=True)
     audio = data.mean(axis=1) if mono else data
     if target_sr is not None and sr != target_sr:
         audio = resample(audio, sr, target_sr)

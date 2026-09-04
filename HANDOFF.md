@@ -2,56 +2,84 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated 2026-08-28. **Phase 2, task 1b and task 2 are all done.** Two numbers
-> matter now: in-domain held-out telephony EER is **12.12%** (not the matched-channel
-> 4.88%), and **cross-dataset telephony EER on In-the-Wild is 34.12%**, which misses
-> CLAUDE.md's 12-25% target. Phase 3-4 exist to close that gap; 34.12% is the baseline
-> to beat.
+> Last updated 2026-08-29. **Phases 2-3 and the core of Phase 4 are done, and the
+> modern-attack experiment has been run and is negative.** The numbers that matter:
+> in-domain held-out telephony EER **12.12%** (not the matched-channel 4.88%),
+> cross-dataset telephony on In-the-Wild **34.12%**, and fused on clean In-the-Wild
+> **23.03%** — the only figure inside CLAUDE.md's 12-25% band. `codec_augmented` is the
+> production checkpoint; `codec_modern` beats it in-domain (9.15%) and loses to it
+> cross-dataset (37.24%), so 34.12% is still the number to beat.
 
 ## In flight right now
 
-Two jobs are running. Check them before starting anything else.
+Nothing. Both jobs finished on 2026-08-29 and the comparison they existed for has been
+run. See "The modern-attack experiment" below for the result, which is negative.
 
-1. **Training on modern attacks** — `models_store/codec_modern/`, log
-   `train_modern_resumed.log`. Was interrupted by a shutdown at epoch 1 and resumed with
-   `--resume`; `last.pt` carries optimizer, scheduler and history so it continued rather
-   than restarting. Finished when the log shows "best dev EER".
-2. **F5-TTS generation** — queued behind training, writes `data/processed/modern_spoofs_f5/`,
-   log `generate_f5.log`. If training died, this never starts; run it directly:
-   `.venv-f5\Scripts\python.exe scripts\generate_spoofs_f5.py --split test --speakers 25 --per-speaker 60`
-   (set `HF_HOME=D:/kavach/data/cache/huggingface` first).
+- **codec_modern training** — early stopped at epoch 24, **best dev EER 0.31% at epoch 17**,
+  peak VRAM 2.21 GB flat. Two interruptions along the way, both survived by `--resume`:
+  an overnight shutdown at epoch 1, and a host-RAM exhaustion at epoch 13 that read as a
+  CUDA OOM (trap 18). Logs `train_modern.log`, `train_modern_resumed.log`,
+  `train_modern_resumed2.log`.
+- **F5-TTS generation** — 1,500 clips of 25 test speakers in 3,935 s, after the torchcodec
+  wall was cleared by dropping `.venv-f5` to torch 2.8 and uninstalling torchcodec. Manifest
+  and telephony cache both built. Log `generate_f5.log`; the crash that preceded it is
+  preserved at `generate_f5.crash.log`.
 
-Restart either with:
+Be careful reading dev EER on this run. The validation subset carries ~596 bonafide trials,
+so differences of a few hundredths of a point are noise: epoch 17 beat epoch 13 by
+**0.33% -> 0.31%**, which bought seven more epochs of training. Which checkpoint got
+selected is close to arbitrary; the eval numbers, over 71,237 and 31,779 utterances with
+bootstrap CIs, are not.
 
-```powershell
-uv run python scripts/train.py --config configs/train_codec_modern.yaml `
-  --manifest data/processed/asvspoof2019_modern/manifest.csv --workers 12 --resume
-```
+## The modern-attack experiment — a measured negative, and a useful one
 
-### What they are for, and how to read the result
+Ran 2026-08-29. `codec_modern` trains on ASVspoof plus 2,500 XTTS-v2 clones of the train
+speakers; everything else is identical to `codec_augmented`. Both were scored on four sets
+whose only difference is how much each shares with training. Telephony column:
 
-The model trains on ASVspoof plus 2,500 XTTS clones of the **train** speakers. F5-TTS is
-the *held-out generator*: training on XTTS and testing on XTTS would measure "can we
-detect this one generator" while reading as "can we detect modern cloning" — the
-matched-condition mistake task 1b exists to catch, one level up.
+| eval set | shares with training | codec_augmented | codec_modern | change |
+|---|---|---|---|---|
+| XTTS clones | generator + text + corpus | 23.40% | **5.27%** | -77% |
+| F5 clones | text + corpus | 20.00% | **12.60%** | -37% |
+| 2019 attacks A07-A19 | corpus only | 12.12% | **9.15%** | -24% |
+| **In-the-Wild** | **nothing** | **34.12%** | **37.24%** | **+9% WORSE** |
 
-When both finish, compare the new model against `codec_augmented` on the same sets:
+**The gain is monotonic in what each set shares, and the sign flips at the corpus
+boundary.** That is the finding. It is *not* memorisation of the generator or of the 16
+sentences - A07-A19 share neither and still improved 24%. What the three improved sets have
+in common is the ASVspoof recording chain. The extra modern clones made the model a better
+discriminator inside that chain by leaning harder on cues that do not survive a change of
+corpus.
 
-```powershell
-uv run python scripts/evaluate.py `
-  --checkpoint codec_augmented=models_store/codec_augmented/best.pt `
-  --checkpoint codec_modern=models_store/codec_modern/best.pt `
-  --conditions clean codec_unseen
-uv run python scripts/build_spoof_manifest.py --generated data/processed/modern_spoofs_f5
-```
+**`codec_augmented` stays the production checkpoint.** The demo is a cloned voice over a
+phone path on audio from neither corpus - the 34.12% cell - and `codec_modern` loses it
+with non-overlapping CIs. But do not repeat "modern data made it worse": in-domain
+telephony went 12.12% -> 9.15%, and against a generator it never trained on, 20.00% ->
+12.60%. Both are real.
 
-**A prediction is on record in TASKS.md, made before the run:** modern spoofs are only
-~10% of the spoof class (2,500 against 25,300), possibly too thin to move the model. If
-the gain is small, suspect the fraction before the approach.
+**The prediction on record was wrong in an instructive way.** It expected too *little*
+effect from a ~10% modern fraction and said to suspect the fraction if the gain was small.
+The gain was large; it just pointed the wrong way off-corpus. So "generate more modern
+data" is not the indicated lever. Diversity across corpora and recording chains is;
+6,300 more clips of the same 45 ASVspoof speakers would deepen the specialisation.
 
-One thing already gained regardless: 800 dev-speaker clones made validation discriminative
-again. Dev EER opened at 6.00% instead of saturating near 0.33%, so early stopping tracks
-something real — trap 3 addressed rather than tolerated.
+**Two confounds were found and quantified before the numbers existed**, which is why they
+read as caveats rather than excuses. Both are written up in TASKS.md.
+
+- *All clone sets share the same 16 sentences*, training included, so text correlates
+  perfectly with class inside the modern eval sets. This is why the XTTS cell is an upper
+  bound. The 2019 row is what shows it is not the whole story.
+- *F5 audio is hard-clipped* - 0.036% of samples pinned in flat-topped runs, AUC 0.891
+  against genuine, which is trap-14 territory. It survives the SSL front-end's
+  normalisation because that removes scale, not shape. Measured resolution: the telephony
+  chain takes it to **AUC 0.500, exactly chance**, so the `codec_unseen` F5 number is
+  valid and the clean one is not. `codec_augmented` scoring 4.33% on clean F5 against
+  17.07% on clean XTTS is the confound showing itself.
+
+**Eval determinism held.** `codec_augmented` reproduced to the digit on ASVspoof
+(6.38% / 12.12%), In-the-Wild (25.44% / 34.12%) and XTTS clean (17.07%). One cell moved -
+XTTS `codec_unseen` 23.40% against 23.33%, a single trial in 1,500, consistent with
+AMP/cuDNN algorithm selection under different batch composition.
 
 ## Next session focus
 
@@ -184,6 +212,35 @@ shifted one epoch late.
 
 Do not start the frontend under any circumstances until the backend returns real scores.
 
+## Phase 10 - the demo runs, and it misses the clone
+
+Built 2026-08-29: `scripts/demo_call.py` streams a clip through the real pipeline -
+telephony degradation, chunker, VAD, artifact model, saved calibrator, EMA aggregator -
+and prints a per-second risk trajectory with a recommendation. Supporting pieces:
+`scripts/generate_avi_clone.py` (F5 clones of Avi, peak-limited so the clipping confound
+cannot recur), `scripts/fit_chunk_calibrator.py` (chunk EER 5.08%, in-domain ECE 0.061,
+saved to `models_store/calibrators/`), and `src/kavach/eval/chunks.py` (window scoring,
+shared with the time-to-detection harness).
+
+On Avi's voice through `codec_unseen`:
+
+| clip | final risk | peak | verdict | speaker signal |
+|---|---|---|---|---|
+| `avi_03.wav` genuine | 0.045 | 0.438 | NO ACTION (correct) | 0.844 |
+| `AVI_CLONE_00.wav` F5 clone | 0.398 | 0.441 | NO ACTION (**missed**) | 0.822 |
+
+**The clone is not caught.** Its peak is indistinguishable from the genuine clip's, and
+the speaker signal separates them by 0.02 - consistent with ECAPA's measured 46.17% EER on
+telephony. This is the hardest cell in the whole matrix: a third corpus, an unseen channel,
+an unseen generator. It is what 34.12% EER and a 1.0% detection rate look like on one pair
+of clips, and the demo is built to show that rather than hide it.
+
+**Time-to-detection, corrected.** 4.77 s at 90% on clean, 6.42 s on telephony, superseding
+a wrong 15.12 s that came from a speech clock counting overlapping windows four times over.
+Every median sits at the ~5 s floor set by the window plus dwell, which means detection is
+immediate or never - the system does not accumulate confidence over a call. Detection rate
+is the number that matters: 15.8% clean, 1.0% telephony.
+
 ## Context
 
 - Repo: `D:\kavach`, remote `github.com/xOAviOx/kavach` (private). **Not** the OneDrive folder — C: had
@@ -194,7 +251,7 @@ Do not start the frontend under any circumstances until the backend returns real
 - Hardware: RTX 4070 SUPER (12 GB, the binding constraint), i9-14900K, 32 GB RAM.
   Measured training peak so far: **2.21 GB**, flat across 13 epochs, no creep.
 - Environment is verified: `uv run python scripts/doctor.py` → 8/8, including all five
-  ffmpeg telephony encoders. Test suite: **140 passing**, ruff clean.
+  ffmpeg telephony encoders. Test suite: **311 passing**, ruff clean.
 
 ## Progress
 
@@ -366,6 +423,28 @@ Read these before touching the training path.
     actually 2.93 GB. Its `entries/s` was also multiplied by the pool size in
     `--match-eval` mode, an 8x overstatement. Both fixed. The lesson generalises: an
     extrapolation must measure only what the sampling run itself touched.
+18. **A CUDA out-of-memory error can mean host RAM, not VRAM.** Killed a live training run
+    on 2026-08-29 by starting `warm_cache.py --workers 16` beside it while it had 12
+    DataLoader workers. 32 GB of system RAM ran out; because the loader uses
+    `pin_memory=True`, page-locked *host* allocations go through the CUDA driver, so the
+    failure surfaced as `torch.AcceleratorError: CUDA error: out of memory` while the GPU
+    had ~5 GB free. The giveaway is one line below the traceback:
+    `CachingHostAllocator.cpp Warning: Exception in pinned allocator free()`. Read that
+    line before believing the error text, and **never run a many-worker CPU job beside a
+    training run** - HANDOFF's own `--workers 16` was written for a standalone cache warm.
+    Cost was ~6 minutes only because resume support existed: `last.pt` had epoch 12 and
+    `best.pt` was untouched.
+19. **Redirecting Python's stdout to a file block-buffers it, and a silent log looks
+    exactly like a hung job.** The first restart after that crash was alive and healthy but
+    wrote nothing for minutes, because a file is not a tty. Epoch lines are ~70 bytes, so
+    the 8 KB buffer would have hidden roughly a hundred epochs. Launch with `-u` (or
+    `PYTHONUNBUFFERED=1`) whenever the output is redirected. This is trap 2 from the other
+    direction: there the reader buffered, here the writer does.
+20. **`"best dev EER"` appears twice in a training log and only one is the end.** The
+    resume banner prints `best dev EER so far ...` mid-line; completion prints
+    `best dev EER N% at epoch M` at column 0. A queue gate matching the bare substring
+    fired the moment training *resumed* and launched the next job alongside it. Match
+    `^best dev EER`, or better, wait on the process rather than on log text.
 
 ## Open tasks
 
@@ -402,11 +481,16 @@ Read these before touching the training path.
 
 Open ASK AVI items, none currently blocking Phase 2 or 3 scaffolding:
 
-- **Avi's voice recordings** — 3 clips, ~20–30 s each, into `data/samples/avi/`. Needed for
-  ECAPA enrollment (Phase 3) and as the clone source (Phase 10). Each clip must include
-  ~3 s of silence at start and end without stopping the recording — that room tone is the
-  literal input to the silence-forensics scorer. `data/samples/voices_reference.wav` is a
-  public VOiCES clip used as a stand-in; it is not part of any split.
+- ~~**Avi's voice recordings**~~ **DONE 2026-08-29.** Three clips, 36-37 s each, at
+  `data/samples/avi/avi_01-03.wav` (PCM_16 / 16 kHz / mono; 48 kHz AAC sources kept in
+  `raw/`). Room tone is present and measured: 3.4-3.7 s of lead-in, 6.6-8.2 s of
+  non-speech per clip, floor -41 dB with 0.3% exact zeros. Two earlier attempts were
+  wasted because phone recorders gate silence to digital zero - the first re-take
+  measured 97.4% exact zeros at -91 dB with perfect timing. Fixed by disabling Windows
+  audio enhancements and vendor DSP. **Verify a recording by measuring its noise floor,
+  not by trusting that the take followed instructions.** The floor is ~19 dB louder than
+  ASVspoof's because a hostel is not a studio; more realistic, but off-regime for the
+  silence scorer, which is at 44.94% EER anyway.
 - **In-the-Wild dataset** — yes/no on pulling it (~8 GB) for honest cross-dataset EER. The
   §9 target of 12–25% on unseen synthesizers is not credible without a corpus we did not
   train on.
@@ -418,7 +502,7 @@ Open ASK AVI items, none currently blocking Phase 2 or 3 scaffolding:
 ```powershell
 cd D:\kavach
 .\make.ps1 doctor        # environment report, must be 8/8
-.\make.ps1 test          # 140 tests
+.\make.ps1 test          # 311 tests
 uv run python scripts/demo_degrade.py --all          # Phase 1 demo, wavs + spectrograms
 
 # Phase 2 reproduction (both already run; results in models_store/reports/).

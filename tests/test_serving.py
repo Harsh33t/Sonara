@@ -1,0 +1,167 @@
+"""The streaming session, which is what both the upload endpoint and the microphone use.
+
+Scoring incrementally reintroduces every hazard the offline path already solved, in a
+form where nothing raises: a speech clock that double-counts overlapping windows, a
+verdict that follows the current value instead of what the call sustained, and a session
+that would happily produce numbers with no model behind it.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+
+from kavach.audio.io import TARGET_SR
+from kavach.serving.engine import StreamingSession
+
+
+class StubModel(torch.nn.Module):
+    """Returns a scripted logit per call, so a trajectory can be driven exactly."""
+
+    def __init__(self, logits):
+        super().__init__()
+        self.logits = list(logits)
+        self.calls = 0
+        self._p = torch.nn.Parameter(torch.zeros(1))
+
+    def score(self, features):
+        value = self.logits[min(self.calls, len(self.logits) - 1)]
+        self.calls += 1
+        return torch.tensor([value], dtype=torch.float32)
+
+
+class StubCalibrator:
+    """Maps a logit to P(bonafide) with a plain sigmoid; risk is its complement."""
+
+    def predict_proba(self, frame: pd.DataFrame) -> np.ndarray:
+        return 1.0 / (1.0 + np.exp(-frame["artifact"].to_numpy()))
+
+
+def extractor(waveform):
+    return waveform
+
+
+def session(logits, **kwargs):
+    kwargs.setdefault("use_vad", False)
+    return StreamingSession(
+        StubModel(logits), extractor, StubCalibrator(), sample_rate=TARGET_SR, **kwargs
+    )
+
+
+def speech(seconds: float) -> np.ndarray:
+    rng = np.random.default_rng(0)
+    return (0.1 * rng.standard_normal(int(seconds * TARGET_SR))).astype(np.float32)
+
+
+# -- refusing to invent a score --------------------------------------------------------
+
+
+def test_a_session_without_a_model_refuses_to_exist():
+    with pytest.raises(ValueError, match="checkpoint and a fitted calibrator"):
+        StreamingSession(None, extractor, StubCalibrator())
+
+
+def test_a_session_without_a_calibrator_refuses_to_exist():
+    with pytest.raises(ValueError, match="checkpoint and a fitted calibrator"):
+        StreamingSession(StubModel([0.0]), extractor, None)
+
+
+# -- the speech clock ------------------------------------------------------------------
+
+
+def test_the_clock_charges_each_window_only_for_what_it_adds():
+    """Windows overlap by window minus hop. Charging each its whole content counted every
+    second about four times and inflated the latency the demo reports."""
+    s = session([0.0] * 20)
+    results = s.push(speech(10))
+    assert results, "10s of audio should complete several windows"
+    assert results[0].speech_s == pytest.approx(4.0)
+    assert all(r.speech_s == pytest.approx(1.0) for r in results[1:])
+    assert sum(r.speech_s for r in results) <= 10.0 + 1e-6
+
+
+def test_the_clock_never_exceeds_the_audio_pushed():
+    s = session([0.0] * 40)
+    s.push(speech(20))
+    assert s.summary().speech_s <= 20.0 + 1e-6
+
+
+# -- incremental equals whole-file ------------------------------------------------------
+
+
+def test_streaming_in_bursts_matches_one_big_push():
+    """A live socket delivers arbitrary burst sizes; the result must not depend on them."""
+    audio = speech(12)
+    whole = session([1.0, -1.0, 0.5, -0.5, 2.0] * 8)
+    whole.push(audio)
+
+    bursts = session([1.0, -1.0, 0.5, -0.5, 2.0] * 8)
+    for start in range(0, audio.size, 1500):
+        bursts.push(audio[start : start + 1500])
+
+    a = [(r.index, r.smoothed) for r in whole.history]
+    b = [(r.index, r.smoothed) for r in bursts.history]
+    assert a == b
+
+
+# -- the verdict -----------------------------------------------------------------------
+
+
+def test_a_single_high_window_does_not_earn_a_band():
+    """Polarity, since it is easy to invert: a positive logit is P(bonafide) high, so
+    +4 is a calm window and -4 is an alarming one."""
+    s = session([4.0, 4.0, -4.0, 4.0, 4.0, 4.0, 4.0, 4.0])
+    s.push(speech(10))
+    assert s.summary().band == "NO ACTION"
+
+
+def test_sustained_high_risk_earns_elevated():
+    s = session([-3.0] * 40)  # logit -3 -> P(bonafide) 0.047 -> risk 0.95
+    s.push(speech(10))
+    assert s.summary().band in {"ELEVATED", "RECOMMEND VERIFICATION"}
+
+
+def test_a_band_sticks_once_the_evidence_has_happened():
+    """A fraudster who says one incriminating sentence then chats benignly must not walk.
+    An EMA is recency-weighted, so reading the current value would let exactly that pass."""
+    s = session([-4.0] * 6 + [6.0] * 30)
+    s.push(speech(24))
+    bands = [r.band for r in s.history]
+    assert "NO ACTION" != bands[-1], "the earned band must survive a benign tail"
+    assert s.summary().final < 0.5, "the current value should indeed have fallen"
+    assert s.summary().peak > 0.7
+
+
+def test_peak_is_monotonic():
+    s = session([-4.0] * 5 + [6.0] * 20)
+    s.push(speech(18))
+    peaks = [r.peak for r in s.history]
+    assert peaks == sorted(peaks)
+
+
+# -- shape of the output ---------------------------------------------------------------
+
+
+def test_each_chunk_reports_where_it_came_from():
+    s = session([0.0] * 20)
+    results = s.push(speech(8))
+    assert [r.index for r in results] == list(range(len(results)))
+    assert all(r.end_s > 0 for r in results)
+    assert all(0.0 <= r.smoothed <= 1.0 for r in results)
+
+
+def test_a_short_burst_completes_no_window():
+    s = session([0.0] * 4)
+    assert s.push(speech(1.0)) == []
+    assert s.summary().windows == 0
+
+
+def test_flush_scores_the_trailing_remainder():
+    s = session([0.0] * 20)
+    s.push(speech(6.5))
+    before = s.summary().windows
+    tail = s.flush()
+    assert tail is not None
+    assert s.summary().windows == before + 1

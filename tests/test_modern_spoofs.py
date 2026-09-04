@@ -168,3 +168,48 @@ def test_generated_system_ids_are_never_asvspoof_attack_codes(eval_builder, f5_g
 def test_the_two_generators_are_distinguishable_in_the_manifest(eval_builder, f5_generator):
     """Training on one and testing on the other requires telling them apart."""
     assert eval_builder.SPOOF_SYSTEM != f5_generator.SPOOF_SYSTEM
+
+
+def test_the_manifest_takes_the_generator_name_from_the_metadata(eval_builder):
+    """The builder used to stamp its own constant on every row.
+
+    Run against the F5-TTS output that would have relabelled every F5 clone `XTTS_v2` -
+    merging the two generators in the one comparison built to keep them apart, with
+    nothing raising and only the per-attack table quietly wrong. The constants differing
+    is not enough; the builder has to *use* what the generator recorded.
+    """
+    f5 = pd.DataFrame({
+        "utt_id": ["F5_LA_0054_0000", "F5_LA_0054_0001"],
+        "speaker_id": ["LA_0054"] * 2,
+        "label": [0, 0],
+        "system_id": ["F5_TTS", "F5_TTS"],
+    })
+    assert eval_builder.spoof_system(f5) == "F5_TTS"
+
+    xtts = f5.assign(system_id="XTTS_v2")
+    assert eval_builder.spoof_system(xtts) == "XTTS_v2"
+
+
+def test_the_bonafide_controls_do_not_name_the_generator(eval_builder):
+    """generate_spoofs.py writes resampled genuine controls with system_id '-'."""
+    frame = pd.DataFrame({
+        "speaker_id": ["LA_0054"] * 3,
+        "label": [0, 1, 1],
+        "system_id": ["F5_TTS", "-", "-"],
+    })
+    assert eval_builder.spoof_system(frame) == "F5_TTS"
+
+
+def test_a_generated_file_without_a_system_column_falls_back(eval_builder):
+    frame = pd.DataFrame({"speaker_id": ["LA_0054"], "label": [0]})
+    assert eval_builder.spoof_system(frame) == eval_builder.SPOOF_SYSTEM
+
+
+def test_a_file_mixing_two_generators_is_refused_rather_than_guessed(eval_builder):
+    frame = pd.DataFrame({
+        "speaker_id": ["LA_0054"] * 2,
+        "label": [0, 0],
+        "system_id": ["XTTS_v2", "F5_TTS"],
+    })
+    with pytest.raises(SystemExit, match="mixes generators"):
+        eval_builder.spoof_system(frame)
