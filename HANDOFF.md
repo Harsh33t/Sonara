@@ -8,6 +8,41 @@
 > CLAUDE.md's 12-25% target. Phase 3-4 exist to close that gap; 34.12% is the baseline
 > to beat.
 
+## In flight as of 2026-08-29
+
+Two runs were left going deliberately and finish on their own. Check them first.
+
+1. **Training on modern attacks** — `models_store/codec_modern/`, log at
+   `train_modern.log`. Manifest `data/processed/asvspoof2019_modern/manifest.csv`
+   (INTEGRITY: PASS). Same recipe as `codec_augmented`, only the data differs, so the
+   comparison is controlled. If `best.pt` exists and the log ends with "best dev EER", it
+   finished.
+2. **F5-TTS generation** — queued behind training, writes
+   `data/processed/modern_spoofs_f5/`, log at `generate_f5.log`. This is the *held-out
+   generator*: the model trains on XTTS and must be tested on something else, or the
+   result measures "can we detect this one generator" while reading as "can we detect
+   modern cloning".
+
+**Then run the comparison** — the new model against 2019 attacks, XTTS, F5-TTS and
+In-the-Wild, versus `codec_augmented` on the same sets:
+
+```powershell
+uv run python scripts/evaluate.py `
+  --checkpoint codec_augmented=models_store/codec_augmented/best.pt `
+  --checkpoint codec_modern=models_store/codec_modern/best.pt `
+  --conditions clean codec_unseen
+uv run python scripts/build_spoof_manifest.py --generated data/processed/modern_spoofs_f5
+```
+
+A prediction is on record in TASKS.md before the result: modern spoofs are only ~10% of
+the spoof class (2,500 against 25,300), which may be too thin to move the model. If the
+gain is small, suspect the fraction before the approach.
+
+One thing already gained regardless: adding 800 dev-speaker clones made validation
+discriminative again. Dev EER opened at 6.00% instead of saturating near 0.33%, so early
+stopping tracks something real for the first time - that is trap 3 addressed, not worked
+around.
+
 ## Next session focus
 
 > The granular checklist lives in [TASKS.md](TASKS.md) — start there for *what to do*.
