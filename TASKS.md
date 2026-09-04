@@ -938,6 +938,35 @@ Two caveats to carry into any number produced from these clips:
       identical interface to the F5-TTS already working in `.venv-f5`. Indic generation is
       therefore a checkpoint swap in `generate_spoofs_f5.py`, not a new pipeline.
       Access verified 2026-08-30 with `HF_TOKEN` in `.env` (untracked).
+
+      **UPDATE — it works, via the checkpoint rather than their wrapper.**
+      `scripts/generate_spoofs_indic.py` loads IndicF5's weights into a plain f5_tts DiT
+      and skips `INF5Model` entirely. Two fixes were needed and both were silent failures:
+      strip the `_orig_mod.` that `torch.compile` bakes into saved keys, and **force
+      float32** — f5_tts casts to float16 on any CUDA device of capability 7+, IndicF5's
+      weights go to NaN there, and `sf.write` clamps NaN to a valid wav full of
+      full-scale noise. Measured: fp16 gives rms NaN / peak NaN / all-finite False; fp32
+      gives rms −22.2 dB / peak 0.618. The script now refuses to write non-finite samples.
+
+      **First cross-lingual result, and it is not a measurement.** 12 Hindi clones of Avi
+      (cross-lingual: English reference, Hindi output) against genuine human Indic speech:
+
+      | audio | risk |
+      | --- | --- |
+      | genuine Punjabi, human | 0.011 |
+      | genuine Marathi, human | 0.305 |
+      | Hindi clones of Avi, IndicF5 | **1.000, all 12** |
+
+      The reassuring part: the detector is **not** simply flagging Indic language, which
+      was the failure to fear — genuine Indic speech scores low, and a model that flagged
+      every Hindi speaker would be the accent-false-positive harm CLAUDE.md names.
+
+      The unreassuring part: **1.000 exactly, twelve times, is saturation, not skill.**
+      n=2 genuine against n=12 spoof, different speakers, different languages, different
+      recording chains, one generator — that is suggestive and it is not an EER. A real
+      number needs genuine Hindi from the same chain as the clones, in quantity, and a
+      check that IndicF5 leaves no trivially separable artefact of its own, the way F5's
+      clipping did. Do not quote 1.000.
       **Not** `ai4bharat/indic-parler-tts`: 21 languages and Apache 2.0, but it is
       *described-voice* synthesis and cannot clone a specific person, which is the whole
       attack. IndicF5's terms require cloning only voices you have permission for, so keep
