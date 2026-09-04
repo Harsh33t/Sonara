@@ -229,3 +229,66 @@ def test_saved_standardisation_round_trips(tmp_path):
     reloaded = ScoreFusion.load(fusion.save(tmp_path / "f.joblib"))
     assert reloaded.standardisation == fusion.standardisation
     assert np.allclose(reloaded.predict_proba(frame), fusion.predict_proba(frame))
+
+
+# -- deployment prior -----------------------------------------------------------------
+#
+# A probability only means something against a base rate, and ours differ by a factor of
+# six between corpora: ASVspoof eval is 10.3% bonafide, In-the-Wild 62.8%. Calibrating for
+# one makes the other badly wrong, while leaving the ranking untouched.
+
+
+def fitted_fusion(prior=0.15, n=6000, seed=0):
+    rng = np.random.default_rng(seed)
+    labels = (rng.random(n) < prior).astype(int)
+    artifact = -12.0 + 7.0 * labels + rng.normal(0, 5.0, n)
+    return ScoreFusion(["artifact"]).fit(
+        pd.DataFrame({"artifact": artifact, "label": labels})
+    ), pd.DataFrame({"artifact": artifact, "label": labels})
+
+
+def test_a_prior_shift_never_changes_the_ranking():
+    """It is a monotone offset in log-odds, so EER must be identical."""
+    fusion, frame = fitted_fusion()
+    labels = frame.label.to_numpy()
+    base = fusion.predict_proba(frame)
+    shifted = fusion.predict_proba(frame, prior=0.9)
+    assert eer_of(shifted, labels) == pytest.approx(eer_of(base, labels), abs=1e-12)
+
+
+def test_supplying_the_true_prior_improves_calibration():
+    fusion, frame = fitted_fusion(prior=0.15)
+    labels = frame.label.to_numpy()
+    true_prior = float(labels.mean())
+    assert expected_calibration_error(
+        fusion.predict_proba(frame, prior=true_prior), labels
+    ) < expected_calibration_error(fusion.predict_proba(frame), labels)
+
+
+def test_a_higher_prior_raises_every_probability():
+    fusion, frame = fitted_fusion()
+    low = fusion.predict_proba(frame, prior=0.05)
+    high = fusion.predict_proba(frame, prior=0.80)
+    assert (high > low).all()
+
+
+@pytest.mark.parametrize("bad", [0.0, 1.0, -0.2, 1.5])
+def test_an_impossible_prior_is_refused(bad):
+    fusion, frame = fitted_fusion()
+    with pytest.raises(ValueError, match="strictly between 0 and 1"):
+        fusion.predict_proba(frame, prior=bad)
+
+
+def test_balanced_weighting_records_an_even_fitted_prior():
+    """class_weight='balanced' expresses probabilities against 0.5, not the split's rate."""
+    fusion, _ = fitted_fusion(prior=0.1)
+    assert fusion.fitted_prior == 0.5
+
+
+def test_fitted_prior_survives_a_save_and_load(tmp_path):
+    fusion, frame = fitted_fusion()
+    reloaded = ScoreFusion.load(fusion.save(tmp_path / "f.joblib"))
+    assert reloaded.fitted_prior == fusion.fitted_prior
+    assert np.allclose(
+        reloaded.predict_proba(frame, prior=0.3), fusion.predict_proba(frame, prior=0.3)
+    )
