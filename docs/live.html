@@ -80,6 +80,38 @@
   .err { color:var(--critical); }
   footer { margin-top:28px; font-family:var(--mono); font-size:11px; color:var(--muted); }
   a { color:var(--accent); }
+
+  #challengeCard { margin-top:26px; background:var(--panel); border:1px solid var(--line);
+                   border-radius:6px; overflow:hidden; }
+  .chead { display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+           justify-content:space-between; padding:14px 16px; background:var(--panel-2);
+           border-bottom:1px solid var(--line); }
+  .ctitle { font-family:var(--display); font-weight:600; font-size:15px; color:#E2ECF3; }
+  .csub { font-size:12.5px; color:var(--muted); max-width:56ch; margin-top:3px; }
+  .cbody { padding:16px; border-bottom:1px solid var(--line); }
+  .prompt { font-family:var(--mono); font-size:19px; color:#DFF4F8; letter-spacing:.02em;
+            padding:14px 16px; background:rgba(91,200,214,.07);
+            border:1px solid rgba(91,200,214,.3); border-radius:4px; }
+  .chint { font-size:12.5px; color:var(--muted); margin:11px 0 13px; }
+  .chint em { color:var(--ink-dim); font-style:normal; }
+  .crow { display:flex; gap:12px; align-items:center; }
+  .ctimer { font-family:var(--mono); font-size:12px; color:var(--muted);
+            font-variant-numeric:tabular-nums; }
+  .cresult { padding:15px 16px; border-bottom:1px solid var(--line); }
+  .cverdict { font-family:var(--mono); font-size:13px; letter-spacing:.08em;
+              text-transform:uppercase; display:inline-block; padding:6px 12px;
+              border-radius:3px; border:1px solid currentColor; }
+  .cmetrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+              gap:14px; margin-top:14px; }
+  .cmetrics div span { display:block; font-family:var(--mono); font-size:10px;
+                       letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
+  .cmetrics div b { font-family:var(--mono); font-size:17px; font-weight:500;
+                    font-variant-numeric:tabular-nums; color:var(--ink); }
+  .creasons { margin:13px 0 0; padding-left:18px; color:var(--elevated); font-size:12.5px; }
+  .creasons:empty { display:none; }
+  .cnote { padding:12px 16px; background:var(--panel-2); font-size:12.5px;
+           color:var(--muted); }
+  .cnote b { color:var(--ink-dim); }
   @media (prefers-reduced-motion:reduce){ *{transition:none!important} }
 </style>
 </head>
@@ -123,6 +155,47 @@
       <b>Kavach recommends verification and never rejects a caller.</b>
     </div>
   </div>
+
+
+  <section id="challengeCard">
+    <div class="chead">
+      <div>
+        <div class="ctitle">Active verification</div>
+        <div class="csub">When the audio will not settle it, ask the caller something a
+          clone cannot answer in time.</div>
+      </div>
+      <button class="act" id="issue">Issue challenge</button>
+    </div>
+
+    <div class="cbody" id="cbody" hidden>
+      <div class="prompt" id="prompt"></div>
+      <div class="chint" id="chint">
+        The prompt is spoken aloud and recording starts just after it ends, which is what
+        a real line does &mdash; <em>the caller never sees the digits</em>. Response latency
+        is measured from that moment. <em>Use headphones</em>, or the microphone records the
+        prompt from your speakers and every answer contains the digits already.
+      </div>
+      <div class="crow">
+        <button class="act" id="speak" disabled>Speak prompt &amp; listen</button>
+        <button class="act" id="rec" disabled>Record manually</button>
+        <span class="ctimer" id="ctimer">idle</span>
+      </div>
+    </div>
+
+    <div class="cresult" id="cresult" hidden>
+      <div class="cverdict" id="cverdict"></div>
+      <div class="cmetrics" id="cmetrics"></div>
+      <ul class="creasons" id="creasons"></ul>
+    </div>
+
+    <div class="cnote">
+      A pre-rendered clone cannot answer at all; a live synthesis pipeline answers
+      correctly but late. <b>Real-time voice conversion answers correctly and quickly, and
+      this does not catch it</b> &mdash; only the passive score speaks to that case.
+      The verdict is a documented rule, not a calibrated probability: no labelled corpus of
+      attacked challenge responses exists to fit one on.
+    </div>
+  </section>
 
   <footer>Raw audio is never stored. Features and scores only.</footer>
 </div>
@@ -262,6 +335,156 @@ function stopMic() {
   $("mic").textContent = "Start microphone";
   $("mic").classList.remove("stop");
   if ($("source").textContent === "listening…") $("source").textContent = "stopped";
+}
+
+// ---------- active challenge ----------
+// The answer is recorded, encoded as a wav in the page and posted. Onset latency is
+// measured server-side from the start of that recording, which is why the operator is
+// told to start it as they finish reading the prompt.
+let challengeId = null, cRec = null, cCtx = null, cNode = null, cStream = null;
+let cBuffers = [], cRate = 16000, cStarted = 0, cTick = null;
+
+function wavBytes(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) view.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true); view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true); str(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  let o = 44;
+  for (let i = 0; i < samples.length; i++, o += 2) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7FFF, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+$("issue").addEventListener("click", async () => {
+  try {
+    const r = await fetch("/challenge?kind=digits&length=5", { method: "POST" });
+    const j = await r.json();
+    if (j.status !== "ok") { $("prompt").textContent = j.detail || j.status; return; }
+    challengeId = j.challenge_id;
+    $("prompt").textContent = j.prompt;
+    $("cbody").hidden = false;
+    $("cresult").hidden = true;
+    $("rec").disabled = false;
+    $("speak").disabled = false;
+    $("issue").textContent = "New challenge";
+    $("ctimer").textContent = "idle";
+  } catch (e) {
+    $("prompt").innerHTML = `<span class="err">could not reach the server</span>`;
+  }
+});
+
+// Speak the prompt, then start listening the moment it ends. This is the real flow - a
+// line reads the challenge to the caller, who never sees it - and it removes the manual
+// timing seam, where a late click made a genuine caller look slow.
+$("speak").addEventListener("click", () => {
+  if (!("speechSynthesis" in window)) {
+    $("ctimer").innerHTML = `<span class="err">this browser cannot speak; use manual</span>`;
+    return;
+  }
+  const text = $("prompt").textContent;
+  $("speak").disabled = true;
+  $("rec").disabled = true;
+  $("ctimer").textContent = "speaking the prompt…";
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 0.95;
+  utterance.onend = () => {
+    // A guard gap before listening. onend fires when synthesis finishes, not when the
+    // last sample has left the speaker and the room has stopped ringing - and echo
+    // cancellation is off by design, so without this the microphone records the tail of
+    // the prompt and the digits are in the answer before the caller says anything.
+    $("ctimer").textContent = "listening in a moment…";
+    setTimeout(() => { $("rec").disabled = false; $("rec").click(); }, 450);
+  };
+  utterance.onerror = () => {
+    $("ctimer").innerHTML = `<span class="err">speech failed; use manual</span>`;
+    $("rec").disabled = false;
+  };
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
+});
+
+$("rec").addEventListener("click", async () => {
+  if (cRec) { await stopAnswer(); return; }
+  try {
+    cStream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (e) {
+    $("ctimer").innerHTML = `<span class="err">microphone blocked</span>`;
+    return;
+  }
+  cCtx = new (window.AudioContext || window.webkitAudioContext)();
+  cRate = cCtx.sampleRate;
+  cBuffers = [];
+  const src = cCtx.createMediaStreamSource(cStream);
+  cNode = cCtx.createScriptProcessor(4096, 1, 1);
+  cNode.onaudioprocess = (ev) => cBuffers.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  src.connect(cNode); cNode.connect(cCtx.destination);
+  cRec = true; cStarted = performance.now();
+  $("rec").textContent = "Stop and verify";
+  $("rec").classList.add("stop");
+  cTick = setInterval(() => {
+    $("ctimer").textContent = `recording ${((performance.now() - cStarted) / 1000).toFixed(1)}s`;
+  }, 100);
+});
+
+async function stopAnswer() {
+  clearInterval(cTick);
+  if (cNode) { cNode.disconnect(); cNode = null; }
+  if (cStream) { cStream.getTracks().forEach((t) => t.stop()); cStream = null; }
+  if (cCtx) { await cCtx.close(); cCtx = null; }
+  cRec = false;
+  $("rec").textContent = "Record answer";
+  $("rec").classList.remove("stop");
+  $("rec").disabled = true;
+  $("speak").disabled = false;
+  $("ctimer").textContent = "scoring…";
+
+  const total = cBuffers.reduce((n, b) => n + b.length, 0);
+  const flat = new Float32Array(total);
+  let o = 0;
+  for (const b of cBuffers) { flat.set(b, o); o += b.length; }
+  if (total < cRate * 0.5) { $("ctimer").textContent = "too short to score"; return; }
+
+  const body = new FormData();
+  body.append("challenge_id", challengeId);
+  body.append("file", wavBytes(flat, cRate), "answer.wav");
+  try {
+    const j = await (await fetch("/challenge/verify", { method: "POST", body })).json();
+    showChallenge(j);
+  } catch (e) {
+    $("ctimer").innerHTML = `<span class="err">verification failed</span>`;
+  }
+}
+
+const CVERDICT = { PASSED: "ok", SUSPICIOUS: "warn", FAILED: "crit" };
+function showChallenge(j) {
+  $("ctimer").textContent = "done";
+  $("cresult").hidden = false;
+  if (j.status !== "ok") {
+    $("cverdict").className = "cverdict crit";
+    $("cverdict").textContent = j.status;
+    $("cmetrics").innerHTML = "";
+    $("creasons").innerHTML = `<li>${j.detail || ""}</li>`;
+    return;
+  }
+  $("cverdict").className = "cverdict " + (CVERDICT[j.verdict] || "ok");
+  $("cverdict").textContent = j.verdict;
+  const onset = j.onset_s === null ? "no speech" : `${j.onset_s.toFixed(2)}s`;
+  const passive = j.passive_risk === null ? "unavailable" : j.passive_risk.toFixed(3);
+  $("cmetrics").innerHTML = `
+    <div><span>content</span><b>${(j.content_score * 100).toFixed(0)}%</b></div>
+    <div><span>response latency</span><b>${onset}</b></div>
+    <div><span>passive risk</span><b>${passive}</b></div>
+    <div><span>heard</span><b>${j.heard || "&mdash;"}</b></div>`;
+  $("creasons").innerHTML = (j.reasons || []).map((r) => `<li>${r}</li>`).join("");
 }
 
 draw();

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kavach Operator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ground:#080C11; --panel:#101822; --panel-2:#16202C; --panel-3:#1B2733;
+    --line:#1E2B37; --ink:#C4D2DD; --ink-dim:#93A8B8; --muted:#6C8394;
+    --accent:#5BC8D6; --safe:#58B47C; --elevated:#D99A3C; --critical:#CF5C52;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+    --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --display:"Archivo","IBM Plex Sans",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink); font-family:var(--sans);
+         font-size:14px; line-height:1.5; }
+  .wrap { max-width:1280px; margin:0 auto; padding:0 20px 60px; }
+
+  header { display:flex; flex-wrap:wrap; gap:16px 30px; align-items:center;
+           justify-content:space-between; padding:20px 0 14px;
+           border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:baseline; gap:11px; }
+  h1 { font-family:var(--display); font-weight:700; font-size:22px; margin:0;
+       letter-spacing:-.015em; color:#E8F1F7; }
+  .tag { font-family:var(--mono); font-size:11px; letter-spacing:.08em;
+         text-transform:uppercase; color:var(--accent); }
+  .tallies { display:flex; gap:20px; font-family:var(--mono); font-size:11.5px; }
+  .tally b { display:block; font-size:19px; font-weight:500; margin-top:2px;
+             font-variant-numeric:tabular-nums; }
+  .tally span { color:var(--muted); letter-spacing:.07em; text-transform:uppercase;
+                font-size:10px; }
+  nav { margin:16px 0 22px; display:flex; gap:8px; font-family:var(--mono); font-size:11.5px; }
+  nav a { color:var(--ink-dim); text-decoration:none; border:1px solid var(--line);
+          border-radius:3px; padding:6px 12px; }
+  nav a:hover { border-color:var(--accent); color:var(--ink); }
+  nav a.here { border-color:var(--accent); background:rgba(91,200,214,.12); color:#DFF4F8; }
+
+  .grid { display:grid; grid-template-columns:300px 1fr; gap:18px; align-items:start; }
+  @media (max-width:900px){ .grid { grid-template-columns:1fr; } }
+
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:6px;
+          overflow:hidden; }
+  .card h2 { font-family:var(--display); font-size:13px; font-weight:600; margin:0;
+             padding:11px 14px; background:var(--panel-2);
+             border-bottom:1px solid var(--line); color:#E2ECF3;
+             letter-spacing:.01em; }
+
+  .calls { max-height:560px; overflow-y:auto; }
+  .call { display:block; width:100%; text-align:left; background:transparent;
+          border:none; border-bottom:1px solid var(--line); padding:11px 14px;
+          cursor:pointer; color:var(--ink); font-family:var(--sans); font-size:13px; }
+  .call:hover { background:var(--panel-2); }
+  .call.sel { background:var(--panel-3); box-shadow:inset 2px 0 0 var(--accent); }
+  .call:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .call .top { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+  .call .lbl { font-family:var(--mono); font-size:12px; color:var(--ink);
+               overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .call .when { font-family:var(--mono); font-size:10.5px; color:var(--muted); flex:none; }
+  .call .bot { display:flex; justify-content:space-between; margin-top:5px; align-items:center; }
+  .risk { font-family:var(--mono); font-size:11px; color:var(--muted);
+          font-variant-numeric:tabular-nums; }
+  .empty { padding:22px 14px; color:var(--muted); font-size:13px; }
+
+  .pill { font-family:var(--mono); font-size:9.5px; letter-spacing:.08em;
+          text-transform:uppercase; padding:3px 7px; border-radius:3px;
+          border:1px solid currentColor; white-space:nowrap; }
+  .ok{color:var(--safe)} .warn{color:var(--elevated)} .crit{color:var(--critical)}
+  .off{color:var(--muted)}
+
+  .signals { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr));
+             gap:1px; background:var(--line); }
+  .sig { background:var(--panel); padding:14px; }
+  .sig .name { font-family:var(--mono); font-size:10px; letter-spacing:.09em;
+               text-transform:uppercase; color:var(--muted); }
+  .sig .val { font-family:var(--mono); font-size:22px; font-weight:500; margin:7px 0 6px;
+              font-variant-numeric:tabular-nums; }
+  .sig .sub { font-size:12px; color:var(--muted); }
+  .sig .sub em { color:var(--ink-dim); font-style:normal; }
+
+  .detail { padding:14px; border-top:1px solid var(--line); }
+  .detail dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:0;
+               font-size:12.5px; }
+  .detail dt { font-family:var(--mono); font-size:10.5px; letter-spacing:.07em;
+               text-transform:uppercase; color:var(--muted); }
+  .detail dd { margin:0; color:var(--ink-dim); }
+  .ev { font-family:var(--mono); font-size:11px; color:var(--elevated); }
+
+  /* the decision surface */
+  .transfer { margin-top:18px; border:1px solid var(--line); border-radius:6px;
+              background:var(--panel); overflow:hidden; }
+  .thead { padding:11px 14px; background:var(--panel-2); border-bottom:1px solid var(--line);
+           display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .thead .t { font-family:var(--display); font-size:13px; font-weight:600; color:#E2ECF3; }
+  .thead .sim { font-family:var(--mono); font-size:10px; letter-spacing:.08em;
+                text-transform:uppercase; color:var(--muted);
+                border:1px solid var(--line); border-radius:3px; padding:3px 8px; }
+  .tbody { padding:16px; display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:700px){ .tbody { grid-template-columns:1fr; } }
+  .amount { font-family:var(--mono); font-size:30px; font-weight:500; color:#E8F1F7;
+            font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+  .to { font-size:13px; color:var(--ink-dim); margin-top:5px; }
+  .to b { color:var(--ink); font-weight:600; }
+  .rec { border-left:2px solid var(--elevated); padding-left:14px; }
+  .rec .head { font-family:var(--mono); font-size:11px; letter-spacing:.08em;
+               text-transform:uppercase; color:var(--elevated); }
+  .rec p { margin:8px 0 0; font-size:13px; color:var(--ink-dim); }
+  .actions { padding:0 16px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .btn { font-family:var(--mono); font-size:12px; letter-spacing:.04em; cursor:pointer;
+         border-radius:3px; padding:9px 16px; border:1px solid var(--line);
+         background:transparent; color:var(--ink-dim); }
+  .btn.primary { border-color:var(--accent); background:rgba(91,200,214,.13); color:#DFF4F8; }
+  .btn:hover { border-color:var(--accent); color:var(--ink); }
+  .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .whyno { padding:0 16px 16px; font-size:12.5px; color:var(--muted); max-width:78ch; }
+  .whyno b { color:var(--ink-dim); }
+  .flash { margin:0 16px 16px; padding:10px 13px; border-radius:4px; font-size:13px;
+           background:rgba(91,200,214,.10); border:1px solid rgba(91,200,214,.35);
+           color:var(--ink-dim); }
+  footer { margin-top:26px; font-family:var(--mono); font-size:11px; color:var(--muted); }
+  @media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><h1>Kavach</h1><span class="tag">Operator console</span></div>
+    <div class="tallies" id="tallies"></div>
+  </header>
+
+  <nav>
+    <a class="here" href="/ops">Operator</a>
+    <a href="/">Live analysis</a>
+    <a href="/static/console.html">Evidence</a>
+  </nav>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Recent calls</h2>
+      <div class="calls" id="calls"><div class="empty">loading…</div></div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2 id="detailTitle">No call selected</h2>
+        <div class="signals" id="signals"></div>
+        <div class="detail" id="detail"></div>
+      </div>
+
+      <div class="transfer">
+        <div class="thead">
+          <span class="t">Pending transfer</span>
+          <span class="sim">simulated &mdash; no payment system is connected</span>
+        </div>
+        <div class="tbody">
+          <div>
+            <div class="amount">&#8377;50,000</div>
+            <div class="to">to <b>Rahul Sharma</b> &middot; HDFC ••••4417<br>
+              requested by phone, caller identified as <b>Avi</b></div>
+          </div>
+          <div class="rec" id="rec">
+            <div class="head" id="recHead">No call selected</div>
+            <p id="recBody">Pick a call on the left to see what Kavach recommends.</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="verify">Request verification</button>
+          <button class="btn" id="proceed">Proceed with transfer</button>
+        </div>
+        <div class="flash" id="flash" hidden></div>
+        <div class="whyno">
+          <b>There is no reject button, and that is deliberate.</b> Cross-dataset error on
+          telephony is 34.12%, so a confident automatic block would be wrong often &mdash;
+          and being wrong means refusing a real person over their own voice. Kavach hands a
+          recommendation to a human who can still say yes.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>Features and scores only. Raw call audio is never stored, and transcripts are
+    dropped unless retention is explicitly enabled.</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const CLS = { "NO ACTION":"ok", "ELEVATED":"warn", "RECOMMEND VERIFICATION":"crit",
+              "PASSED":"ok", "SUSPICIOUS":"warn", "FAILED":"crit", "INVALID":"off",
+              "none":"ok", "notable":"warn", "elevated":"warn", "high":"crit" };
+let calls = [], selected = null;
+
+const cls = (v) => CLS[v] || "off";
+const when = (t) => new Date(t * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+
+async function load() {
+  try {
+    const j = await (await fetch("/calls?limit=50")).json();
+    calls = j.calls || [];
+    $("tallies").innerHTML = Object.entries(j.counts || {}).map(([band, n]) =>
+      `<div class="tally"><span>${band.toLowerCase()}</span><b class="${cls(band)}">${n}</b></div>`
+    ).join("") || `<div class="tally"><span>calls</span><b>0</b></div>`;
+    render();
+  } catch (e) {
+    $("calls").innerHTML = `<div class="empty">server unreachable</div>`;
+  }
+}
+
+function render() {
+  if (!calls.length) {
+    $("calls").innerHTML = `<div class="empty">No calls yet. Score one on the
+      <a href="/">live analysis</a> page and it will appear here.</div>`;
+    return;
+  }
+  $("calls").innerHTML = calls.map((c) => `
+    <button class="call ${selected === c.id ? "sel" : ""}" data-id="${c.id}">
+      <div class="top">
+        <span class="lbl">${c.label || c.id}</span>
+        <span class="when">${when(c.started_at)}</span>
+      </div>
+      <div class="bot">
+        <span class="risk">peak ${c.peak_risk === null ? "—" : c.peak_risk.toFixed(3)}</span>
+        <span class="pill ${cls(c.band)}">${(c.band || "unscored").toLowerCase()}</span>
+      </div>
+    </button>`).join("");
+  document.querySelectorAll(".call").forEach((b) =>
+    b.addEventListener("click", () => select(b.dataset.id)));
+}
+
+function signal(name, value, sub, klass) {
+  return `<div class="sig"><div class="name">${name}</div>
+    <div class="val ${klass || ""}">${value}</div><div class="sub">${sub}</div></div>`;
+}
+
+async function select(id) {
+  selected = id;
+  render();
+  const c = await (await fetch(`/call/${id}/report`)).json();
+  if (c.status !== "ok") { $("detailTitle").textContent = "call not found"; return; }
+
+  $("detailTitle").textContent = `${c.label || c.id} · ${c.duration_s ?? "—"}s`;
+  $("signals").innerHTML = [
+    signal("Voice artifacts",
+      c.peak_risk === null ? "—" : c.peak_risk.toFixed(3),
+      c.band ? `<em>${c.band.toLowerCase()}</em> · ${c.windows ?? 0} windows` : "not scored",
+      cls(c.band)),
+    signal("Live verification",
+      c.challenge_verdict ? c.challenge_verdict.toLowerCase() : "—",
+      c.challenge_verdict ? "challenge answered" : "no challenge issued",
+      cls(c.challenge_verdict)),
+    signal("What was asked for",
+      c.semantic_level ? c.semantic_level : "—",
+      c.semantic_level ? "request analysis" : "no transcript analysed",
+      cls(c.semantic_level)),
+  ].join("");
+
+  const rows = [];
+  if (c.declared_at_s !== null && c.declared_at_s !== undefined)
+    rows.push(["crossed", `after ${c.declared_at_s}s of speech`]);
+  if (c.speech_s) rows.push(["speech", `${c.speech_s}s analysed`]);
+  const fams = c.semantic_detail?.patterns?.families;
+  if (fams?.length) rows.push(["markers", `<span class="ev">${fams.join(", ")}</span>`]);
+  const ev = (c.semantic_detail?.patterns?.markers || [])
+    .flatMap((m) => m.evidence || []).slice(0, 6);
+  if (ev.length) rows.push(["phrases", `<span class="ev">${ev.map((e)=>`“${e}”`).join(" · ")}</span>`]);
+  if (c.stores_transcript === false)
+    rows.push(["retention", "transcript discarded; evidence phrases kept for audit"]);
+  $("detail").innerHTML = rows.length
+    ? `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`
+    : `<span class="sub" style="color:var(--muted)">Nothing further retained for this call.</span>`;
+
+  recommend(c);
+}
+
+function recommend(c) {
+  // The highest of whatever actually ran. Signals look for different things, so any one
+  // of them firing is a reason to verify - and a signal that did not run is absent, not
+  // a vote of confidence.
+  const reasons = [];
+  let level = 0;
+  if (c.band === "RECOMMEND VERIFICATION") { level = Math.max(level, 2); reasons.push("the voice sustained a high synthetic-risk score"); }
+  else if (c.band === "ELEVATED") { level = Math.max(level, 1); reasons.push("the voice showed elevated synthetic risk"); }
+  if (c.challenge_verdict === "FAILED") { level = 2; reasons.push("the caller failed a live verification challenge"); }
+  else if (c.challenge_verdict === "SUSPICIOUS") { level = Math.max(level, 1); reasons.push("the caller answered the challenge slowly or oddly"); }
+  if (c.semantic_level === "high") { level = Math.max(level, 2); reasons.push("the request itself has the shape of a scam"); }
+  else if (c.semantic_level === "elevated") { level = Math.max(level, 1); reasons.push("the request applies several kinds of pressure"); }
+
+  const notRun = [];
+  if (!c.band) notRun.push("voice analysis");
+  if (!c.challenge_verdict) notRun.push("live verification");
+  if (!c.semantic_level) notRun.push("request analysis");
+
+  const head = ["Proceed, nothing stands out", "Verification recommended", "Verification strongly recommended"][level];
+  const colour = ["var(--safe)", "var(--elevated)", "var(--critical)"][level];
+  $("rec").style.borderLeftColor = colour;
+  $("recHead").style.color = colour;
+  $("recHead").textContent = head;
+  let body = reasons.length
+    ? `Ask the caller to verify because ${reasons.join(", and ")}.`
+    : "None of the signals that ran flagged this call.";
+  if (notRun.length) body += ` Not run: ${notRun.join(", ")} — absent, not clear.`;
+  $("recBody").textContent = body;
+}
+
+$("verify").addEventListener("click", () => {
+  $("flash").hidden = false;
+  $("flash").textContent = "Verification requested. The transfer is held until the caller "
+    + "confirms through a channel they already trust — it has not been rejected, and the "
+    + "caller has not been accused of anything.";
+});
+$("proceed").addEventListener("click", () => {
+  $("flash").hidden = false;
+  $("flash").textContent = "Transfer approved by the operator. Kavach records that its "
+    + "recommendation was overridden, which is the outcome that matters most for "
+    + "measuring whether the recommendation was any good.";
+});
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

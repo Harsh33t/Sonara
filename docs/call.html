@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kavach Call</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ground:#080C11; --panel:#101822; --panel-2:#16202C; --line:#1E2B37;
+    --ink:#C4D2DD; --ink-dim:#93A8B8; --muted:#6C8394; --accent:#5BC8D6;
+    --safe:#58B47C; --elevated:#D99A3C; --critical:#CF5C52;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+    --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --display:"Archivo","IBM Plex Sans",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink); font-family:var(--sans);
+         font-size:14px; line-height:1.5; }
+  .wrap { max-width:1040px; margin:0 auto; padding:0 20px 60px; }
+  header { display:flex; flex-wrap:wrap; gap:14px 26px; align-items:baseline;
+           justify-content:space-between; padding:22px 0 14px;
+           border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:baseline; gap:11px; }
+  h1 { font-family:var(--display); font-weight:700; font-size:23px; margin:0;
+       letter-spacing:-.015em; color:#E8F1F7; }
+  .tag { font-family:var(--mono); font-size:11px; letter-spacing:.08em;
+         text-transform:uppercase; color:var(--accent); }
+  #state { font-family:var(--mono); font-size:11.5px; color:var(--muted); }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%;
+         background:var(--muted); margin-right:6px; vertical-align:middle; }
+  .dot.live { background:var(--safe); }
+  .dot.bad { background:var(--critical); }
+
+  nav { margin:15px 0 20px; display:flex; gap:8px; font-family:var(--mono); font-size:11.5px; }
+  nav a { color:var(--ink-dim); text-decoration:none; border:1px solid var(--line);
+          border-radius:3px; padding:6px 12px; }
+  nav a:hover { border-color:var(--accent); color:var(--ink); }
+  nav a.here { border-color:var(--accent); background:rgba(91,200,214,.12); color:#DFF4F8; }
+
+  .setup { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:18px; }
+  input[type=text] { font-family:var(--mono); font-size:13px; background:var(--panel);
+    border:1px solid var(--line); border-radius:3px; color:var(--ink);
+    padding:9px 12px; width:190px; }
+  input[type=text]:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  button.act { font-family:var(--mono); font-size:12px; letter-spacing:.04em;
+    color:#DFF4F8; background:rgba(91,200,214,.12); border:1px solid var(--accent);
+    border-radius:3px; padding:9px 16px; cursor:pointer; }
+  button.act:hover { background:rgba(91,200,214,.22); }
+  button.act:disabled { opacity:.4; cursor:not-allowed; border-color:var(--line);
+    color:var(--muted); background:transparent; }
+  button.act.hang { border-color:var(--critical); color:#F3C9C6;
+    background:rgba(207,92,82,.14); }
+  .hint { font-family:var(--mono); font-size:11px; color:var(--muted); }
+
+  .console { background:var(--panel); border:1px solid var(--line); border-radius:6px;
+             overflow:hidden; }
+  .bar { display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between;
+         align-items:center; padding:11px 15px; background:var(--panel-2);
+         border-bottom:1px solid var(--line); font-family:var(--mono); font-size:11.5px;
+         color:var(--muted); }
+  .who { color:var(--ink-dim); }
+  .chartwrap { padding:16px 14px 4px; overflow-x:auto; }
+  svg { display:block; width:100%; min-width:520px; height:230px; }
+  .readouts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+              gap:1px; background:var(--line); border-top:1px solid var(--line); }
+  .ro { background:var(--panel); padding:13px 15px; }
+  .ro .k { font-family:var(--mono); font-size:10px; letter-spacing:.09em;
+           text-transform:uppercase; color:var(--muted); }
+  .ro .v { font-family:var(--mono); font-size:23px; font-weight:500; margin-top:6px;
+           font-variant-numeric:tabular-nums; }
+  #verdict { font-family:var(--mono); font-size:12px; letter-spacing:.07em;
+             text-transform:uppercase; padding:5px 10px; border-radius:3px;
+             border:1px solid currentColor; display:inline-block; margin-top:7px; }
+  .ok{color:var(--safe)} .warn{color:var(--elevated)} .crit{color:var(--critical)}
+  .note { padding:12px 15px; border-top:1px solid var(--line); background:var(--panel-2);
+          font-size:12.5px; color:var(--muted); }
+  .note b { color:var(--ink-dim); }
+  .err { color:var(--critical); }
+  audio { display:none; }
+  footer { margin-top:24px; font-family:var(--mono); font-size:11px; color:var(--muted); }
+  @media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><h1>Kavach</h1><span class="tag">Live call</span></div>
+    <div id="state"><span class="dot"></span>not connected</div>
+  </header>
+
+  <nav>
+    <a class="here" href="/call">Call</a>
+    <a href="/ops">Operator</a>
+    <a href="/">Live analysis</a>
+    <a href="/static/console.html">Evidence</a>
+  </nav>
+
+  <div class="setup">
+    <input type="text" id="room" placeholder="room name" value="kavach">
+    <button class="act" id="join">Join call</button>
+    <button class="act hang" id="hang" disabled>Hang up</button>
+    <span class="hint" id="hint">open this page on both devices, same room name</span>
+  </div>
+
+  <div class="console">
+    <div class="bar">
+      <span class="who" id="who">waiting for the other party</span>
+      <span>scoring the <b>incoming</b> leg &middot; 4&nbsp;s window / 1&nbsp;s hop</span>
+    </div>
+    <div class="chartwrap">
+      <svg id="chart" viewBox="0 0 900 230" preserveAspectRatio="none"
+           role="img" aria-label="Risk of the incoming voice over the call"></svg>
+    </div>
+    <div class="readouts">
+      <div class="ro"><div class="k">Current risk</div><div class="v" id="cur">&mdash;</div></div>
+      <div class="ro"><div class="k">Peak sustained</div><div class="v" id="pk">&mdash;</div></div>
+      <div class="ro"><div class="k">Call length</div><div class="v" id="len">&mdash;</div></div>
+      <div class="ro"><div class="k">Recommendation</div><div id="verdict" class="ok">no action</div></div>
+    </div>
+    <div class="note">
+      This is a real call &mdash; peer-to-peer audio over the network, Opus codec, real
+      jitter. The server relays the connection setup and <b>never receives the media</b>.
+      It is a <b>wideband VoIP leg</b>, not an 8&nbsp;kHz phone line, which is the condition
+      Kavach is strongest in: 23.03% cross-dataset there against 34.12% through a phone.
+      Kavach recommends verification and never rejects a caller.
+    </div>
+  </div>
+
+  <audio id="remote" autoplay></audio>
+  <footer>Media is peer to peer. Raw call audio is never stored.</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const W = 900, H = 230, PAD = { l:42, r:12, t:12, b:26 };
+let points = [], tmax = 20, t0 = 0;
+let sig = null, pc = null, local = null, scoreWs = null, ctx = null, node = null, timer = null;
+
+const sy = (v) => PAD.t + (1 - v) * (H - PAD.t - PAD.b);
+const sx = (t) => PAD.l + (t / tmax) * (W - PAD.l - PAD.r);
+
+function draw() {
+  const p = [];
+  p.push(`<rect x="${PAD.l}" y="${sy(1)}" width="${W-PAD.l-PAD.r}" height="${sy(.9)-sy(1)}" fill="#CF5C52" opacity=".09"/>`);
+  p.push(`<rect x="${PAD.l}" y="${sy(.9)}" width="${W-PAD.l-PAD.r}" height="${sy(.7)-sy(.9)}" fill="#D99A3C" opacity=".08"/>`);
+  [0,.25,.5,.7,.9,1].forEach((v) => {
+    const strong = v === .7 || v === .9;
+    p.push(`<line x1="${PAD.l}" y1="${sy(v)}" x2="${W-PAD.r}" y2="${sy(v)}" stroke="${strong?(v===.9?"#CF5C52":"#D99A3C"):"#1E2B37"}" stroke-width="1" ${strong?'stroke-dasharray="5 4"':""} opacity="${strong?.65:1}"/>`);
+    p.push(`<text x="${PAD.l-8}" y="${sy(v)+4}" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="10" fill="#6C8394">${v.toFixed(2)}</text>`);
+  });
+  const step = tmax > 60 ? 15 : tmax > 30 ? 10 : 5;
+  for (let t = step; t <= tmax; t += step)
+    p.push(`<text x="${sx(t)}" y="${H-8}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="10" fill="#6C8394">${t}s</text>`);
+  if (points.length) {
+    const d = points.map((q,i) => `${i?"L":"M"}${sx(q.t).toFixed(1)},${sy(q.v).toFixed(1)}`).join("");
+    const last = points[points.length-1];
+    const c = last.v >= .9 ? "#CF5C52" : last.v >= .7 ? "#D99A3C" : "#5BC8D6";
+    p.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    p.push(`<circle cx="${sx(last.t)}" cy="${sy(last.v)}" r="4" fill="${c}"/>`);
+  }
+  $("chart").innerHTML = p.join("");
+}
+
+const VC = { "NO ACTION":"ok", "ELEVATED":"warn", "RECOMMEND VERIFICATION":"crit" };
+function onChunk(m) {
+  points.push({ t: m.end_s, v: m.smoothed });
+  tmax = Math.max(20, Math.ceil(m.end_s / 10) * 10);
+  $("cur").textContent = m.smoothed.toFixed(3);
+  $("pk").textContent = m.peak.toFixed(3);
+  const v = $("verdict");
+  v.textContent = m.band.toLowerCase();
+  v.className = VC[m.band] || "ok";
+  draw();
+}
+
+function status(text, cls) {
+  $("state").innerHTML = `<span class="dot ${cls||""}"></span>${text}`;
+}
+
+$("join").addEventListener("click", async () => {
+  const room = ($("room").value || "kavach").trim();
+  try {
+    local = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount:1, echoCancellation:true, noiseSuppression:false, autoGainControl:false },
+    });
+  } catch (e) { status("microphone blocked", "bad"); return; }
+
+  $("join").disabled = true; $("hang").disabled = false;
+  status("connecting…");
+
+  pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+  local.getTracks().forEach((t) => pc.addTrack(t, local));
+
+  pc.onicecandidate = (e) => {
+    if (e.candidate) sig.send(JSON.stringify({ type:"ice", candidate:e.candidate }));
+  };
+  pc.ontrack = (e) => {
+    $("remote").srcObject = e.streams[0];
+    $("who").textContent = "scoring the other party";
+    status("call live", "live");
+    startScoring(e.streams[0]);
+  };
+
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  sig = new WebSocket(proto + location.host + "/rtc/" + encodeURIComponent(room));
+  sig.onmessage = async (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "full") { status(m.detail, "bad"); return; }
+    if (m.type === "joined" && m.initiator) await makeOffer();
+    if (m.type === "peer-joined") $("hint").textContent = "peer joined, negotiating";
+    if (m.type === "peer-left") { status("the other party hung up", "bad"); stopScoring(); }
+    if (m.type === "offer") {
+      await pc.setRemoteDescription(m.sdp);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      sig.send(JSON.stringify({ type:"answer", sdp: pc.localDescription }));
+    }
+    if (m.type === "answer") await pc.setRemoteDescription(m.sdp);
+    if (m.type === "ice") { try { await pc.addIceCandidate(m.candidate); } catch (e) {} }
+  };
+  sig.onerror = () => status("signalling failed", "bad");
+});
+
+async function makeOffer() {
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  sig.send(JSON.stringify({ type:"offer", sdp: pc.localDescription }));
+}
+
+// The incoming track, not the microphone. Scoring your own voice would demonstrate
+// nothing - the question is whether the person on the other end is real.
+function startScoring(stream) {
+  points = []; tmax = 20; t0 = performance.now();
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  scoreWs = new WebSocket(proto + location.host + "/stream");
+  scoreWs.onopen = () => {
+    scoreWs.send(JSON.stringify({ type:"config", sample_rate: ctx.sampleRate }));
+    const src = ctx.createMediaStreamSource(stream);
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = (ev) => {
+      if (scoreWs && scoreWs.readyState === 1)
+        scoreWs.send(new Float32Array(ev.inputBuffer.getChannelData(0)).buffer);
+    };
+    src.connect(node);
+    // A zero-gain sink: the processor needs a destination to pull audio, but routing the
+    // remote voice back to the speakers here would double it against the <audio> element.
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    node.connect(mute); mute.connect(ctx.destination);
+  };
+  scoreWs.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.status === "chunk") onChunk(m);
+    else if (m.status === "model_not_trained") status("model not trained", "bad");
+  };
+  timer = setInterval(() => {
+    $("len").textContent = `${((performance.now() - t0) / 1000).toFixed(0)}s`;
+  }, 500);
+}
+
+function stopScoring() {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (node) { node.disconnect(); node = null; }
+  if (scoreWs && scoreWs.readyState === 1) {
+    try { scoreWs.send(JSON.stringify({ type:"end" })); } catch (e) {}
+  }
+  scoreWs = null;
+  if (ctx) { ctx.close(); ctx = null; }
+}
+
+$("hang").addEventListener("click", () => {
+  stopScoring();
+  if (pc) { pc.close(); pc = null; }
+  if (sig) { sig.close(); sig = null; }
+  if (local) { local.getTracks().forEach((t) => t.stop()); local = null; }
+  $("join").disabled = false; $("hang").disabled = true;
+  $("who").textContent = "call ended";
+  status("not connected");
+});
+
+draw();
+</script>
+</body>
+</html>

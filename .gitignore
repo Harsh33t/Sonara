@@ -47,3 +47,6 @@ node_modules/
 .venv-f5/
 httpserver*.log
 serving*.log
+
+# Self-signed TLS for the LAN demo. Regenerate with certs/openssl.cnf; never a real key.
+certs/*.pem
