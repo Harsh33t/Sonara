@@ -16,10 +16,32 @@ Two jobs are running. Check them before starting anything else.
    `train_modern_resumed.log`. Was interrupted by a shutdown at epoch 1 and resumed with
    `--resume`; `last.pt` carries optimizer, scheduler and history so it continued rather
    than restarting. Finished when the log shows "best dev EER".
-2. **F5-TTS generation** — queued behind training, writes `data/processed/modern_spoofs_f5/`,
-   log `generate_f5.log`. If training died, this never starts; run it directly:
+2. **F5-TTS generation — BROKEN, has never produced anything.** Two separate bugs, both
+   found after the fact, so do not trust an earlier note saying it was "queued".
+
+   *The queue gate was wrong.* It waited for the string "best dev EER" in the training
+   log, which also appears in the **resume** line ("best dev EER so far 1.89% at epoch 1"),
+   so it fired immediately and launched F5 alongside a running training job. Any future
+   gate must match the final line specifically, e.g. `^best dev EER`, or better, wait on
+   the process rather than on log text.
+
+   *F5-TTS cannot load torchcodec.* `.venv-f5` has torch 2.11, where torchaudio delegates
+   IO to torchcodec, and `libtorchcodec_core4.dll` will not load because the FFmpeg on this
+   machine is a **static** build with no shared libraries. This is the same wall XTTS hit;
+   the fix there was dropping that venv to torch 2.8, where torchaudio still has native IO:
+
+   ```powershell
+   $env:VIRTUAL_ENV="D:/kavach/.venv-f5"
+   uv pip install "torch==2.8.*" "torchaudio==2.8.*" --index-url https://download.pytorch.org/whl/cu126
+   uv pip uninstall torchcodec
+   ```
+
+   Verify `from f5_tts.api import F5TTS` imports and a single inference runs before
+   launching a long generation. Then:
    `.venv-f5\Scripts\python.exe scripts\generate_spoofs_f5.py --split test --speakers 25 --per-speaker 60`
    (set `HF_HOME=D:/kavach/data/cache/huggingface` first).
+
+   Training was unaffected - F5 crashed on import, so the two never contended for the GPU.
 
 Restart either with:
 
