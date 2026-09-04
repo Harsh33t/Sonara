@@ -44,6 +44,16 @@ HUMAN_ONSET_MAX_S = 2.5
 # Content below this is not a mishearing, it is a different answer.
 CONTENT_PASS = 0.8
 
+# Phrases that only ever appear in the prompt, never in an answer. If the transcript
+# contains one, the microphone captured the challenge being read out - over speakers, with
+# echo cancellation deliberately off so the detector sees unprocessed audio. The recording
+# then contains the digits before the caller says anything, so content scores near 100%
+# and every answer passes. That is a measurement failure, not a caller behaviour, and it
+# has to be reported as one: silently passing is far worse than refusing to score.
+PROMPT_MARKERS = (
+    "digits back", "read these digits", "repeat these words", "back to me",
+)
+
 
 @dataclass
 class ChallengeResult:
@@ -170,6 +180,27 @@ def verify(
     )
 
     reasons: list[str] = []
+
+    lowered = heard_raw.lower()
+    echoed = [m for m in PROMPT_MARKERS if m in lowered]
+    if echoed:
+        return ChallengeResult(
+            kind=challenge.kind,
+            expected=challenge.expected,
+            heard=heard,
+            content_score=round(content, 4),
+            onset_s=None if onset is None else round(onset, 3),
+            onset_plausible=plausible,
+            passive_risk=None if passive_risk is None else round(float(passive_risk), 4),
+            verdict="INVALID",
+            reasons=[
+                ("the recording contains the prompt itself, so the microphone picked up "
+                "the challenge from the speakers - use headphones, or record manually "
+                "after the prompt has finished"),
+                f"heard the prompt phrase {echoed[0]!r} in the answer",
+            ],
+        )
+
     if onset is None:
         reasons.append("no speech in the response window")
     elif not plausible:

@@ -249,3 +249,38 @@ def test_a_prefaced_answer_passes_end_to_end():
     r = verify(challenge(), audio(), vad=StubVad(0.7),
                transcript="Yeah sure, that's four seven two nine one.")
     assert r.verdict == "PASSED"
+
+
+# -- the microphone hearing the prompt --------------------------------------------------
+
+
+def test_a_recording_that_captured_the_prompt_is_invalid_not_passed():
+    """The bug the auto-speak flow introduced: the page reads the challenge over the
+    speakers with echo cancellation off, the microphone records it, and the digits are in
+    the answer before the caller says a word - so content scores ~100% and everything
+    passes. Silently passing is far worse than refusing to score."""
+    r = verify(challenge(), audio(), vad=StubVad(0.5),
+               transcript="Please read these digits back to me: 4 7 2 9 1. 4 7 2 9 1")
+    assert r.verdict == "INVALID"
+    assert any("headphones" in reason for reason in r.reasons)
+
+
+def test_an_echoed_prompt_is_flagged_even_though_the_content_looks_perfect():
+    r = verify(challenge(), audio(), vad=StubVad(0.5),
+               transcript="read these digits back to me four seven two nine one")
+    assert r.content_score == pytest.approx(1.0), "content really does look perfect"
+    assert r.verdict == "INVALID", "and that is exactly why it must not pass"
+
+
+def test_a_clean_answer_is_not_mistaken_for_an_echo():
+    r = verify(challenge(), audio(), vad=StubVad(0.6),
+               transcript="four seven two nine one")
+    assert r.verdict == "PASSED"
+
+
+def test_an_answer_mentioning_digits_casually_is_not_an_echo():
+    """The markers are prompt phrasing, not the word 'digits'. A caller saying 'the digits
+    are four seven two nine one' must still pass."""
+    r = verify(challenge(), audio(), vad=StubVad(0.6),
+               transcript="the digits are four seven two nine one")
+    assert r.verdict == "PASSED"

@@ -170,9 +170,10 @@
     <div class="cbody" id="cbody" hidden>
       <div class="prompt" id="prompt"></div>
       <div class="chint" id="chint">
-        The prompt is spoken aloud and recording starts the instant it ends, which is what
+        The prompt is spoken aloud and recording starts just after it ends, which is what
         a real line does &mdash; <em>the caller never sees the digits</em>. Response latency
-        is measured from that moment.
+        is measured from that moment. <em>Use headphones</em>, or the microphone records the
+        prompt from your speakers and every answer contains the digits already.
       </div>
       <div class="crow">
         <button class="act" id="speak" disabled>Speak prompt &amp; listen</button>
@@ -393,7 +394,14 @@ $("speak").addEventListener("click", () => {
   $("ctimer").textContent = "speaking the prompt…";
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.rate = 0.95;
-  utterance.onend = () => { $("rec").disabled = false; $("rec").click(); };
+  utterance.onend = () => {
+    // A guard gap before listening. onend fires when synthesis finishes, not when the
+    // last sample has left the speaker and the room has stopped ringing - and echo
+    // cancellation is off by design, so without this the microphone records the tail of
+    // the prompt and the digits are in the answer before the caller says anything.
+    $("ctimer").textContent = "listening in a moment…";
+    setTimeout(() => { $("rec").disabled = false; $("rec").click(); }, 450);
+  };
   utterance.onerror = () => {
     $("ctimer").innerHTML = `<span class="err">speech failed; use manual</span>`;
     $("rec").disabled = false;
