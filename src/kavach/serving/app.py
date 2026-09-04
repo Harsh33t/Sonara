@@ -20,6 +20,7 @@ features and scores, which is the storage rule the whole system is built to.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -58,6 +59,12 @@ _OPTIONAL_UPLOAD = File(default=None)
 # Issued challenges, held only until answered. The expected answer must not travel to
 # the client, or an attacker reads it off the wire and the whole mechanism is theatre.
 CHALLENGES: dict[str, object] = {}
+
+# Signalling rooms for the WebRTC demo. The server relays offers, answers and ICE
+# candidates and nothing else - the audio itself goes peer to peer and never reaches
+# this process, which is both faster and the only version consistent with a system
+# whose storage rule is features and scores, never raw call audio.
+ROOMS: dict[str, list] = {}
 
 # Calls the console remembers. Features and scores only - see store.py for what
 # is deliberately dropped and why.
@@ -331,6 +338,56 @@ async def semantic(
         "patterns": markers.as_dict(),
         "language_model": opinion.as_dict(),
     })
+
+
+@app.get("/call", response_model=None)
+def call_page() -> FileResponse | JSONResponse:
+    """Two-party call with the incoming leg scored live."""
+    page = _DOCS / "call.html"
+    if not page.exists():
+        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
+    return FileResponse(page)
+
+
+@app.websocket("/rtc/{room}")
+async def signalling(ws: WebSocket, room: str) -> None:
+    """Relay WebRTC signalling between the two peers in a room.
+
+    Deliberately dumb: whatever one peer sends, the other receives. The server never
+    inspects an SDP and never sees a media packet. The second peer to arrive is told to
+    make the offer, because someone has to and the alternative is both sides waiting.
+    """
+    await ws.accept()
+    peers = ROOMS.setdefault(room, [])
+    if len(peers) >= 2:
+        await ws.send_json({"type": "full", "detail": f"room {room!r} already has two peers"})
+        await ws.close()
+        return
+
+    peers.append(ws)
+    await ws.send_json({"type": "joined", "room": room, "peers": len(peers),
+                        "initiator": len(peers) == 2})
+    if len(peers) == 2:
+        await peers[0].send_json({"type": "peer-joined", "peers": 2})
+
+    try:
+        while True:
+            message = await ws.receive_text()
+            for other in peers:
+                if other is not ws:
+                    await other.send_text(message)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if ws in peers:
+            peers.remove(ws)
+        for other in peers:
+            # The survivor is told the call ended. If it has gone too, there is nothing
+            # to notify and nothing to log - a hung-up call is the normal case here.
+            with contextlib.suppress(Exception):
+                await other.send_json({"type": "peer-left"})
+        if not peers:
+            ROOMS.pop(room, None)
 
 
 @app.websocket("/stream")
