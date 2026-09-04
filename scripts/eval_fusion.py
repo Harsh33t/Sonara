@@ -67,7 +67,8 @@ def feature_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | No
     if path is None:
         return None
     frame = pd.read_parquet(path)
-    out = frame[["utt_id"]].copy()
+    keep = ["utt_id"] + (["speaker_id"] if "speaker_id" in frame.columns else [])
+    out = frame[keep].copy()
 
     for signal, model_name in (("prosody", "prosody_noleak"), ("silence", "silence")):
         # Prefer a scorer trained on this very condition. Scoring clean audio with a
@@ -130,6 +131,21 @@ def assemble(corpus: str, split: str, condition: str, model: str) -> pd.DataFram
     return base
 
 
+def speaker_disjoint_split(frame: pd.DataFrame, fraction: float, seed: int = 1234):
+    """Split by speaker, so no speaker appears in both halves.
+
+    Splitting by row would put the same speaker either side, and fusion weights fitted
+    against a speaker it will later be scored on are not held out in any useful sense.
+    """
+    speakers = np.array(sorted(frame["speaker_id"].astype(str).unique()))
+    rng = np.random.default_rng(seed)
+    rng.shuffle(speakers)
+    n_fit = max(1, round(len(speakers) * fraction))
+    fit_speakers = set(speakers[:n_fit])
+    mask = frame["speaker_id"].astype(str).isin(fit_speakers)
+    return frame[mask].reset_index(drop=True), frame[~mask].reset_index(drop=True)
+
+
 def measure(scores: np.ndarray, labels: np.ndarray, bootstrap: int) -> dict:
     finite = np.isfinite(scores)
     scores, labels = scores[finite], labels[finite]
@@ -149,6 +165,14 @@ def main() -> int:
     parser.add_argument("--fit-split", default="validation")
     parser.add_argument("--bootstrap", type=int, default=500)
     parser.add_argument("--signals", nargs="+", default=None)
+    parser.add_argument(
+        "--fit-holdout", type=float, default=None, metavar="FRACTION",
+        help="instead of the validation split, fit on a speaker-disjoint fraction of each "
+             "evaluation corpus and report on the remainder. Needed for the clean "
+             "condition, where the artifact model reaches 0.24%% EER on ASVspoof "
+             "validation - LA dev reuses the training attacks A01-A06 - leaving a fit with "
+             "nothing to learn from",
+    )
     args = parser.parse_args()
 
     fitting = assemble(args.fit_corpus, args.fit_split, args.condition, args.model)
@@ -191,6 +215,14 @@ def main() -> int:
         if table is None:
             print(f"\n(skipping {corpus}:{split} - no artifact scores saved)")
             continue
+        if args.fit_holdout:
+            # Refit per corpus on speakers the reported half never contains, because the
+            # validation split cannot serve as a fitting set for every condition.
+            held_fit, table = speaker_disjoint_split(table, args.fit_holdout)
+            fusion = ScoreFusion(available, presence_signals=presence).fit(held_fit)
+            print(f"  {corpus}: refit on {len(held_fit)} rows from "
+                  f"{held_fit.speaker_id.nunique()} speakers, reporting on {len(table)} "
+                  f"rows from {table.speaker_id.nunique()} disjoint speakers")
         labels = table["label"].to_numpy().astype(int)
         prior = float((labels == 1).mean())
         fused = fusion.predict_proba(table)
@@ -220,8 +252,13 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     report.to_csv(out, index=False)
     print(f"\nreport: {out}")
-    print("Negative delta means fusion helped. Weights came from "
-          f"{args.fit_corpus}:{args.fit_split}, which appears in neither row above.")
+    if args.fit_holdout:
+        print("Negative delta means fusion helped. Weights were refitted per corpus on a "
+              f"{args.fit_holdout:.0%} speaker-disjoint holdout; no speaker appears in "
+              "both the fitting and the reported half.")
+    else:
+        print("Negative delta means fusion helped. Weights came from "
+              f"{args.fit_corpus}:{args.fit_split}, which appears in neither row above.")
     print("ECE@prior reads the same scores against each set's own base rate; EER is "
           "identical either way, because a prior shift is monotone.")
     return 0
