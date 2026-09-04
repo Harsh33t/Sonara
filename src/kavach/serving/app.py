@@ -34,8 +34,12 @@ from fastapi.staticfiles import StaticFiles
 
 from kavach.audio.io import TARGET_SR, load_audio, resample
 from kavach.challenge.prompts import new_challenge
+from kavach.challenge.verify import transcribe
 from kavach.challenge.verify import verify as verify_challenge
 from kavach.fusion.calibrate import ScoreFusion
+from kavach.semantic.analyse import analyse as analyse_semantics
+from kavach.semantic.analyse import combine as combine_semantics
+from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import StreamingSession
 from kavach.utils.paths import models_dir, project_root
 
@@ -47,6 +51,8 @@ DEFAULT_CALIBRATOR = "chunk_clean"
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
 _CHALLENGE_FORM = Form(...)
+_TEXT_FORM = Form(default="")
+_OPTIONAL_UPLOAD = File(default=None)
 
 # Issued challenges, held only until answered. The expected answer must not travel to
 # the client, or an attacker reads it off the wire and the whole mechanism is theatre.
@@ -236,6 +242,47 @@ async def verify_response(
 
     result = verify_challenge(challenge, audio, rate, passive_risk=passive)
     return JSONResponse({"status": "ok", **result.as_dict()})
+
+
+@app.post("/semantic")
+async def semantic(
+    transcript: str = _TEXT_FORM, file: UploadFile | None = _OPTIONAL_UPLOAD
+) -> JSONResponse:
+    """Score what the caller is asking for, from a transcript or from audio.
+
+    The one signal a telephony codec cannot degrade: compression destroys the vocoder
+    artifacts the detector reads and leaves meaning entirely intact. Give it text, or give
+    it audio and it will transcribe first.
+
+    It describes the request, never the voice. A genuine caller in a real emergency
+    produces this language, so the result raises the value of verifying who is calling
+    rather than suggesting anyone is synthetic.
+    """
+    text = (transcript or "").strip()
+    if not text and file is not None:
+        raw = await file.read()
+        try:
+            audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
+        text = transcribe(audio, rate)
+    if not text:
+        return JSONResponse(
+            {"status": "no_transcript",
+             "detail": "provide `transcript` text or an audio file to transcribe"}, 400
+        )
+
+    markers = assess_markers(text)
+    opinion = analyse_semantics(text)
+    level, provenance = combine_semantics(markers.level, opinion)
+    return JSONResponse({
+        "status": "ok",
+        "transcript": text,
+        "level": level,
+        "provenance": provenance,
+        "patterns": markers.as_dict(),
+        "language_model": opinion.as_dict(),
+    })
 
 
 @app.websocket("/stream")

@@ -882,7 +882,34 @@ Two caveats to carry into any number produced from these clips:
       maps spoken homophones, so 20 s of unrelated prose measured on Avi's voice
       normalised to "24" purely from *for* and *to*. Matching is now free-start/free-end
       approximate substring, with tests that it still rejects a wrong answer.
-- [ ] **8** — Ollama semantic layer. **Not blocked, just not urgent.** The home Ubuntu
+- [x] **8 — Ollama semantic layer — BUILT.** `src/kavach/semantic/`, 28 tests, plus
+      `POST /semantic` taking a transcript or audio. **The one signal a telephony codec
+      cannot degrade**: compression destroys the vocoder artifacts the detector reads and
+      leaves meaning intact — which matters because telephony is exactly where the
+      artifact model is weakest.
+
+      Two layers, reported side by side. A **deterministic marker layer** over seven
+      families of social-engineering pressure (payment, urgency, secrecy, credentials,
+      authority, distress, avoiding verification), dependency-free and unit-testable, which
+      always answers. And **Qwen2.5 7B via local Ollama** for what patterns cannot see. The
+      higher of the two is shown and disagreement is surfaced, never averaged: they look
+      for different things, so a hit from either is a reason to verify.
+
+      **Measured on live Qwen, and the subtle case is the justification.** *"Could you do
+      the same again today, and maybe not mention it to Dad"* — no keywords at all,
+      patterns saw nothing, the model returned `notable`. Meanwhile a **genuine emergency**
+      came back `notable` rather than `high`, with a plausible innocent reading attached.
+      Steady-state latency 0.8–3.0 s; the first call pays ~4.7 GB of VRAM load, which is
+      why the timeout is 120 s.
+
+      **It describes the request, never the voice**, and a caveat saying so travels with
+      every result. A frightened relative asking urgently for money trips every marker
+      here — so this raises the value of verifying who is calling, and is never evidence
+      that a voice is synthetic. No probability and no EER: there is no labelled corpus of
+      genuine and fraudulent transcripts, so the level is a documented rule.
+
+      Ollama was already installed and `qwen2.5:7b-instruct` already pulled. The home
+      Ubuntu
       server is not always to hand, and it was never required: Ollama runs on the 4070
       SUPER, where Qwen2.5 7B at Q4 (~4.5 GB) and the detector (2.2 GB) fit in 12 GB
       together. Same locked stack, different host, so no ASK AVI needed. Use the server
