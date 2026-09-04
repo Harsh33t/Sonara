@@ -800,16 +800,37 @@ Two caveats to carry into any number produced from these clips:
 - [ ] Run `peer-review` against this design. A subtly wrong probability here poisons every
       downstream number.
 
-## Phase 5 — FastAPI serving
+## Phase 5 — FastAPI serving — CORE DONE
 
-- [ ] `WS /stream`, `POST /analyze`, `POST /enroll`, `GET /call/{id}/report`.
+- [x] **`WS /stream`, `POST /analyze`, `GET /health`** — `src/kavach/serving/app.py`,
+      driven by `StreamingSession` in `serving/engine.py`, which both routes share so a
+      dropped file and a live microphone cannot diverge. Run it with
+      `uv run uvicorn kavach.serving.app:app --port 8100`.
+- [x] **Verified against the real checkpoint**: the genuine call peaks 0.343 → NO ACTION,
+      the 25 s cloned call peaks 0.862 → ELEVATED, matching the offline harness through a
+      separate code path.
+- [x] **Raw audio is never written to disk.** Uploads decode in memory and are discarded;
+      the socket keeps only the chunker's ring buffer.
+- [x] **No checkpoint or no calibrator ⇒ `model_not_trained`**, and `StreamingSession`
+      refuses to construct at all.
+- [ ] `POST /enroll` and `GET /call/{id}/report` — the speaker signal is wired into the
+      offline demo but not the API.
 - [ ] ONNX export; latency p50/p95 per chunk, **<300 ms target**; concurrency test.
-- [ ] SQLite stores **features and scores only, never raw audio**.
+      Nothing here has been timed yet, so the <300 ms claim is unmeasured.
+- [ ] SQLite persistence. Currently nothing is stored between calls at all.
 
-## Phase 6 — dashboard
+## Phase 6 — dashboard — FUNCTIONAL, NOT DESIGNED
 
-- [ ] Only after the backend returns real scores. Dark operator-console aesthetic.
-- [ ] The mock transfer screen must **recommend verification, never auto-reject**.
+- [x] `docs/live.html` — mic capture and drag-drop upload against the live API, drawing
+      the trajectory as it arrives. Dark operator console, recommends verification and
+      never rejects.
+- [x] `docs/console.html` — the presentation console for judges: the demo trajectories
+      wideband against telephony, the 2×2 collapse, what each signal is worth, and a
+      "what we cannot yet claim" panel. Published as an artifact.
+- [ ] The real dashboard: call list, per-signal breakdown, operator history. `live.html`
+      is a demo surface, not an operator console.
+
+
 
 ## Phases 7–10
 
