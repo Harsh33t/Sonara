@@ -35,3 +35,7 @@ node_modules/
 
 # agent local settings (machine-specific)
 .claude/settings.local.json
+
+# Scratch drivers written to the repo root during a session. Real scripts live
+# in scripts/, which this root-anchored rule does not touch.
+/*.sh
