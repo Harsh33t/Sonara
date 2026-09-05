@@ -151,9 +151,12 @@ def speech_onset(
 def transcribe(audio: np.ndarray, sample_rate: int = TARGET_SR, model=None) -> str:
     """Whisper transcript of the response. Loads a small model lazily on first use."""
     if model is None:
+        import torch
         from faster_whisper import WhisperModel
 
-        model = WhisperModel("base.en", device="cpu", compute_type="int8")
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        compute_type = "float16" if device == "cuda" else "int8"
+        model = WhisperModel("base.en", device=device, compute_type=compute_type)
     segments, _ = model.transcribe(np.asarray(audio, dtype=np.float32), language="en", beam_size=1)
     return " ".join(segment.text for segment in segments).strip()
 

@@ -13,6 +13,7 @@
 > figure inside CLAUDE.md's 12-25% band. Time-to-detection at 90% on telephony is 6.42 s
 > and **only 1.0% of cloned calls ever get there**. Serving latency p95 ~46 ms against a
 > 300 ms target, capacity roughly 8-20 concurrent calls per GPU.
+> *(Note: This checkpoint was trained pre-handset-EQ augmentation; a fresh rerun today uses the updated augmentation pool as documented below).*
 
 ## PICK THIS UP FIRST — the call demo false-positives on real speech
 

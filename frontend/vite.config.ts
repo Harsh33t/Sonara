@@ -18,41 +18,41 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/health': {
-        target: 'http://127.0.0.1:8100',
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
       '/analyze': {
-        target: 'http://127.0.0.1:8100',
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
       '/stream': {
-        target: 'ws://127.0.0.1:8100',
+        target: 'ws://127.0.0.1:8000',
         ws: true,
         changeOrigin: true,
       },
       '/rtc': {
-        target: 'ws://127.0.0.1:8100',
+        target: 'ws://127.0.0.1:8000',
         ws: true,
         changeOrigin: true,
       },
       '/calls': {
-        target: 'http://127.0.0.1:8100',
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
       '^/call/.*/report': {
-        target: 'http://127.0.0.1:8100',
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
       '/challenge': {
-        target: 'http://127.0.0.1:8100',
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
       '/semantic': {
-        target: 'http://127.0.0.1:8100',
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
       '/net': {
-        target: 'http://127.0.0.1:8100',
+        target: 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
     },

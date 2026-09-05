@@ -16,6 +16,9 @@ that produces plausible output is the one failure this project refuses to ship.
 Raw audio is never written to disk. Uploads are decoded in memory and discarded once
 scored, and the WebSocket keeps only the ring buffer the chunker needs. What persists is
 features and scores, which is the storage rule the whole system is built to.
+
+Security Note: Prototype — no authentication on endpoints. Production deployment
+requires JWT or API-key middleware. Intended for LAN-only demo use.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -84,6 +88,7 @@ _OPTIONAL_UPLOAD = File(default=None)
 
 # Issued challenges, held only until answered. The expected answer must not travel to
 # the client, or an attacker reads it off the wire and the whole mechanism is theatre.
+# TODO: expire stale challenges (TTL / background cleanup for uncompleted challenges)
 CHALLENGES: dict[str, object] = {}
 
 # Signalling rooms for the WebRTC demo. The server relays offers, answers and ICE
@@ -160,6 +165,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Kavach", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 _DOCS = project_root() / "docs"
 _FRONTEND_DIST = project_root() / "frontend" / "dist"

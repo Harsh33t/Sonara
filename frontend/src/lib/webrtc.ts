@@ -35,9 +35,43 @@ const OPUS_BPS = 48000;
  */
 export function pinOpus(sdp: string, bps: number = OPUS_BPS): string {
   const ours = ['maxaveragebitrate', 'stereo', 'useinbandfec', 'usedtx'];
-  return sdp.replace(
+
+  const opusPts = new Set<string>();
+  const rtpmapMatches = sdp.matchAll(/a=rtpmap:(\d+) opus\/48000\/2/gi);
+  for (const m of rtpmapMatches) {
+    opusPts.add(m[1]);
+  }
+  if (opusPts.size === 0) {
+    opusPts.add('111');
+  }
+
+  let result = sdp;
+  for (const pt of opusPts) {
+    const fmtpRegex = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`, 'g');
+    if (fmtpRegex.test(result)) {
+      result = result.replace(
+        new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`, 'g'),
+        (_, params) => {
+          const kept = params
+            .split(';')
+            .filter((kv: string) => kv.trim() !== '' && !ours.includes(kv.split('=')[0].trim()));
+          kept.push(`maxaveragebitrate=${bps}`, 'stereo=0', 'useinbandfec=1', 'usedtx=0');
+          return `a=fmtp:${pt} ${kept.join(';')}`;
+        }
+      );
+    } else if (result.includes(`a=rtpmap:${pt}`)) {
+      const rtpmapRegex = new RegExp(`(a=rtpmap:${pt} opus/48000/2[^\\r\\n]*)`, 'i');
+      result = result.replace(
+        rtpmapRegex,
+        `$1\r\na=fmtp:${pt} maxaveragebitrate=${bps};stereo=0;useinbandfec=1;usedtx=0`
+      );
+    }
+  }
+
+  return result.replace(
     /a=fmtp:(\d+) ([^\r\n]*minptime[^\r\n]*)/g,
-    (_, pt, params) => {
+    (match, pt, params) => {
+      if (opusPts.has(pt)) return match;
       const kept = params
         .split(';')
         .filter((kv: string) => !ours.includes(kv.split('=')[0].trim()));
