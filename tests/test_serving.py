@@ -165,3 +165,47 @@ def test_flush_scores_the_trailing_remainder():
     tail = s.flush()
     assert tail is not None
     assert s.summary().windows == before + 1
+
+
+# -- warmup chunks must not reach the verdict ------------------------------------------
+
+
+def test_warmup_chunks_do_not_move_the_verdict():
+    """A warmup window is mostly zero padding, and padding reads as bonafide.
+
+    `warmup_emit` exists so the operator's graph moves from the first second rather than
+    staying blank for four. But the chunk it emits is real audio padded out to a full
+    window, so the model is shown one second of speech and three of digital silence.
+    Letting that into the aggregator cost a cloned call 0.859 -> 0.709 and one XTTS clip
+    0.806 -> 0.272 when measured at the browser's sample rate, while genuine audio did not
+    move at all - the entire effect was missed attacks. Same audio, same scripted logits,
+    warmup on and off: the verdict must be identical.
+    """
+    high = [6.0] * 40  # spoof-side logits, well above the band floors
+    with_warmup = session(list(high), window_s=4.0, hop_s=0.5, dwell=2, warmup_emit=True)
+    without = session(list(high), window_s=4.0, hop_s=0.5, dwell=2, warmup_emit=False)
+    audio = speech(8.0)
+    for s in (with_warmup, without):
+        s.push(audio)
+        s.flush()
+    assert with_warmup.summary().peak == pytest.approx(without.summary().peak)
+    assert with_warmup.summary().band == without.summary().band
+
+
+def test_warmup_chunks_are_still_reported():
+    """Excluded from the verdict, not from the stream - the graph still has to move."""
+    warm = session([6.0] * 40, window_s=4.0, hop_s=0.5, warmup_emit=True)
+    cold = session([6.0] * 40, window_s=4.0, hop_s=0.5, warmup_emit=False)
+    audio = speech(3.0)  # shorter than one window, so only warmup can emit anything
+    warm_results, cold_results = warm.push(audio), cold.push(audio)
+    assert len(warm_results) > len(cold_results) == 0
+
+
+def test_the_final_flush_still_counts():
+    """Only warmup is excluded. The flush is padded too, but that padding stands for
+    audio that will never arrive, which makes it the last honest look at the call."""
+    s = session([6.0] * 10, window_s=4.0, hop_s=0.5, dwell=1, warmup_emit=True)
+    s.push(speech(4.5))
+    before = s.aggregator.updates
+    s.flush()
+    assert s.aggregator.updates > before

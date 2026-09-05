@@ -61,7 +61,7 @@ Either way **it belongs in the eval report**, because it is a good finding rathe
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
 
-### codec_wideband trained, and the false positive is gone — attribution still pending
+### The false positive is fixed — but by the augmentation recipe, not by wideband
 
 `configs/train_wideband.yaml`, best dev EER **0.49% at epoch 4**, early stopped at 11.
 Calibrator fitted the same way `chunk_clean` was (validation split, clean condition, 4,000
@@ -106,11 +106,38 @@ score lower. On 13 clones a change of 1 to 3 misses is well inside noise on a se
 small, and it should not be quoted as a measured regression until it is seen on a real
 eval set.
 
-**Do not yet attribute any of this to wideband training.** `codec_augmented` was trained
-before fd37e40 changed the augmentation recipe, so this comparison still moves two
-variables. `codec_narrowband_control` is what separates them, and it has not run yet. If
-the control shows the same gains, the credit belongs to fd37e40's DSP augmentation and not
-to the wideband presets, and this section must be rewritten to say so.
+**The control ran, and the credit is not the wideband presets.**
+`codec_narrowband_control` - identical config, narrowband only, best dev EER 0.30% at
+epoch 9 - **also removes the false positive**, reaching 0.615 at Opus 16k. Three-way, all
+three calibrated identically:
+
+| Opus 16k | genuine worst | false pos | clone median | missed |
+|---|---|---|---|---|
+| codec_augmented (old) | 0.749 | **1** | 0.955 | **1/13** |
+| codec_wideband | **0.574** | 0 | **0.989** | 3/13 |
+| codec_narrowband_control | 0.615 | 0 | 0.959 | 2/13 |
+
+Totalled over all three conditions: old 8/39 missed with 1 false positive, wideband
+**11/39** with 0, control **8/39** with 0. The control also has the best clean-condition
+genuine reading (0.116 against 0.312) and the best dev EER.
+
+So the honest split of the 0.749 -> 0.574 improvement is: **0.134 of it from fd37e40's
+handset/AGC/noise-suppression augmentation, 0.041 from the wideband presets**, and the
+wideband part is paid for with three extra clone misses. `train_wideband.yaml` is a mild
+positive on genuine Opus audio and a mild negative on clone recall, not the fix it looked
+like before the control existed.
+
+**Recommendation: serve `codec_narrowband_control`.** It removes the false positive, keeps
+clone recall at the old model's level, has the best in-domain EER, and needs no wideband
+pool. Choose `codec_wideband` only if maximum headroom on genuine Opus audio is worth
+losing borderline clones - and note it is the *clone* side that is the product's reason to
+exist.
+
+**Sample size caveat, which applies to all of the above.** Five genuine clips and thirteen
+clones. A difference of one to three misses is inside noise on a set this small, and none
+of these numbers should be quoted as a measured result until the same comparison runs on
+In-the-Wild and the codec_unseen pools. What the small set does establish is that the
+false positive is reproducibly gone in all three retrained arms.
 
 ### Every degradation cache in the repo is stale, and one checkpoint is unreproducible
 
