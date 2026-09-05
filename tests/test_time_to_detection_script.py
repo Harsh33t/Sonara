@@ -41,14 +41,14 @@ class StubVad:
         self.rate = rate
 
     def segment(self, audio, rate):
-        speech = [Segment(int(a * self.rate), int(b * self.rate), self.rate)
-                  for a, b in self.spans_s]
+        speech = [
+            Segment(int(a * self.rate), int(b * self.rate), self.rate) for a, b in self.spans_s
+        ]
         return type("R", (), {"speech": speech})()
 
 
 def chunked(ttd, use_vad=True, spans=None):
-    obj = ttd.ChunkedUtterances(manifest=None, base=None, window_s=4.0, hop_s=1.0,
-                                use_vad=use_vad)
+    obj = ttd.ChunkedUtterances(manifest=None, base=None, window_s=4.0, hop_s=1.0, use_vad=use_vad)
     if spans is not None:
         obj._vad = StubVad(spans)
     return obj
@@ -68,8 +68,8 @@ def test_speech_seconds_counts_only_the_overlap_with_speech(ttd):
     # Speech from 0-2 s and 6-10 s; the 2-6 s stretch is a pause.
     speech = chunked(ttd, spans=[(0.0, 2.0), (6.0, 10.0)])._speech_seconds(audio, 16000, chunks)
 
-    assert speech[0] == pytest.approx(2.0)   # first window is all new: 0-2 s of speech
-    assert speech[2] == pytest.approx(0.0)   # window 2-6 s adds 5-6 s, inside the pause
+    assert speech[0] == pytest.approx(2.0)  # first window is all new: 0-2 s of speech
+    assert speech[2] == pytest.approx(0.0)  # window 2-6 s adds 5-6 s, inside the pause
     assert speech[-1] == pytest.approx(1.0)  # window 6-10 s adds only 9-10 s
     assert sum(speech) == pytest.approx(6.0)  # 2 s + 4 s, the real speech in the clip
 
@@ -149,13 +149,15 @@ def test_the_split_is_reproducible_from_its_seed(ttd):
 
 
 def scored(utt_id, risks, label, speech=1.0):
-    return pd.DataFrame({
-        "utt_id": utt_id,
-        "chunk": range(len(risks)),
-        "risk": risks,
-        "label": label,
-        "speech_s": speech,
-    })
+    return pd.DataFrame(
+        {
+            "utt_id": utt_id,
+            "chunk": range(len(risks)),
+            "risk": risks,
+            "label": label,
+            "speech_s": speech,
+        }
+    )
 
 
 def test_streams_are_regrouped_in_chunk_order(ttd):
@@ -232,13 +234,26 @@ def test_nothing_detected_reports_none_not_zero(ttd):
 def test_the_report_renders_with_the_numbers_it_was_given(ttd):
     frame = pd.concat([scored("a", [0.99] * 6, 0), scored("b", [0.01] * 6, 1)])
     report = {
-        "corpus": "in_the_wild", "n_utterances": 2, "n_speakers": 2,
-        "min_duration_s": 8.0, "window_s": 4.0, "hop_s": 1.0, "half_life_s": 1.5,
-        "speech_clock": "vad", "n_calibration_speakers": 1, "n_report_speakers": 1,
-        "models": {"codec_augmented": {"codec_unseen": {
-            "chunk_eer": 0.3412, "n_chunks": 12, "ece": 0.079,
-            "latency": ttd.measure(frame, 1.5, True),
-        }}},
+        "corpus": "in_the_wild",
+        "n_utterances": 2,
+        "n_speakers": 2,
+        "min_duration_s": 8.0,
+        "window_s": 4.0,
+        "hop_s": 1.0,
+        "half_life_s": 1.5,
+        "speech_clock": "vad",
+        "n_calibration_speakers": 1,
+        "n_report_speakers": 1,
+        "models": {
+            "codec_augmented": {
+                "codec_unseen": {
+                    "chunk_eer": 0.3412,
+                    "n_chunks": 12,
+                    "ece": 0.079,
+                    "latency": ttd.measure(frame, 1.5, True),
+                }
+            }
+        },
     }
     text = ttd.render(report)
     assert "34.12%" in text
@@ -258,8 +273,8 @@ def test_windows_are_charged_only_for_the_audio_they_add(ttd):
     chunks = chunk_array(audio, 16000, 4.0, 1.0, include_tail=False)
     speech = chunked(ttd, spans=[(0.0, 20.0)])._speech_seconds(audio, 16000, chunks)
 
-    assert sum(speech) <= 20.0 + 1e-6          # never more than the audio contains
-    assert speech[0] == pytest.approx(4.0)     # the first window is entirely new
+    assert sum(speech) <= 20.0 + 1e-6  # never more than the audio contains
+    assert speech[0] == pytest.approx(4.0)  # the first window is entirely new
     assert all(s == pytest.approx(1.0) for s in speech[1:])  # the rest add one hop each
 
 
@@ -274,4 +289,4 @@ def test_a_pause_is_still_excluded_from_the_added_audio(ttd):
     audio = np.zeros(16000 * 12, dtype=np.float32)
     chunks = chunk_array(audio, 16000, 4.0, 1.0, include_tail=False)
     speech = chunked(ttd, spans=[(0.0, 3.0), (8.0, 12.0)])._speech_seconds(audio, 16000, chunks)
-    assert sum(speech) == pytest.approx(7.0, abs=1e-6)   # 3 s + 4 s of real speech
+    assert sum(speech) == pytest.approx(7.0, abs=1e-6)  # 3 s + 4 s of real speech

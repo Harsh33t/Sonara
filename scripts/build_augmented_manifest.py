@@ -54,12 +54,17 @@ def generated_rows(root: Path, split: str) -> pd.DataFrame:
     frame = frame[frame.label == 0]
     rows = []
     for record in frame.itertuples(index=False):
-        rows.append({
-            "utt_id": record.utt_id, "speaker_id": record.speaker_id,
-            "system_id": record.system_id, "label": 0, "split": split,
-            "path": record.path,
-            "duration_s": round(float(sf.info(record.path).duration), 4),
-        })
+        rows.append(
+            {
+                "utt_id": record.utt_id,
+                "speaker_id": record.speaker_id,
+                "system_id": record.system_id,
+                "label": 0,
+                "split": split,
+                "path": record.path,
+                "duration_s": round(float(sf.info(record.path).duration), 4),
+            }
+        )
     return pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
 
 
@@ -91,25 +96,31 @@ def main() -> int:
     args = parser.parse_args()
 
     processed = data_dir() / "processed"
-    base_path = Path(args.asvspoof) if args.asvspoof else (
-        processed / "asvspoof2019" / "manifest.csv"
+    base_path = (
+        Path(args.asvspoof) if args.asvspoof else (processed / "asvspoof2019" / "manifest.csv")
     )
     base = Manifest.load(base_path).frame.copy()
 
     additions = []
     for root, split in (
-        (Path(args.train_spoofs) if args.train_spoofs else processed / "modern_spoofs_train",
-         "train"),
-        (Path(args.dev_spoofs) if args.dev_spoofs else processed / "modern_spoofs_dev",
-         "validation"),
+        (
+            Path(args.train_spoofs) if args.train_spoofs else processed / "modern_spoofs_train",
+            "train",
+        ),
+        (
+            Path(args.dev_spoofs) if args.dev_spoofs else processed / "modern_spoofs_dev",
+            "validation",
+        ),
     ):
         rows = generated_rows(root, split)
         if rows.empty:
             print(f"  no generated spoofs under {root}")
             continue
         check_split_membership(rows, base, split)
-        print(f"  {len(rows)} {rows.system_id.iloc[0]} spoofs -> {split} "
-              f"({rows.speaker_id.nunique()} speakers)")
+        print(
+            f"  {len(rows)} {rows.system_id.iloc[0]} spoofs -> {split} "
+            f"({rows.speaker_id.nunique()} speakers)"
+        )
         additions.append(rows)
 
     if not additions:
@@ -125,9 +136,11 @@ def main() -> int:
         counts = part.label_counts()
         systems = sorted(part.systems)
         modern = [s for s in systems if not (s.startswith("A") and s[1:].isdigit())]
-        print(f"{split:<12} {len(part):>7} {counts['bonafide']:>9} {counts['spoof']:>7} "
-              f"{len(systems)} total"
-              f"{', modern: ' + ', '.join(modern) if modern else ''}")
+        print(
+            f"{split:<12} {len(part):>7} {counts['bonafide']:>9} {counts['spoof']:>7} "
+            f"{len(systems)} total"
+            f"{', modern: ' + ', '.join(modern) if modern else ''}"
+        )
 
     # strict_counts off: the official per-split totals no longer apply once modern spoofs
     # are added. The checks that matter here - speaker leakage across splits, attacks

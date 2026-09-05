@@ -45,7 +45,9 @@ ARTEFACTUAL_AVAILABILITY = ("silence",)
 
 def artifact_scores(corpus: str, split: str, condition: str, model: str) -> pd.DataFrame | None:
     path = (
-        models_dir() / "reports" / "fusion_probe"
+        models_dir()
+        / "reports"
+        / "fusion_probe"
         / f"scores_{corpus}_{model}_{split}_{condition}.parquet"
     )
     if not path.exists():
@@ -108,9 +110,7 @@ def feature_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | No
 
 def speaker_scores(corpus: str, split: str, condition: str) -> pd.DataFrame | None:
     suffix = "" if split == "test" else f"_{split}"
-    path = (
-        models_dir() / "reports" / "speaker" / f"trials_{corpus}{suffix}_{condition}.parquet"
-    )
+    path = models_dir() / "reports" / "speaker" / f"trials_{corpus}{suffix}_{condition}.parquet"
     if not path.exists():
         return None
     frame = pd.read_parquet(path)
@@ -122,7 +122,10 @@ def assemble(corpus: str, split: str, condition: str, model: str) -> pd.DataFram
     base = artifact_scores(corpus, split, condition, model)
     if base is None:
         return None
-    for extra in (feature_scores(corpus, split, condition), speaker_scores(corpus, split, condition)):
+    for extra in (
+        feature_scores(corpus, split, condition),
+        speaker_scores(corpus, split, condition),
+    ):
         if extra is not None:
             base = base.merge(extra, on="utt_id", how="left")
     for signal in SIGNALS:
@@ -150,8 +153,10 @@ def measure(scores: np.ndarray, labels: np.ndarray, bootstrap: int) -> dict:
     finite = np.isfinite(scores)
     scores, labels = scores[finite], labels[finite]
     eer, _ = compute_eer(scores[labels == 1], scores[labels == 0])
-    lo, hi = bootstrap_eer_ci(scores, labels, n_resamples=bootstrap) if bootstrap else (
-        float("nan"), float("nan")
+    lo, hi = (
+        bootstrap_eer_ci(scores, labels, n_resamples=bootstrap)
+        if bootstrap
+        else (float("nan"), float("nan"))
     )
     return {"eer": float(eer), "lo": lo, "hi": hi, "n": int(finite.sum())}
 
@@ -166,12 +171,15 @@ def main() -> int:
     parser.add_argument("--bootstrap", type=int, default=500)
     parser.add_argument("--signals", nargs="+", default=None)
     parser.add_argument(
-        "--fit-holdout", type=float, default=None, metavar="FRACTION",
+        "--fit-holdout",
+        type=float,
+        default=None,
+        metavar="FRACTION",
         help="instead of the validation split, fit on a speaker-disjoint fraction of each "
-             "evaluation corpus and report on the remainder. Needed for the clean "
-             "condition, where the artifact model reaches 0.24%% EER on ASVspoof "
-             "validation - LA dev reuses the training attacks A01-A06 - leaving a fit with "
-             "nothing to learn from",
+        "evaluation corpus and report on the remainder. Needed for the clean "
+        "condition, where the artifact model reaches 0.24%% EER on ASVspoof "
+        "validation - LA dev reuses the training attacks A01-A06 - leaving a fit with "
+        "nothing to learn from",
     )
     args = parser.parse_args()
 
@@ -186,9 +194,7 @@ def main() -> int:
             f"--checkpoint {args.model}=models_store/{args.model}/best.pt"
         )
 
-    available = [
-        s for s in (args.signals or SIGNALS) if np.isfinite(fitting[s].to_numpy()).any()
-    ]
+    available = [s for s in (args.signals or SIGNALS) if np.isfinite(fitting[s].to_numpy()).any()]
     print(f"condition : {args.condition}")
     print(f"fitted on : {args.fit_corpus}:{args.fit_split}  ({len(fitting)} utterances)")
     print(f"signals   : {', '.join(available)}")
@@ -203,8 +209,10 @@ def main() -> int:
     presence = [s for s in available if s not in ARTEFACTUAL_AVAILABILITY]
     dropped = sorted(set(available) - set(presence))
     if dropped:
-        print(f"presence indicator withheld from: {', '.join(dropped)} "
-              "(availability is corpus-artefactual)")
+        print(
+            f"presence indicator withheld from: {', '.join(dropped)} "
+            "(availability is corpus-artefactual)"
+        )
     fusion = ScoreFusion(available, presence_signals=presence).fit(fitting)
     print("coefficients:", {k: round(v, 3) for k, v in fusion.metadata.coefficients.items()})
     fusion.save(models_dir() / "fusion" / f"fusion_{args.condition}.joblib")
@@ -220,9 +228,11 @@ def main() -> int:
             # validation split cannot serve as a fitting set for every condition.
             held_fit, table = speaker_disjoint_split(table, args.fit_holdout)
             fusion = ScoreFusion(available, presence_signals=presence).fit(held_fit)
-            print(f"  {corpus}: refit on {len(held_fit)} rows from "
-                  f"{held_fit.speaker_id.nunique()} speakers, reporting on {len(table)} "
-                  f"rows from {table.speaker_id.nunique()} disjoint speakers")
+            print(
+                f"  {corpus}: refit on {len(held_fit)} rows from "
+                f"{held_fit.speaker_id.nunique()} speakers, reporting on {len(table)} "
+                f"rows from {table.speaker_id.nunique()} disjoint speakers"
+            )
         labels = table["label"].to_numpy().astype(int)
         prior = float((labels == 1).mean())
         fused = fusion.predict_proba(table)
@@ -230,37 +240,51 @@ def main() -> int:
         # identical; only what the probability claims about a caller changes.
         at_prior = fusion.predict_proba(table, prior=prior)
         row = {"set": f"{corpus}:{split}", "prior": prior}
-        row.update({f"artifact_{k}": v for k, v in
-                    measure(table["artifact"].to_numpy(), labels, args.bootstrap).items()})
+        row.update(
+            {
+                f"artifact_{k}": v
+                for k, v in measure(table["artifact"].to_numpy(), labels, args.bootstrap).items()
+            }
+        )
         row.update({f"fused_{k}": v for k, v in measure(fused, labels, args.bootstrap).items()})
         row["ece"] = expected_calibration_error(fused, labels)
         row["ece_at_prior"] = expected_calibration_error(at_prior, labels)
         rows.append(row)
 
     report = pd.DataFrame(rows)
-    header = (f"{'set':<20} {'prior':>6} {'artifact EER':>13} {'fused EER':>11} "
-              f"{'delta':>7} {'ECE':>7} {'ECE@prior':>10}")
+    header = (
+        f"{'set':<20} {'prior':>6} {'artifact EER':>13} {'fused EER':>11} "
+        f"{'delta':>7} {'ECE':>7} {'ECE@prior':>10}"
+    )
     print("\n" + header)
     print("-" * len(header))
     for row in report.itertuples(index=False):
         delta = (row.fused_eer - row.artifact_eer) * 100
-        print(f"{row.set:<20} {row.prior:6.3f} {row.artifact_eer * 100:12.2f}% "
-              f"{row.fused_eer * 100:10.2f}% {delta:+7.2f} {row.ece:7.4f} "
-              f"{row.ece_at_prior:10.4f}")
+        print(
+            f"{row.set:<20} {row.prior:6.3f} {row.artifact_eer * 100:12.2f}% "
+            f"{row.fused_eer * 100:10.2f}% {delta:+7.2f} {row.ece:7.4f} "
+            f"{row.ece_at_prior:10.4f}"
+        )
 
     out = models_dir() / "reports" / f"fusion_{args.condition}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     report.to_csv(out, index=False)
     print(f"\nreport: {out}")
     if args.fit_holdout:
-        print("Negative delta means fusion helped. Weights were refitted per corpus on a "
-              f"{args.fit_holdout:.0%} speaker-disjoint holdout; no speaker appears in "
-              "both the fitting and the reported half.")
+        print(
+            "Negative delta means fusion helped. Weights were refitted per corpus on a "
+            f"{args.fit_holdout:.0%} speaker-disjoint holdout; no speaker appears in "
+            "both the fitting and the reported half."
+        )
     else:
-        print("Negative delta means fusion helped. Weights came from "
-              f"{args.fit_corpus}:{args.fit_split}, which appears in neither row above.")
-    print("ECE@prior reads the same scores against each set's own base rate; EER is "
-          "identical either way, because a prior shift is monotone.")
+        print(
+            "Negative delta means fusion helped. Weights came from "
+            f"{args.fit_corpus}:{args.fit_split}, which appears in neither row above."
+        )
+    print(
+        "ECE@prior reads the same scores against each set's own base rate; EER is "
+        "identical either way, because a prior shift is monotone."
+    )
     return 0
 
 

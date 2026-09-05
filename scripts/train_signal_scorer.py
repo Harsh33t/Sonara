@@ -52,10 +52,7 @@ LEAKY_FEATURES = ("speech_ratio", "voiced_ratio", "voiced_prob_mean", "voiced_pr
 
 
 def feature_path(corpus: str, split: str, condition: str) -> Path:
-    return (
-        data_dir() / "processed" / "features"
-        / f"{corpus}_{split}_{condition}_signals.parquet"
-    )
+    return data_dir() / "processed" / "features" / f"{corpus}_{split}_{condition}_signals.parquet"
 
 
 def restrict_to_available(frame: pd.DataFrame, label: str) -> pd.DataFrame:
@@ -67,8 +64,10 @@ def restrict_to_available(frame: pd.DataFrame, label: str) -> pd.DataFrame:
     if AVAILABILITY_COLUMN not in frame.columns:
         return frame
     kept = frame[frame[AVAILABILITY_COLUMN]].reset_index(drop=True)
-    print(f"  {label}: {len(kept)}/{len(frame)} rows have usable non-speech "
-          f"({len(kept) / max(len(frame), 1):.1%})")
+    print(
+        f"  {label}: {len(kept)}/{len(frame)} rows have usable non-speech "
+        f"({len(kept) / max(len(frame), 1):.1%})"
+    )
     return kept
 
 
@@ -81,13 +80,14 @@ def load_table(path: Path) -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
-def evaluate(scorer: SignalScorer, frame: pd.DataFrame, label: str,
-             bootstrap: int = 500) -> dict:
+def evaluate(scorer: SignalScorer, frame: pd.DataFrame, label: str, bootstrap: int = 500) -> dict:
     scores = scorer.predict_proba(frame)
     labels = frame["label"].to_numpy().astype(int)
     eer, threshold = compute_eer(scores[labels == 1], scores[labels == 0])
-    lo, hi = bootstrap_eer_ci(scores, labels, n_resamples=bootstrap) if bootstrap else (
-        float("nan"), float("nan")
+    lo, hi = (
+        bootstrap_eer_ci(scores, labels, n_resamples=bootstrap)
+        if bootstrap
+        else (float("nan"), float("nan"))
     )
     # AUC via the rank identity, so a degenerate scorer reads 0.5 rather than crashing.
     from scipy.stats import rankdata
@@ -96,8 +96,14 @@ def evaluate(scorer: SignalScorer, frame: pd.DataFrame, label: str,
     n_pos, n_neg = int((labels == 1).sum()), int((labels == 0).sum())
     auc = float((ranks[labels == 1].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
     return {
-        "set": label, "eer": float(eer), "eer_lo": lo, "eer_hi": hi, "auc": auc,
-        "n": len(labels), "n_bonafide": n_pos, "n_spoof": n_neg,
+        "set": label,
+        "eer": float(eer),
+        "eer_lo": lo,
+        "eer_hi": hi,
+        "auc": auc,
+        "n": len(labels),
+        "n_bonafide": n_pos,
+        "n_spoof": n_neg,
         "threshold": float(threshold),
     }
 
@@ -112,11 +118,14 @@ def main() -> int:
     parser.add_argument("--bootstrap", type=int, default=500)
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument(
-        "--drop-leaky", action="store_true",
+        "--drop-leaky",
+        action="store_true",
         help="exclude the silence-proportion family that ASVspoof separates on",
     )
     parser.add_argument(
-        "--eval", action="append", default=None,
+        "--eval",
+        action="append",
+        default=None,
         help="corpus:split:condition to score, repeatable",
     )
     args = parser.parse_args()
@@ -133,10 +142,13 @@ def main() -> int:
         train = restrict_to_available(train, "train")
         validation = restrict_to_available(validation, "validation")
 
-    print(f"signal    : {args.signal}  ({len(features)} features"
-          f"{', leaky family dropped' if args.drop_leaky else ''})")
-    print(f"train     : {feature_path(args.corpus, 'train', args.condition).name}  "
-          f"{len(train)} rows")
+    print(
+        f"signal    : {args.signal}  ({len(features)} features"
+        f"{', leaky family dropped' if args.drop_leaky else ''})"
+    )
+    print(
+        f"train     : {feature_path(args.corpus, 'train', args.condition).name}  {len(train)} rows"
+    )
     print(f"validation: {len(validation)} rows\n")
 
     scorer = SignalScorer(args.signal).fit(train, features, seed=args.seed)
@@ -186,11 +198,15 @@ def main() -> int:
     in_domain = report[report["set"].str.startswith(f"{args.corpus}:test")]
     cross = report[report["set"].str.startswith("in_the_wild")]
     if not in_domain.empty and not cross.empty:
-        print(f"\nin-domain EER {in_domain.eer.min() * 100:.2f}%-{in_domain.eer.max() * 100:.2f}%"
-              f"  vs cross-dataset {cross.eer.min() * 100:.2f}%-{cross.eer.max() * 100:.2f}%")
-        print("A secondary signal is judged on the cross-dataset column. On its own it is "
-              "expected to be weak; what matters for Phase 4 is whether it is weak in a "
-              "way the artifact model is not.")
+        print(
+            f"\nin-domain EER {in_domain.eer.min() * 100:.2f}%-{in_domain.eer.max() * 100:.2f}%"
+            f"  vs cross-dataset {cross.eer.min() * 100:.2f}%-{cross.eer.max() * 100:.2f}%"
+        )
+        print(
+            "A secondary signal is judged on the cross-dataset column. On its own it is "
+            "expected to be weak; what matters for Phase 4 is whether it is weak in a "
+            "way the artifact model is not."
+        )
     return 0
 
 

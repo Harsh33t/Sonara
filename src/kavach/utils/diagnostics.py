@@ -86,8 +86,8 @@ def check_cuda() -> CheckResult:
     free_b, total_b = torch.cuda.mem_get_info(idx)
     free_gb, total_gb = free_b / 1024**3, total_b / 1024**3
     cudnn = torch.backends.cudnn.version()
-    # 12 GB is the binding constraint for this project; warn if we somehow have less.
-    ok = total_gb >= 10.0
+    # AASIST head training needs ~2.2 GB; inference needs ~0.65 GB.
+    ok = total_gb >= 4.0
     return CheckResult(
         name="CUDA / GPU",
         ok=ok,
@@ -102,16 +102,24 @@ def check_cuda() -> CheckResult:
 
 def _run(cmd: list[str], timeout: int = 20) -> tuple[int, str]:
     try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, check=False
-        )
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, str(exc)
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
-def check_ffmpeg() -> CheckResult:
+def _find_ffmpeg() -> str | None:
     exe = shutil.which("ffmpeg")
+    if exe is None:
+        import os
+        winget_path = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe"
+        if winget_path.exists():
+            return str(winget_path)
+    return exe
+
+
+def check_ffmpeg() -> CheckResult:
+    exe = _find_ffmpeg()
     if exe is None:
         return CheckResult("ffmpeg", False, "not on PATH")
     code, out = _run([exe, "-hide_banner", "-version"])
@@ -122,7 +130,7 @@ def check_ffmpeg() -> CheckResult:
 
 
 def check_ffmpeg_codecs() -> CheckResult:
-    exe = shutil.which("ffmpeg")
+    exe = _find_ffmpeg()
     if exe is None:
         return CheckResult("Telephony codecs", False, "ffmpeg not on PATH")
     code, out = _run([exe, "-hide_banner", "-encoders"])

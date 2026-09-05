@@ -367,6 +367,7 @@ $("join").addEventListener("click", async () => {
     if (m.type === "offer") {
       await pc.setRemoteDescription(m.sdp);
       const answer = await pc.createAnswer();
+      answer.sdp = pinOpus(answer.sdp, OPUS_BPS);
       await pc.setLocalDescription(answer);
       sig.send(JSON.stringify({ type:"answer", sdp: pc.localDescription }));
     }
@@ -376,8 +377,43 @@ $("join").addEventListener("click", async () => {
   sig.onerror = () => status("signalling failed — is the server still running?", "bad");
 });
 
+// Ask the far end for a well-fed Opus stream, because the detector scores what arrives.
+//
+// Measured on the same genuine clip through a real Opus round trip: at 32 kbps it peaks
+// at 0.163, at 16 kbps at 0.538, against an alert threshold of 0.70. The clones barely
+// move (0.923 vs 0.925). So a starved line costs almost all of the safety margin on
+// honest callers and buys nothing against a fake one - it pushes real people toward a
+// false alarm. WebRTC will happily drop to a low bitrate on its own; this says not to.
+//
+// `usedtx=0` matters as much as the bitrate: discontinuous transmission replaces pauses
+// with comfort noise, and the detector would then be scoring the codec's invented silence
+// as if it were the caller.
+//
+// The limit of this: it is a request, not a guarantee. The sender's encoder decides, and
+// a hostile caller runs their own. It makes an ordinary call cleaner, not an adversary
+// honest - the model still has to hold up on a bad line.
+// Matching on `minptime` picks out the Opus line specifically and leaves the RED and
+// telephone-event fmtp lines alone. Keys we are about to set are dropped first, so the
+// line does not end up carrying the same parameter twice with different values.
+function pinOpus(sdp, bps) {
+  const ours = ["maxaveragebitrate", "stereo", "useinbandfec", "usedtx"];
+  return sdp.replace(
+    /a=fmtp:(\d+) ([^\r\n]*minptime[^\r\n]*)/g,
+    (_, pt, params) => {
+      const kept = params
+        .split(";")
+        .filter((kv) => !ours.includes(kv.split("=")[0].trim()));
+      kept.push(`maxaveragebitrate=${bps}`, "stereo=0", "useinbandfec=1", "usedtx=0");
+      return `a=fmtp:${pt} ${kept.join(";")}`;
+    }
+  );
+}
+
+const OPUS_BPS = 48000;
+
 async function makeOffer() {
   const offer = await pc.createOffer();
+  offer.sdp = pinOpus(offer.sdp, OPUS_BPS);
   await pc.setLocalDescription(offer);
   sig.send(JSON.stringify({ type:"offer", sdp: pc.localDescription }));
 }

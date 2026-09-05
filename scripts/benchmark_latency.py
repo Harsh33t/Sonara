@@ -85,8 +85,9 @@ def audio_source(path: Path | None, seconds: float) -> np.ndarray:
     return (0.05 * rng.standard_normal(int(seconds * TARGET_SR))).astype(np.float32)
 
 
-def run_sessions(make_session, audio: np.ndarray, hop_s: float, n_sessions: int,
-                 chunks: int) -> tuple[list[float], float]:
+def run_sessions(
+    make_session, audio: np.ndarray, hop_s: float, n_sessions: int, chunks: int
+) -> tuple[list[float], float]:
     """Interleave `n_sessions` calls a hop at a time, serving them one after another.
 
     This is deliberately *serial*, because that is what the server actually does: one
@@ -143,8 +144,7 @@ def main() -> int:
         raise SystemExit(f"checkpoint not found: {checkpoint}")
     if not calibrator_path.exists():
         raise SystemExit(
-            f"calibrator not found: {calibrator_path}. "
-            f"Fit one with scripts/fit_chunk_calibrator.py"
+            f"calibrator not found: {calibrator_path}. Fit one with scripts/fit_chunk_calibrator.py"
         )
 
     model, payload = load_checkpoint(checkpoint)
@@ -156,16 +156,22 @@ def main() -> int:
 
     def make_session() -> StreamingSession:
         return StreamingSession(
-            model, extractor, calibrator, sample_rate=TARGET_SR,
-            window_s=args.window, hop_s=args.hop, use_vad=not args.no_vad,
+            model,
+            extractor,
+            calibrator,
+            sample_rate=TARGET_SR,
+            window_s=args.window,
+            hop_s=args.hop,
+            use_vad=not args.no_vad,
         )
 
     audio = audio_source(Path(args.audio), seconds=60.0)
-    print(f"device     : {device}"
-          f"{' - ' + torch.cuda.get_device_name(0) if device.type == 'cuda' else ''}")
+    print(
+        f"device     : {device}"
+        f"{' - ' + torch.cuda.get_device_name(0) if device.type == 'cuda' else ''}"
+    )
     print(f"checkpoint : {checkpoint.name}, epoch {payload['epoch']}")
-    print(f"window     : {args.window}s on a {args.hop}s hop, "
-          f"VAD {'off' if args.no_vad else 'on'}")
+    print(f"window     : {args.window}s on a {args.hop}s hop, VAD {'off' if args.no_vad else 'on'}")
     print(f"target     : p95 under {TARGET_P95_MS:.0f} ms\n")
 
     report = {
@@ -190,8 +196,7 @@ def main() -> int:
         # what matters for keeping up is the whole batch against one hop of wall clock.
         per_hop_ms = stats["mean_ms"] * level
         rtf = per_hop_ms / (args.hop * 1000.0)
-        peak_gb = (torch.cuda.max_memory_allocated() / 2**30
-                   if torch.cuda.is_available() else 0.0)
+        peak_gb = torch.cuda.max_memory_allocated() / 2**30 if torch.cuda.is_available() else 0.0
         # Two independent ways to fail, and p95 alone hides the second: a server can
         # answer every window in 45 ms and still fall irrecoverably behind if it is asked
         # for more windows per second than a second contains.
@@ -203,7 +208,8 @@ def main() -> int:
             verdict = "PASS"
 
         entry = {
-            "concurrency": level, **stats,
+            "concurrency": level,
+            **stats,
             "cold_start_ms": round(cold, 2),
             "real_time_factor": round(rtf, 3),
             "peak_vram_gb": round(peak_gb, 3),
@@ -211,15 +217,21 @@ def main() -> int:
         }
         report["levels"].append(entry)
 
-        print(f"concurrency {level:>2}  "
-              f"p50 {stats['p50_ms']:6.1f}   p95 {stats['p95_ms']:6.1f}   "
-              f"p99 {stats['p99_ms']:6.1f}   max {stats['max_ms']:6.1f} ms   "
-              f"[{verdict}]")
-        print(f"{'':14}mean {stats['mean_ms']:6.1f} ms over {stats['n']} windows  "
-              f"real-time factor {rtf:.2f}  peak VRAM {peak_gb:.2f} GB")
+        print(
+            f"concurrency {level:>2}  "
+            f"p50 {stats['p50_ms']:6.1f}   p95 {stats['p95_ms']:6.1f}   "
+            f"p99 {stats['p99_ms']:6.1f}   max {stats['max_ms']:6.1f} ms   "
+            f"[{verdict}]"
+        )
+        print(
+            f"{'':14}mean {stats['mean_ms']:6.1f} ms over {stats['n']} windows  "
+            f"real-time factor {rtf:.2f}  peak VRAM {peak_gb:.2f} GB"
+        )
 
-    print(f"\ncold start: {report['levels'][0]['cold_start_ms']:.0f} ms on the first window "
-          f"(CUDA context, cuDNN selection, lazy kernels) - once per process, not per call")
+    print(
+        f"\ncold start: {report['levels'][0]['cold_start_ms']:.0f} ms on the first window "
+        f"(CUDA context, cuDNN selection, lazy kernels) - once per process, not per call"
+    )
     print("A real-time factor under 1.0 means the server keeps up with the call.")
 
     out = Path(args.out) if args.out else models_dir() / "reports" / "latency.json"

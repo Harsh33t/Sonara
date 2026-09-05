@@ -1,0 +1,1785 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kavach — Voice Protection</title>
+<meta name="description" content="Real-time AI voice impersonation detection for call centres and financial operators.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* ─── DESIGN TOKENS ──────────────────────────────────────────────────────── */
+:root {
+  /* Palette */
+  --clr-black:       #000000;
+  --clr-canvas:      #ffffff;
+  --clr-parchment:   #f5f5f7;
+  --clr-pearl:       #fafafc;
+  --clr-tile-1:      #1c1c1e;
+  --clr-tile-2:      #2c2c2e;
+  --clr-tile-3:      #3a3a3c;
+  --clr-ink:         #1d1d1f;
+  --clr-ink-80:      #333333;
+  --clr-ink-48:      #7a7a7a;
+  --clr-muted:       #cccccc;
+  --clr-hairline:    #e0e0e0;
+  --clr-divider:     rgba(255,255,255,0.08);
+  --clr-blue:        #0066cc;
+  --clr-blue-focus:  #0071e3;
+  --clr-blue-dark:   #2997ff;
+  --clr-amber:       #e5a34b;
+  --clr-coral:       #e56b61;
+  --clr-green:       #6bc48d;
+  --clr-on-dark:     #ffffff;
+  --clr-chip:        rgba(210,210,215,0.64);
+
+  /* Typography — SF Pro system stack */
+  --font-display:    "SF Pro Display", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --font-text:       "SF Pro Text",    system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --font-mono:       "IBM Plex Mono",  ui-monospace, Menlo, monospace;
+
+  /* Spacing */
+  --sp-xxs: 4px;  --sp-xs: 8px;  --sp-sm: 12px;  --sp-md: 17px;
+  --sp-lg: 24px;  --sp-xl: 32px; --sp-xxl: 48px; --sp-section: 80px;
+
+  /* Radii */
+  --r-xs: 5px; --r-sm: 8px; --r-md: 11px; --r-lg: 18px; --r-pill: 9999px;
+
+  /* Shadows */
+  --shadow-product: rgba(0,0,0,0.22) 3px 5px 30px 0;
+  --nav-h: 44px;
+  --subnav-h: 52px;
+}
+
+/* ─── RESET ──────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 17px; -webkit-font-smoothing: antialiased; scroll-behavior: smooth; }
+body {
+  font-family: var(--font-text);
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.47;
+  letter-spacing: -0.374px;
+  background: var(--clr-tile-1);
+  color: var(--clr-on-dark);
+  min-height: 100vh;
+}
+button, input, select, textarea { font: inherit; }
+a { color: var(--clr-blue-dark); text-decoration: none; }
+a:hover { text-decoration: underline; }
+svg { display: block; }
+img { display: block; max-width: 100%; }
+
+/* ─── GLOBAL NAV ─────────────────────────────────────────────────────────── */
+#gnav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 200;
+  height: var(--nav-h);
+  background: rgba(0,0,0,0.84);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  display: flex; align-items: center;
+  padding: 0 var(--sp-xl);
+  gap: var(--sp-xl);
+}
+.gnav-brand {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.28px;
+  color: var(--clr-on-dark);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.gnav-brand span {
+  display: inline-block;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--clr-green);
+  margin-left: var(--sp-xs);
+  vertical-align: middle;
+  transition: background 0.3s;
+}
+.gnav-brand span.amber { background: var(--clr-amber); }
+.gnav-brand span.red   { background: var(--clr-coral); }
+.gnav-brand span.dim   { background: var(--clr-chip); }
+
+.gnav-links {
+  display: flex; gap: var(--sp-lg); list-style: none; flex: 1;
+}
+.gnav-links a {
+  font-family: var(--font-text);
+  font-size: 12px;
+  letter-spacing: -0.12px;
+  color: rgba(255,255,255,0.72);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+.gnav-links a:hover,
+.gnav-links a.active { color: var(--clr-on-dark); }
+
+#gnav-status {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(255,255,255,0.45);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#gnav-status b { color: rgba(255,255,255,0.72); font-weight: 500; }
+
+/* ─── APP SHELL ──────────────────────────────────────────────────────────── */
+#app {
+  padding-top: calc(var(--nav-h) + var(--subnav-h));
+  min-height: 100vh;
+}
+
+/* ─── SUB-NAV ────────────────────────────────────────────────────────────── */
+#subnav {
+  position: fixed;
+  top: var(--nav-h); left: 0; right: 0; z-index: 190;
+  height: var(--subnav-h);
+  background: rgba(28,28,30,0.82);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  display: flex; align-items: center;
+  padding: 0 var(--sp-xl);
+  gap: var(--sp-xl);
+}
+.subnav-section {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.231px;
+  color: var(--clr-on-dark);
+  flex-shrink: 0;
+}
+.subnav-links {
+  display: flex; gap: var(--sp-md); list-style: none; flex: 1;
+}
+.subnav-links a {
+  font-family: var(--font-text);
+  font-size: 14px;
+  letter-spacing: -0.224px;
+  color: rgba(255,255,255,0.55);
+  text-decoration: none;
+  padding: var(--sp-xs) var(--sp-sm);
+  border-radius: var(--r-pill);
+  transition: color 0.15s, background 0.15s;
+}
+.subnav-links a:hover { color: var(--clr-on-dark); background: rgba(255,255,255,0.08); }
+.subnav-links a.active { color: var(--clr-on-dark); background: rgba(255,255,255,0.12); }
+
+/* ─── BUTTONS ────────────────────────────────────────────────────────────── */
+.btn-primary {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--sp-xs);
+  font-family: var(--font-text);
+  font-size: 17px; font-weight: 400;
+  letter-spacing: -0.374px;
+  color: var(--clr-on-dark);
+  background: var(--clr-blue);
+  border: none; border-radius: var(--r-pill);
+  padding: 11px 22px;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.btn-primary:hover { background: var(--clr-blue-focus); }
+.btn-primary:active { transform: scale(0.95); background: var(--clr-blue-focus); }
+.btn-primary:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+.btn-primary:focus-visible { outline: 2px solid var(--clr-blue-focus); outline-offset: 2px; }
+.btn-primary.loading { pointer-events: none; opacity: 0.7; }
+
+.btn-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-xs);
+  font-family: var(--font-text);
+  font-size: 17px; font-weight: 400;
+  letter-spacing: -0.374px;
+  color: var(--clr-blue-dark);
+  background: transparent;
+  border: 1px solid rgba(41,151,255,0.45);
+  border-radius: var(--r-pill);
+  padding: 11px 22px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  white-space: nowrap;
+}
+.btn-secondary:hover { border-color: var(--clr-blue-dark); background: rgba(41,151,255,0.08); }
+.btn-secondary:active { transform: scale(0.95); }
+.btn-secondary:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+.btn-secondary:focus-visible { outline: 2px solid var(--clr-blue-focus); outline-offset: 2px; }
+
+.btn-utility {
+  display: inline-flex; align-items: center; gap: var(--sp-xs);
+  font-family: var(--font-text);
+  font-size: 14px; font-weight: 400;
+  letter-spacing: -0.224px;
+  color: rgba(255,255,255,0.72);
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: var(--r-sm);
+  padding: var(--sp-xs) 15px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  white-space: nowrap;
+}
+.btn-utility:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.2); color: var(--clr-on-dark); }
+.btn-utility:active { transform: scale(0.95); }
+.btn-utility:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+.btn-utility[data-demo] { border-style: dashed; }
+
+.btn-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px;
+  background: var(--clr-chip);
+  border: none; border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+  color: var(--clr-on-dark);
+  flex-shrink: 0;
+}
+.btn-icon:hover { background: rgba(210,210,215,0.85); }
+.btn-icon:active { transform: scale(0.92); }
+
+/* ─── CARDS ──────────────────────────────────────────────────────────────── */
+.card {
+  background: var(--clr-tile-2);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.card-head {
+  padding: var(--sp-md) var(--sp-lg);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-md);
+}
+.card-label {
+  font-family: var(--font-text);
+  font-size: 14px; font-weight: 600;
+  letter-spacing: -0.224px;
+  color: rgba(255,255,255,0.55);
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+}
+.card-body { padding: var(--sp-lg); }
+
+/* ─── SIGNAL PILLS ───────────────────────────────────────────────────────── */
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.pill-dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.pill.green  { color: var(--clr-green); }
+.pill.amber  { color: var(--clr-amber); }
+.pill.red    { color: var(--clr-coral); }
+.pill.muted  { color: rgba(255,255,255,0.35); border-color: rgba(255,255,255,0.12); }
+
+/* ─── MONO TELEMETRY ─────────────────────────────────────────────────────── */
+.tele {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.tele-xl { font-size: 48px; font-weight: 600; letter-spacing: -0.01em; line-height: 1; }
+.tele-lg { font-size: 32px; font-weight: 500; line-height: 1; }
+.tele-md { font-size: 22px; font-weight: 500; line-height: 1; }
+.tele-sm { font-size: 14px; font-weight: 400; }
+.tele-xs { font-size: 11px; font-weight: 400; }
+
+/* ─── TYPOGRAPHY HELPERS ─────────────────────────────────────────────────── */
+.display-lg {
+  font-family: var(--font-display);
+  font-size: 40px; font-weight: 600;
+  line-height: 1.1; letter-spacing: 0;
+}
+.display-md {
+  font-family: var(--font-display);
+  font-size: 28px; font-weight: 600;
+  line-height: 1.14; letter-spacing: 0;
+}
+.tagline {
+  font-family: var(--font-display);
+  font-size: 21px; font-weight: 400;
+  line-height: 1.19; letter-spacing: 0.231px;
+  color: rgba(255,255,255,0.65);
+}
+.caption { font-size: 14px; letter-spacing: -0.224px; color: rgba(255,255,255,0.5); }
+.caption-strong { font-size: 14px; font-weight: 600; letter-spacing: -0.224px; }
+.fine { font-size: 12px; letter-spacing: -0.12px; color: rgba(255,255,255,0.35); }
+
+/* ─── LAYOUT ─────────────────────────────────────────────────────────────── */
+.wrap     { max-width: 1200px; margin: 0 auto; padding: 0 var(--sp-xl); }
+.wrap-sm  { max-width: 760px; margin: 0 auto; padding: 0 var(--sp-xl); }
+.section  { padding: var(--sp-section) 0; }
+
+/* ─── ROUTE VIEWS ────────────────────────────────────────────────────────── */
+.view { display: none; }
+.view.active { display: block; }
+
+/* ─── ENGINE BANNER ──────────────────────────────────────────────────────── */
+#engine-banner {
+  padding: var(--sp-sm) var(--sp-xl);
+  display: flex; align-items: center; gap: var(--sp-md);
+  font-family: var(--font-mono); font-size: 12px;
+  transition: background 0.3s;
+}
+#engine-banner.ready   { background: rgba(107,196,141,0.10); color: var(--clr-green); }
+#engine-banner.error   { background: rgba(229,107,97,0.10);  color: var(--clr-coral); }
+#engine-banner.loading { background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.4); }
+#engine-banner .banner-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: currentColor; flex-shrink: 0;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+#engine-banner.ready .banner-dot,
+#engine-banner.error .banner-dot { animation: none; }
+@keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:0.35} }
+#engine-banner .banner-meta { margin-left: auto; color: rgba(255,255,255,0.35); }
+
+/* ─── LIVE VIEW ──────────────────────────────────────────────────────────── */
+#view-live {
+  padding-top: var(--sp-xxl);
+  padding-bottom: var(--sp-section);
+}
+
+/* Hero */
+.live-hero {
+  text-align: center;
+  padding: var(--sp-xxl) var(--sp-xl) var(--sp-xl);
+}
+.live-hero .state-label {
+  font-family: var(--font-mono);
+  font-size: 11px; font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.35);
+  margin-bottom: var(--sp-sm);
+}
+.live-hero .risk-display {
+  font-family: var(--font-mono);
+  font-size: 96px; font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--clr-on-dark);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.4s;
+  min-height: 96px;
+  display: flex; align-items: center; justify-content: center;
+}
+.risk-display.safe   { color: var(--clr-green); }
+.risk-display.amber  { color: var(--clr-amber); }
+.risk-display.coral  { color: var(--clr-coral); }
+
+.live-hero .headline {
+  font-family: var(--font-display);
+  font-size: 28px; font-weight: 600;
+  line-height: 1.14; letter-spacing: 0;
+  margin-top: var(--sp-md);
+  color: var(--clr-on-dark);
+  transition: color 0.4s;
+  min-height: 1.4em;
+}
+.live-hero .sub {
+  font-size: 17px; color: rgba(255,255,255,0.55);
+  margin-top: var(--sp-sm);
+  min-height: 1.5em;
+}
+
+/* Controls row */
+.live-controls {
+  display: flex; flex-wrap: wrap; gap: var(--sp-sm); justify-content: center;
+  padding: var(--sp-md) var(--sp-xl) var(--sp-xxl);
+}
+.upload-area {
+  display: flex; align-items: center; gap: var(--sp-xs);
+  padding: 11px 22px;
+  border: 1px dashed rgba(255,255,255,0.2);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  font-size: 17px;
+  color: rgba(255,255,255,0.45);
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  white-space: nowrap;
+}
+.upload-area:hover { border-color: var(--clr-blue-dark); color: var(--clr-blue-dark); }
+.upload-area.over  { border-color: var(--clr-blue-dark); background: rgba(41,151,255,0.08); color: var(--clr-blue-dark); }
+#file-input { display: none; }
+
+/* Chart */
+.chart-card {
+  background: var(--clr-tile-2);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  margin-bottom: var(--sp-lg);
+}
+.chart-bar {
+  padding: var(--sp-sm) var(--sp-lg);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-lg);
+  font-family: var(--font-mono); font-size: 11px;
+  color: rgba(255,255,255,0.35);
+}
+#chart-source { color: rgba(255,255,255,0.6); }
+.chart-wrap { padding: var(--sp-md) var(--sp-md) var(--sp-xs); overflow-x: auto; }
+#risk-chart { display: block; width: 100%; min-width: 400px; height: 220px; }
+
+/* Signal grid */
+.signal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-md);
+  margin-bottom: var(--sp-lg);
+}
+.signal-card {
+  background: var(--clr-tile-2);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: var(--r-lg);
+  padding: var(--sp-lg);
+  position: relative;
+}
+.signal-card .sig-label {
+  font-family: var(--font-text);
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.35);
+  margin-bottom: var(--sp-sm);
+}
+.signal-card .sig-value {
+  font-family: var(--font-mono);
+  font-size: 32px; font-weight: 500;
+  line-height: 1;
+  color: var(--clr-on-dark);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: var(--sp-xs);
+}
+.signal-card .sig-sub {
+  font-size: 12px; letter-spacing: -0.12px;
+  color: rgba(255,255,255,0.35);
+  line-height: 1.4;
+}
+.signal-card .sig-icon {
+  position: absolute; top: var(--sp-lg); right: var(--sp-lg);
+  opacity: 0.2; font-size: 22px;
+}
+
+/* Challenge card */
+.challenge-card {
+  background: var(--clr-tile-2);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  margin-bottom: var(--sp-lg);
+}
+.challenge-head {
+  padding: var(--sp-md) var(--sp-lg);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-md);
+}
+.challenge-head .ch-title {
+  font-family: var(--font-display);
+  font-size: 18px; font-weight: 600; letter-spacing: 0;
+  color: var(--clr-on-dark);
+}
+.challenge-head .ch-sub {
+  font-size: 12px; color: rgba(255,255,255,0.4); margin-top: 4px;
+}
+.challenge-body { padding: var(--sp-lg); }
+.ch-prompt-box {
+  font-family: var(--font-mono);
+  font-size: 24px; font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--clr-on-dark);
+  background: rgba(41,151,255,0.06);
+  border: 1px solid rgba(41,151,255,0.2);
+  border-radius: var(--r-md);
+  padding: var(--sp-lg) var(--sp-xl);
+  text-align: center;
+  margin-bottom: var(--sp-md);
+}
+.ch-hint {
+  font-size: 13px; color: rgba(255,255,255,0.38);
+  line-height: 1.5; margin-bottom: var(--sp-md);
+}
+.ch-controls { display: flex; gap: var(--sp-sm); align-items: center; }
+.ch-timer {
+  font-family: var(--font-mono); font-size: 12px;
+  color: rgba(255,255,255,0.38);
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.ch-result {
+  padding: var(--sp-lg);
+  border-top: 1px solid rgba(255,255,255,0.07);
+}
+.ch-verdict-badge {
+  display: inline-block;
+  font-family: var(--font-mono); font-size: 13px;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  padding: 6px 16px;
+  border-radius: var(--r-pill);
+  border: 1px solid currentColor;
+  margin-bottom: var(--sp-md);
+}
+.ch-metrics {
+  display: grid; grid-template-columns: repeat(4,1fr); gap: var(--sp-md);
+}
+.ch-metric .ch-metric-label {
+  font-family: var(--font-mono); font-size: 10px;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: rgba(255,255,255,0.35);
+  margin-bottom: 4px;
+}
+.ch-metric .ch-metric-val {
+  font-family: var(--font-mono); font-size: 20px; font-weight: 500;
+  font-variant-numeric: tabular-nums; color: var(--clr-on-dark);
+}
+.ch-reasons { margin-top: var(--sp-sm); padding-left: var(--sp-md); color: var(--clr-amber); font-size: 13px; }
+
+/* Semantic card */
+.semantic-card {
+  background: var(--clr-tile-2);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  margin-bottom: var(--sp-lg);
+}
+.sem-row { padding: var(--sp-lg); border-bottom: 1px solid rgba(255,255,255,0.07); }
+.sem-row:last-child { border-bottom: none; }
+.sem-input {
+  width: 100%;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: var(--r-md);
+  padding: var(--sp-sm) var(--sp-md);
+  color: var(--clr-on-dark); font-size: 15px;
+  resize: vertical; min-height: 80px;
+  transition: border-color 0.15s;
+}
+.sem-input:focus { outline: none; border-color: var(--clr-blue-dark); }
+.sem-input::placeholder { color: rgba(255,255,255,0.22); }
+.sem-result { margin-top: var(--sp-md); }
+.sem-level {
+  font-family: var(--font-mono); font-size: 14px;
+  font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+}
+.sem-detail { font-size: 13px; color: rgba(255,255,255,0.45); margin-top: 4px; }
+
+/* ─── PRIVACY NOTICE ─────────────────────────────────────────────────────── */
+.privacy-strip {
+  padding: var(--sp-md) var(--sp-xl);
+  border-top: 1px solid rgba(255,255,255,0.05);
+  font-family: var(--font-mono); font-size: 11px;
+  color: rgba(255,255,255,0.22);
+  text-align: center;
+}
+
+/* ─── HISTORY VIEW ───────────────────────────────────────────────────────── */
+#view-history { padding: var(--sp-xxl) 0 var(--sp-section); }
+.history-header {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-lg);
+  margin-bottom: var(--sp-xl);
+}
+.tally-row { display: flex; gap: var(--sp-xl); }
+.tally { text-align: center; }
+.tally-count { font-family: var(--font-mono); font-size: 32px; font-weight: 500; line-height: 1; }
+.tally-label { font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: rgba(255,255,255,0.35); margin-top: 4px; }
+
+.filter-bar {
+  display: flex; gap: var(--sp-xs);
+  margin-bottom: var(--sp-lg);
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.filter-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--font-text); font-size: 13px;
+  color: rgba(255,255,255,0.5);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: var(--r-pill);
+  padding: 6px 14px; cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+  -webkit-appearance: none; appearance: none;
+}
+.filter-chip.active, .filter-chip:hover {
+  color: var(--clr-on-dark);
+  background: rgba(41,151,255,0.12);
+  border-color: rgba(41,151,255,0.4);
+}
+
+.call-list { display: flex; flex-direction: column; gap: 1px; }
+.call-row {
+  background: var(--clr-tile-2);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: var(--r-lg);
+  padding: var(--sp-md) var(--sp-lg);
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: var(--sp-lg);
+  align-items: center;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  margin-bottom: var(--sp-xs);
+}
+.call-row:hover { background: var(--clr-tile-3); border-color: rgba(255,255,255,0.12); }
+.call-name { font-size: 14px; font-weight: 600; letter-spacing: -0.224px; color: var(--clr-on-dark); }
+.call-id   { font-family: var(--font-mono); font-size: 11px; color: rgba(255,255,255,0.3); margin-top: 2px; }
+.call-time { font-family: var(--font-mono); font-size: 12px; color: rgba(255,255,255,0.35); }
+.call-risk { font-family: var(--font-mono); font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.empty-state {
+  text-align: center;
+  padding: var(--sp-section) var(--sp-xl);
+  color: rgba(255,255,255,0.3);
+}
+.empty-state .es-icon { font-size: 40px; margin-bottom: var(--sp-md); opacity: 0.35; }
+.empty-state .es-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; color: rgba(255,255,255,0.5); margin-bottom: var(--sp-sm); }
+.empty-state .es-sub  { font-size: 15px; max-width: 40ch; margin: 0 auto; }
+.empty-state a { color: var(--clr-blue-dark); }
+
+/* ─── REPORT VIEW ────────────────────────────────────────────────────────── */
+#view-report { padding: var(--sp-xxl) 0 var(--sp-section); }
+.report-header {
+  margin-bottom: var(--sp-xxl);
+}
+.report-back {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 14px; color: rgba(255,255,255,0.45);
+  cursor: pointer; margin-bottom: var(--sp-lg);
+  transition: color 0.15s;
+}
+.report-back:hover { color: var(--clr-blue-dark); }
+.report-title { font-family: var(--font-display); font-size: 34px; font-weight: 600; letter-spacing: -0.374px; }
+.report-meta  { font-family: var(--font-mono); font-size: 12px; color: rgba(255,255,255,0.35); margin-top: var(--sp-xs); }
+.report-grid  { display: grid; grid-template-columns: 1fr 360px; gap: var(--sp-lg); align-items: start; }
+.report-signals { display: flex; flex-direction: column; gap: var(--sp-md); }
+.sig-row { background: var(--clr-tile-2); border: 1px solid rgba(255,255,255,0.07); border-radius: var(--r-lg); padding: var(--sp-lg); }
+.sig-row-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--sp-sm); }
+.sig-row-name { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255,255,255,0.35); }
+.sig-row-value { font-family: var(--font-mono); font-size: 26px; font-weight: 500; }
+.sig-row-sub { font-size: 13px; color: rgba(255,255,255,0.38); margin-top: 4px; }
+.evidence-card { background: var(--clr-tile-2); border: 1px solid rgba(255,255,255,0.07); border-radius: var(--r-lg); overflow: hidden; }
+.evidence-dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-xs) var(--sp-lg); padding: var(--sp-lg); font-size: 13px; }
+.evidence-dl dt { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: rgba(255,255,255,0.35); padding-top: 1px; }
+.evidence-dl dd { color: rgba(255,255,255,0.65); }
+.evidence-phrase { color: var(--clr-amber); font-family: var(--font-mono); font-size: 12px; }
+
+/* ─── SETTINGS VIEW ──────────────────────────────────────────────────────── */
+#view-settings { padding: var(--sp-xxl) 0 var(--sp-section); }
+.settings-section { margin-bottom: var(--sp-xxl); }
+.settings-section h2 {
+  font-family: var(--font-display);
+  font-size: 22px; font-weight: 600;
+  letter-spacing: 0;
+  margin-bottom: var(--sp-lg);
+  padding-bottom: var(--sp-sm);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+}
+.settings-row {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: var(--sp-lg);
+  padding: var(--sp-md) 0;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.settings-row:last-child { border-bottom: none; }
+.settings-row-label { font-weight: 600; font-size: 15px; }
+.settings-row-sub   { font-size: 13px; color: rgba(255,255,255,0.38); margin-top: 4px; max-width: 48ch; }
+.settings-row-val   { font-family: var(--font-mono); font-size: 14px; color: rgba(255,255,255,0.5); text-align: right; white-space: nowrap; }
+.settings-raw-link  { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--clr-blue-dark); text-decoration: none; }
+.settings-raw-link:hover { text-decoration: underline; }
+.settings-unavailable { font-family: var(--font-mono); font-size: 12px; color: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--r-sm); padding: 4px 10px; }
+
+/* ─── 404 VIEW ───────────────────────────────────────────────────────────── */
+#view-404 { padding: var(--sp-section) 0; }
+
+/* ─── TOAST ──────────────────────────────────────────────────────────────── */
+#toast-container {
+  position: fixed; bottom: var(--sp-xl); right: var(--sp-xl); z-index: 999;
+  display: flex; flex-direction: column; gap: var(--sp-sm);
+  pointer-events: none;
+}
+.toast {
+  background: var(--clr-tile-3);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: var(--r-md);
+  padding: var(--sp-sm) var(--sp-lg);
+  font-size: 14px; color: var(--clr-on-dark);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 4px 24px rgba(0,0,0,0.4);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.2s, transform 0.2s;
+  max-width: 340px;
+}
+.toast.visible { opacity: 1; transform: translateY(0); }
+.toast .toast-icon { font-size: 16px; margin-right: 6px; }
+
+/* ─── LOADING SKELETON ───────────────────────────────────────────────────── */
+.skeleton {
+  background: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(255,255,255,0.09) 50%, rgba(255,255,255,0.05) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: var(--r-sm);
+}
+@keyframes shimmer { from{background-position:200% 0} to{background-position:-200% 0} }
+
+/* ─── ACCESSIBILITY ──────────────────────────────────────────────────────── */
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
+:focus-visible { outline: 2px solid var(--clr-blue-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* ─── RESPONSIVE ─────────────────────────────────────────────────────────── */
+@media (max-width: 1023px) {
+  .signal-grid { grid-template-columns: 1fr 1fr; }
+  .report-grid  { grid-template-columns: 1fr; }
+  .ch-metrics   { grid-template-columns: repeat(2,1fr); }
+}
+@media (max-width: 767px) {
+  :root { --sp-section: 48px; }
+  .display-lg  { font-size: 28px; }
+  .display-md  { font-size: 22px; }
+  .gnav-links  { display: none; }
+  .subnav-links li:not(.always) { display: none; }
+  .signal-grid { grid-template-columns: 1fr; }
+  .live-hero .risk-display { font-size: 72px; }
+  .call-row { grid-template-columns: 1fr auto; }
+  .call-row .call-time,
+  .call-row .call-risk { display: none; }
+  .ch-metrics { grid-template-columns: 1fr 1fr; }
+  #gnav { padding: 0 var(--sp-md); gap: var(--sp-md); }
+  #subnav { padding: 0 var(--sp-md); gap: var(--sp-md); }
+  .wrap, .wrap-sm { padding: 0 var(--sp-md); }
+  .tele-xl { font-size: 36px; }
+}
+@media (max-width: 430px) {
+  .live-hero .risk-display { font-size: 56px; }
+  .live-controls { gap: var(--sp-xs); }
+  .btn-primary, .btn-secondary { font-size: 15px; padding: 10px 18px; }
+  .report-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════ GLOBAL NAV ══════════════════════ -->
+<nav id="gnav" role="navigation" aria-label="Primary navigation">
+  <div class="gnav-brand">
+    Kavach<span id="gnav-dot" class="dim" aria-hidden="true"></span>
+    <span class="sr-only" id="gnav-engine-sr">Engine status: connecting</span>
+  </div>
+  <ul class="gnav-links" role="list">
+    <li><a href="#live" id="nav-live">Live</a></li>
+    <li><a href="#history" id="nav-history">History</a></li>
+    <li><a href="#settings" id="nav-settings">Settings</a></li>
+  </ul>
+  <div id="gnav-status" aria-live="polite" aria-atomic="true">connecting&hellip;</div>
+</nav>
+
+<!-- ═══════════════════ SUB-NAV ══════════════════════════ -->
+<div id="subnav" role="navigation" aria-label="Section navigation">
+  <span class="subnav-section" id="subnav-title">Live Analysis</span>
+  <ul class="subnav-links" role="list">
+    <li class="always"><a href="#live" id="snav-live">Protection</a></li>
+    <li><a href="#history" id="snav-history">Call History</a></li>
+    <li><a href="#settings" id="snav-settings">Settings</a></li>
+  </ul>
+</div>
+
+<!-- ═══════════════════ APP SHELL ═════════════════════════ -->
+<div id="app">
+
+  <!-- Engine status banner -->
+  <div id="engine-banner" class="loading" role="status" aria-live="polite">
+    <span class="banner-dot" aria-hidden="true"></span>
+    <span id="banner-text">Connecting to engine&hellip;</span>
+    <span class="banner-meta" id="banner-meta"></span>
+  </div>
+
+  <!-- ─── VIEW: LIVE ─────────────────────────────────────── -->
+  <div id="view-live" class="view active" role="main" aria-label="Live call analysis">
+    <div class="wrap">
+
+      <!-- Hero risk display -->
+      <div class="live-hero" id="live-hero">
+        <div class="state-label" id="state-label">CONNECTING</div>
+        <div class="risk-display" id="risk-display" aria-label="Current risk score" aria-live="polite">
+          <span id="risk-number">&mdash;</span>
+        </div>
+        <div class="headline" id="live-headline">Waiting for engine</div>
+        <div class="sub" id="live-sub">Checking model status&hellip;</div>
+      </div>
+
+      <!-- Controls -->
+      <div class="live-controls" id="live-controls">
+        <button class="btn-primary" id="btn-mic" disabled>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 1a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 8 1z"/>
+            <path d="M4.5 8.5a3.5 3.5 0 0 0 7 0V7.5a.5.5 0 0 1 1 0v1a4.5 4.5 0 0 1-4 4.472V14.5h2a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1h2v-1.528A4.5 4.5 0 0 1 3.5 8.5v-1a.5.5 0 0 1 1 0v1z"/>
+          </svg>
+          <span id="mic-label">Start microphone</span>
+        </button>
+        <label class="upload-area" id="drop-zone" for="file-input" role="button" tabindex="0"
+               aria-label="Upload audio file for analysis">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/>
+            <path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708l3-3z"/>
+          </svg>
+          Drop .wav or click
+          <input type="file" id="file-input" accept="audio/*" aria-label="Choose audio file">
+        </label>
+      </div>
+
+      <!-- Risk trajectory chart -->
+      <div class="chart-card" id="chart-card">
+        <div class="chart-bar">
+          <span id="chart-source">No audio yet</span>
+          <span>4 s window &middot; 1 s hop &middot; EMA &alpha; 1.5 s</span>
+        </div>
+        <div class="chart-wrap">
+          <svg id="risk-chart" viewBox="0 0 860 220" preserveAspectRatio="none"
+               role="img" aria-labelledby="chart-title chart-desc">
+            <title id="chart-title">Risk trajectory</title>
+            <desc id="chart-desc">A line chart showing calibrated deepfake risk probability over time. 0 is low risk; 1 is high risk. Threshold at 0.70 triggers elevated status; above 0.90 triggers verification recommendation.</desc>
+          </svg>
+        </div>
+        <!-- Screen-reader table of events -->
+        <div id="chart-sr-table" class="sr-only" aria-live="polite" aria-atomic="false"></div>
+      </div>
+
+      <!-- Signal cards -->
+      <div class="signal-grid" id="signal-grid">
+        <!-- Voice Artifacts -->
+        <div class="signal-card" id="sig-voice">
+          <div class="sig-label">Voice artifacts</div>
+          <div class="sig-value tele" id="sig-voice-val">&mdash;</div>
+          <div class="sig-sub" id="sig-voice-sub">Waiting for audio</div>
+          <div class="sig-icon" aria-hidden="true">🎙</div>
+        </div>
+        <!-- Identity -->
+        <div class="signal-card" id="sig-identity">
+          <div class="sig-label">Identity consistency</div>
+          <div class="sig-value" style="font-size:17px; line-height:1.4; color:rgba(255,255,255,0.28); font-family:var(--font-text)">
+            No enrolled identity
+          </div>
+          <div class="sig-sub">Enrollment unavailable &mdash; this caller has no enrolled voiceprint. Identity comparison requires a prior enrollment session.</div>
+          <div class="sig-icon" aria-hidden="true">🔐</div>
+        </div>
+        <!-- Semantic -->
+        <div class="signal-card" id="sig-semantic">
+          <div class="sig-label">Request analysis</div>
+          <div class="sig-value tele" id="sig-sem-val">&mdash;</div>
+          <div class="sig-sub" id="sig-sem-sub">No transcript analysed</div>
+          <div class="sig-icon" aria-hidden="true">📋</div>
+        </div>
+      </div>
+
+      <!-- Active verification challenge -->
+      <div class="challenge-card" id="challenge-card">
+        <div class="challenge-head">
+          <div>
+            <div class="ch-title">Active verification</div>
+            <div class="ch-sub">Issue a spoken challenge the caller must answer in real time. A pre-rendered clone cannot answer at all; a live synthesis pipeline answers late.</div>
+          </div>
+          <button class="btn-secondary" id="btn-issue">Issue challenge</button>
+        </div>
+
+        <div class="challenge-body" id="challenge-body" hidden>
+          <div class="ch-prompt-box" id="ch-prompt"></div>
+          <div class="ch-hint">The prompt is spoken aloud. Recording starts just after it ends &mdash; the caller never sees the digits. Use headphones to prevent echo.</div>
+          <div class="ch-controls">
+            <button class="btn-utility" id="btn-speak" disabled>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.536 14.01A8.473 8.473 0 0 0 14.026 8a8.473 8.473 0 0 0-2.49-6.01l-.708.707A7.476 7.476 0 0 1 13.025 8c0 2.071-.84 3.946-2.197 5.303l.708.707z"/><path d="M10.121 12.596A6.48 6.48 0 0 0 12.025 8a6.48 6.48 0 0 0-1.904-4.596l-.707.707A5.483 5.483 0 0 1 11.025 8a5.483 5.483 0 0 1-1.61 3.889l.706.707z"/><path d="M10.025 8a4.486 4.486 0 0 1-1.318 3.182L8 10.475A3.489 3.489 0 0 0 9.025 8c0-.966-.393-1.841-1.025-2.475l.707-.707A4.486 4.486 0 0 1 10.025 8zM7 4a.5.5 0 0 0-.812-.39L3.825 5.5H1.5A.5.5 0 0 0 1 6v4a.5.5 0 0 0 .5.5h2.325l2.363 1.89A.5.5 0 0 0 7 12V4zM4.312 6.39 6 5.04v5.92L4.312 9.61A.5.5 0 0 0 4 9.5H2v-3h2a.5.5 0 0 0 .312-.11z"/></svg>
+              Speak &amp; listen
+            </button>
+            <button class="btn-utility" id="btn-rec" disabled>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="5"/></svg>
+              Record manually
+            </button>
+            <span class="ch-timer" id="ch-timer" aria-live="polite">idle</span>
+          </div>
+        </div>
+
+        <div class="ch-result" id="ch-result" hidden>
+          <div class="ch-verdict-badge" id="ch-verdict-badge"></div>
+          <div class="ch-metrics" id="ch-metrics"></div>
+          <ul class="ch-reasons" id="ch-reasons"></ul>
+          <div class="caption" style="margin-top:var(--sp-sm)">
+            Real-time voice conversion answers correctly and quickly. Only the passive score speaks to that case &mdash; this challenge does not catch it.
+          </div>
+        </div>
+      </div>
+
+      <!-- Semantic analysis -->
+      <div class="semantic-card">
+        <div class="card-head">
+          <span class="card-label">Request analysis (semantic)</span>
+          <button class="btn-utility" id="btn-sem-run">Analyse</button>
+        </div>
+        <div class="sem-row">
+          <textarea class="sem-input" id="sem-input" placeholder="Paste a call transcript here, or leave blank and upload an audio file above to transcribe automatically&hellip;" rows="4" aria-label="Call transcript for semantic analysis"></textarea>
+        </div>
+        <div class="sem-row" id="sem-result-row" hidden>
+          <div class="sem-result">
+            <div class="sem-level" id="sem-level"></div>
+            <div class="sem-detail" id="sem-detail"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Privacy notice -->
+      <div class="privacy-strip">
+        Raw audio is never stored &mdash; features and scores only. Transcripts are discarded unless retention is explicitly enabled.
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── VIEW: HISTORY ──────────────────────────────────── -->
+  <div id="view-history" class="view" role="main" aria-label="Call history">
+    <div class="wrap">
+      <div class="history-header">
+        <div>
+          <div class="display-md">Call history</div>
+          <div class="tagline" style="margin-top:var(--sp-xs)">Recent sessions, newest first.</div>
+        </div>
+        <div class="tally-row" id="tally-row" aria-label="Band counts"></div>
+      </div>
+
+      <div class="filter-bar" role="group" aria-label="Filter by band">
+        <button class="filter-chip active" data-band="all">All</button>
+        <button class="filter-chip" data-band="NO ACTION">No action</button>
+        <button class="filter-chip" data-band="ELEVATED">Elevated</button>
+        <button class="filter-chip" data-band="RECOMMEND VERIFICATION">Recommend verification</button>
+      </div>
+
+      <div id="call-list" role="list" aria-label="Calls"></div>
+    </div>
+  </div>
+
+  <!-- ─── VIEW: REPORT ───────────────────────────────────── -->
+  <div id="view-report" class="view" role="main" aria-label="Call report">
+    <div class="wrap">
+      <div class="report-header">
+        <div class="report-back" id="report-back" role="button" tabindex="0" aria-label="Back to history">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.354 1.646a.5.5 0 0 1 0 .708L5.707 8l5.647 5.646a.5.5 0 0 1-.708.708l-6-6a.5.5 0 0 1 0-.708l6-6a.5.5 0 0 1 .708 0z"/></svg>
+          Call history
+        </div>
+        <div class="report-title" id="report-title">Loading&hellip;</div>
+        <div class="report-meta" id="report-meta"></div>
+      </div>
+
+      <div class="report-grid">
+        <div class="report-signals" id="report-signals"></div>
+        <div class="evidence-card" id="evidence-card">
+          <div class="card-head"><span class="card-label">Evidence</span></div>
+          <dl class="evidence-dl" id="evidence-dl"></dl>
+          <div style="padding:0 var(--sp-lg) var(--sp-lg); display:flex; gap:var(--sp-sm); flex-wrap:wrap;" id="report-actions"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── VIEW: SETTINGS ─────────────────────────────────── -->
+  <div id="view-settings" class="view" role="main" aria-label="Settings and status">
+    <div class="wrap-sm">
+      <div class="section">
+        <div class="display-md" style="margin-bottom:var(--sp-xxl)">Settings</div>
+
+        <div class="settings-section">
+          <h2>Engine</h2>
+          <div id="engine-settings-rows"></div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Health endpoint</div>
+              <div class="settings-row-sub">Raw JSON response from the model server.</div>
+            </div>
+            <a href="/health" target="_blank" rel="noopener" class="settings-raw-link">
+              /health
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0v-5z"/></svg>
+            </a>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">TensorBoard</div>
+              <div class="settings-row-sub">Training metrics viewer. Only available if the TensorBoard process is running separately on your machine.</div>
+            </div>
+            <span class="settings-unavailable">Run manually: uv run tensorboard --logdir models_store/</span>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h2>Privacy &amp; storage</h2>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Raw audio</div>
+              <div class="settings-row-sub">Uploads are decoded in memory and discarded once scored. The WebSocket keeps only the ring buffer the chunker needs.</div>
+            </div>
+            <div class="settings-row-val" style="color:var(--clr-green)">Never stored</div>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Call transcripts</div>
+              <div class="settings-row-sub">Whole transcripts are discarded unless <code>--keep-transcripts</code> is passed to the server. Evidence phrases (the short spans that justify a recommendation) are always kept for audit.</div>
+            </div>
+            <div class="settings-row-val" id="settings-transcripts">Loading&hellip;</div>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">What is retained</div>
+              <div class="settings-row-sub">Feature vectors, calibrated scores, band decisions, peak risk, declared-at timestamp, and challenge/semantic verdicts. No biometric template is stored.</div>
+            </div>
+            <div class="settings-row-val" style="font-size:13px; color:rgba(255,255,255,0.4); max-width:180px; text-align:right; line-height:1.4">Scores &amp; decisions only</div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h2>About the scores</h2>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Calibration</div>
+              <div class="settings-row-sub">Probability is calibrated in-domain (ECE 0.061 on the fitting split, 0.26 cross-dataset). Off-domain it ranks reliably and means less than it appears to.</div>
+            </div>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-label">Why there is no reject button</div>
+              <div class="settings-row-sub">Cross-dataset error on telephony is 34.12 %. A confident automatic block would be wrong often &mdash; and being wrong means refusing a real person over their own voice. Kavach hands a recommendation to a human who can still say yes.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── VIEW: 404 ───────────────────────────────────────── -->
+  <div id="view-404" class="view" role="main" aria-label="Page not found">
+    <div class="wrap">
+      <div class="empty-state" style="padding-top:var(--sp-section)">
+        <div class="es-icon" aria-hidden="true">🔭</div>
+        <div class="es-title">No such route</div>
+        <div class="es-sub">The URL <code id="err-path"></code> does not match any known view.<br>
+          <a href="#live" style="margin-top:var(--sp-sm); display:inline-block;">Go to Live analysis &rarr;</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- #app -->
+
+<!-- Toast container -->
+<div id="toast-container" aria-live="assertive" aria-atomic="true"></div>
+
+<!-- ════════════════════ JAVASCRIPT ═══════════════════════ -->
+<script>
+'use strict';
+
+/* ── Helpers ──────────────────────────────────────────── */
+const $  = id => document.getElementById(id);
+const qs = (sel, ctx=document) => ctx.querySelector(sel);
+const qsa = (sel, ctx=document) => [...ctx.querySelectorAll(sel)];
+const fmt3 = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(3);
+const fmtPct = v => (v === null || v === undefined) ? '—' : (Number(v) * 100).toFixed(1) + '%';
+const fmtTime = t => new Date(t * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+const clsFor = band => ({
+  'NO ACTION': 'green',
+  'ELEVATED': 'amber',
+  'RECOMMEND VERIFICATION': 'red',
+  'PASSED': 'green',
+  'SUSPICIOUS': 'amber',
+  'FAILED': 'red',
+  'none': 'green',
+  'notable': 'amber',
+  'elevated': 'amber',
+  'high': 'red',
+}[band] || 'muted');
+
+/* ── Toast ────────────────────────────────────────────── */
+function toast(msg, type='info', dur=3200) {
+  const icons = { info:'ℹ️', success:'✓', warn:'⚠️', error:'✕' };
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<span class="toast-icon" aria-hidden="true">${icons[type]||''}</span>${msg}`;
+  $('toast-container').appendChild(el);
+  requestAnimationFrame(() => { requestAnimationFrame(() => { el.classList.add('visible'); }); });
+  setTimeout(() => {
+    el.classList.remove('visible');
+    setTimeout(() => el.remove(), 250);
+  }, dur);
+}
+
+/* ── Engine state ─────────────────────────────────────── */
+let ENGINE = { status: 'connecting', meta: {} };
+
+async function pollHealth() {
+  try {
+    const h = await fetch('/health').then(r => r.json());
+    ENGINE.meta = h;
+    if (h.status === 'ready') {
+      ENGINE.status = 'ready';
+      setEngineBanner('ready', `Engine ready`, `${h.checkpoint} · epoch ${h.epoch} · EER ${h.dev_eer}`);
+      setNavDot('green');
+      setGnavStatus(`<b>${h.checkpoint}</b> · ep ${h.epoch}`);
+      $('btn-mic').disabled = false;
+      $('btn-issue').disabled = false;
+      $('btn-sem-run').disabled = false;
+      setLiveIdle();
+    } else {
+      ENGINE.status = 'error';
+      setEngineBanner('error', `Engine unavailable: ${h.status}`, h.detail || '');
+      setNavDot('red');
+      setGnavStatus('engine unavailable');
+      setLiveError(h.detail || h.status);
+    }
+    refreshEngineSettings();
+    refreshTranscriptStatus();
+  } catch (e) {
+    ENGINE.status = 'error';
+    setEngineBanner('error', 'Cannot reach server', 'Is uvicorn running?');
+    setNavDot('red');
+    setGnavStatus('server unreachable');
+    setLiveError('Server unreachable. Start uvicorn and refresh.');
+  }
+}
+
+function setEngineBanner(cls, msg, meta) {
+  const b = $('engine-banner');
+  b.className = cls;
+  $('banner-text').textContent = msg;
+  $('banner-meta').textContent = meta;
+}
+function setNavDot(cls) {
+  $('gnav-dot').className = cls;
+  $('gnav-engine-sr').textContent = `Engine status: ${cls === 'green' ? 'ready' : cls === 'amber' ? 'loading' : 'unavailable'}`;
+}
+function setGnavStatus(html) { $('gnav-status').innerHTML = html; }
+
+function refreshEngineSettings() {
+  const h = ENGINE.meta;
+  const rows = [
+    ['Checkpoint', h.checkpoint || '—'],
+    ['Epoch', h.epoch != null ? h.epoch : '—'],
+    ['Dev EER', h.dev_eer != null ? (h.dev_eer * 100).toFixed(2) + ' %' : '—'],
+    ['Calibrator', h.calibrator || '—'],
+    ['Status', h.status || '—'],
+  ];
+  $('engine-settings-rows').innerHTML = rows.map(([k,v]) => `
+    <div class="settings-row">
+      <div class="settings-row-label">${k}</div>
+      <div class="settings-row-val">${v}</div>
+    </div>`).join('');
+}
+
+async function refreshTranscriptStatus() {
+  try {
+    const j = await fetch('/calls?limit=1').then(r => r.json());
+    $('settings-transcripts').textContent = j.stores_transcripts
+      ? 'Retained (--keep-transcripts active)'
+      : 'Discarded — evidence phrases only';
+  } catch(_) {}
+}
+
+/* ── Router ───────────────────────────────────────────── */
+const ROUTES = {
+  live: { view:'view-live', title:'Live Analysis', snav:'snav-live', gnav:'nav-live' },
+  history: { view:'view-history', title:'Call History', snav:'snav-history', gnav:'nav-history' },
+  settings: { view:'view-settings', title:'Settings', snav:'snav-settings', gnav:'nav-settings' },
+  'report': { view:'view-report', title:'Call Report', snav:null, gnav:null },
+  '404': { view:'view-404', title:'Not Found', snav:null, gnav:null },
+};
+
+let currentRoute = null;
+
+function navigate(hash) {
+  const raw = (hash || location.hash || '#live').replace(/^#/, '');
+  const [base, param] = raw.split('/');
+  const key = ROUTES[base] ? base : '404';
+  const route = ROUTES[key];
+
+  qsa('.view').forEach(v => v.classList.remove('active'));
+  qsa('.gnav-links a, .subnav-links a').forEach(a => a.classList.remove('active'));
+
+  $(route.view).classList.add('active');
+  $('subnav-title').textContent = route.title;
+  if (route.gnav) $(route.gnav)?.classList.add('active');
+  if (route.snav) $(route.snav)?.classList.add('active');
+
+  currentRoute = key;
+
+  if (key === 'history') loadHistory();
+  if (key === 'report') loadReport(param || '');
+  if (key === '404') $('err-path').textContent = raw;
+}
+
+window.addEventListener('hashchange', () => navigate(location.hash));
+document.addEventListener('DOMContentLoaded', () => navigate(location.hash));
+
+/* ── Live state machine ──────────────────────────────── */
+// States: connecting | engine_unavailable | waiting | analyzing | result
+
+let liveState = 'connecting';
+const STATE_COPY = {
+  connecting:         { label:'CONNECTING',   headline:'Waiting for engine',   sub:'Checking model status\u2026' },
+  engine_unavailable: { label:'UNAVAILABLE',  headline:'Engine not loaded',     sub:'Train the model or check uvicorn.' },
+  waiting:            { label:'READY',         headline:'Waiting for audio',     sub:'Start microphone or drop a file to begin analysis.' },
+  analyzing:          { label:'ANALYZING',     headline:'Listening\u2026',       sub:'Scores appear as each 4\u202fs window completes.' },
+  result:             { label:'COMPLETE',      headline:'Analysis complete',      sub:'See signals below. Score one more call or review history.' },
+};
+
+function setLiveState(s, overrides) {
+  liveState = s;
+  const c = { ...STATE_COPY[s], ...overrides };
+  $('state-label').textContent = c.label;
+  $('live-headline').textContent = c.headline;
+  $('live-sub').textContent = c.sub;
+}
+function setLiveIdle()  { setLiveState('waiting'); setRiskDisplay(null, 'safe'); }
+function setLiveError(msg) { setLiveState('engine_unavailable', { sub: msg }); }
+
+/* Risk display */
+let points = [], tmax = 20;
+
+function setRiskDisplay(val, cls) {
+  const el = $('risk-display');
+  el.className = 'risk-display ' + (cls || 'safe');
+  $('risk-number').textContent = val !== null && val !== undefined ? fmtPct(val) : '—';
+}
+
+function applyChunk(r) {
+  points.push({ t: r.end_s, instant: r.instant, smoothed: r.smoothed, band: r.band, declared_at: r.declared_at });
+  tmax = Math.max(20, Math.ceil(r.end_s / 10) * 10);
+
+  const cls = clsFor(r.band);
+  setRiskDisplay(r.smoothed, cls);
+
+  // Signal cards
+  $('sig-voice-val').textContent = fmtPct(r.smoothed);
+  $('sig-voice-val').style.color = `var(--clr-${cls === 'green' ? 'green' : cls === 'amber' ? 'amber' : 'coral'})`;
+  $('sig-voice-sub').textContent = `peak ${fmtPct(r.peak)} · ${r.end_s.toFixed(0)}s · ${r.band.toLowerCase()}`;
+
+  const headline = {
+    'NO ACTION': 'Voice appears authentic',
+    'ELEVATED': 'Elevated synthetic risk — monitor',
+    'RECOMMEND VERIFICATION': 'Verification recommended',
+  }[r.band] || r.band.toLowerCase();
+
+  setLiveState('analyzing', {
+    headline,
+    sub: r.declared_at
+      ? `Risk threshold crossed at ${r.declared_at.toFixed(1)}s of speech.`
+      : `${r.end_s.toFixed(0)}s of audio analysed.`,
+  });
+
+  drawChart();
+  updateChartSR(r);
+  $('chart-source').textContent = `Window ${r.index + 1} · ${r.end_s.toFixed(1)}s`;
+}
+
+function applySummary(s) {
+  setLiveState('result', {
+    headline: { 'NO ACTION':'Voice appears authentic', 'ELEVATED':'Elevated risk — verify if unsure', 'RECOMMEND VERIFICATION':'Verification strongly recommended' }[s.band] || s.band,
+    sub: `Peak risk ${fmtPct(s.peak)} · ${s.speech_s}s speech · ${s.windows} windows`,
+  });
+  setRiskDisplay(s.final, clsFor(s.band));
+}
+
+function resetLive(label) {
+  points = []; tmax = 20;
+  $('chart-source').textContent = label;
+  $('sig-voice-val').textContent = '—';
+  $('sig-voice-val').style.color = '';
+  $('sig-voice-sub').textContent = 'Waiting for audio';
+  $('ch-result').hidden = true;
+  $('sem-result-row').hidden = true;
+  $('sig-sem-val').textContent = '—';
+  $('sig-sem-sub').textContent = 'No transcript analysed';
+  setRiskDisplay(null, 'safe');
+  drawChart();
+}
+
+/* Chart drawing */
+const CW = 860, CH = 220, PAD = { l:46, r:14, t:14, b:28 };
+function sy(v) { return PAD.t + (1 - v) * (CH - PAD.t - PAD.b); }
+function sx(t) { return PAD.l + (t / tmax) * (CW - PAD.l - PAD.r); }
+
+function drawChart() {
+  const p = [];
+  // Band zones
+  p.push(`<rect x="${PAD.l}" y="${sy(1)}" width="${CW-PAD.l-PAD.r}" height="${sy(0.9)-sy(1)}" fill="#e56b61" opacity=".07"/>`);
+  p.push(`<rect x="${PAD.l}" y="${sy(0.9)}" width="${CW-PAD.l-PAD.r}" height="${sy(0.7)-sy(0.9)}" fill="#e5a34b" opacity=".06"/>`);
+  // Grid
+  [0, 0.25, 0.5, 0.7, 0.9, 1].forEach(v => {
+    const strong = v === 0.7 || v === 0.9;
+    const clr = v===0.9 ? '#e56b61' : v===0.7 ? '#e5a34b' : 'rgba(255,255,255,0.08)';
+    p.push(`<line x1="${PAD.l}" y1="${sy(v)}" x2="${CW-PAD.r}" y2="${sy(v)}" stroke="${strong?clr:'rgba(255,255,255,0.07)'}" stroke-width="${strong?1:1}" ${strong?'stroke-dasharray="5 3"':''} />`);
+    p.push(`<text x="${PAD.l-8}" y="${sy(v)+4}" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="10" fill="rgba(255,255,255,0.3)">${v.toFixed(2)}</text>`);
+  });
+  // Time labels
+  const step = tmax > 60 ? 15 : tmax > 30 ? 10 : 5;
+  for (let t = step; t <= tmax; t += step) {
+    p.push(`<text x="${sx(t)}" y="${CH - 8}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="10" fill="rgba(255,255,255,0.28)">${t}s</text>`);
+  }
+  // Band labels
+  p.push(`<text x="${CW-PAD.r-2}" y="${sy(0.95)+4}" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="9" fill="#e56b61" opacity="0.7">VERIFY</text>`);
+  p.push(`<text x="${CW-PAD.r-2}" y="${sy(0.8)+4}" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="9" fill="#e5a34b" opacity="0.7">ELEVATED</text>`);
+  p.push(`<text x="${CW-PAD.r-2}" y="${sy(0.35)+4}" text-anchor="end" font-family="IBM Plex Mono,monospace" font-size="9" fill="rgba(107,196,141,0.6)">OK</text>`);
+  // Data line
+  if (points.length > 0) {
+    // Instant (faint)
+    if (points.length > 1) {
+      const di = points.map((q,i)=>`${i?'L':'M'}${sx(q.t).toFixed(1)},${sy(q.instant).toFixed(1)}`).join('');
+      p.push(`<path d="${di}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 3"/>`);
+    }
+    // Smoothed
+    const ds = points.map((q,i)=>`${i?'L':'M'}${sx(q.t).toFixed(1)},${sy(q.smoothed).toFixed(1)}`).join('');
+    const last = points[points.length-1];
+    const lc = last.smoothed >= 0.9 ? '#e56b61' : last.smoothed >= 0.7 ? '#e5a34b' : '#6bc48d';
+    // Filled area
+    const first = points[0];
+    p.push(`<defs><linearGradient id="area-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${lc}" stop-opacity="0.18"/><stop offset="100%" stop-color="${lc}" stop-opacity="0.01"/></linearGradient></defs>`);
+    const area = `M${sx(first.t).toFixed(1)},${sy(0)} ` + ds.slice(1) + ` L${sx(last.t).toFixed(1)},${sy(0)} Z`;
+    p.push(`<path d="${area}" fill="url(#area-grad)"/>`);
+    p.push(`<path d="${ds}" fill="none" stroke="${lc}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    // Declaration marker
+    const dec = points.find(q => q.declared_at !== null && q.declared_at !== undefined);
+    if (dec) {
+      const dx = sx(dec.declared_at);
+      p.push(`<line x1="${dx}" y1="${PAD.t}" x2="${dx}" y2="${CH-PAD.b}" stroke="#e56b61" stroke-width="1" stroke-dasharray="4 3" opacity="0.7"/>`);
+      p.push(`<text x="${dx+4}" y="${PAD.t+14}" font-family="IBM Plex Mono,monospace" font-size="9" fill="#e56b61" opacity="0.8">declared ${dec.declared_at.toFixed(1)}s</text>`);
+    }
+    // Live dot
+    p.push(`<circle cx="${sx(last.t).toFixed(1)}" cy="${sy(last.smoothed).toFixed(1)}" r="4" fill="${lc}" />`);
+    p.push(`<circle cx="${sx(last.t).toFixed(1)}" cy="${sy(last.smoothed).toFixed(1)}" r="8" fill="${lc}" opacity="0.18"/>`);
+  }
+  $('risk-chart').innerHTML = p.join('');
+}
+drawChart();
+
+function updateChartSR(r) {
+  const el = $('chart-sr-table');
+  const row = document.createElement('div');
+  row.textContent = `Window ${r.index + 1} at ${r.end_s.toFixed(1)}s: smoothed risk ${fmtPct(r.smoothed)}, band ${r.band}.`;
+  el.appendChild(row);
+  // Keep last 10
+  while (el.children.length > 10) el.removeChild(el.firstChild);
+}
+
+/* ── File upload ──────────────────────────────────────── */
+const dropZone = $('drop-zone');
+const fileInput = $('file-input');
+
+dropZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+['dragenter','dragover'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => dropZone.addEventListener(ev, () => dropZone.classList.remove('over')));
+dropZone.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) submitFile(f); });
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) submitFile(fileInput.files[0]); fileInput.value = ''; });
+
+async function submitFile(f) {
+  if (ENGINE.status !== 'ready') { toast('Engine not ready', 'warn'); return; }
+  resetLive(`Scoring ${f.name}\u2026`);
+  setLiveState('analyzing', { label:'SCORING', headline:`Scoring ${f.name}`, sub:'Sending audio to the model\u2026' });
+  const body = new FormData(); body.append('file', f);
+  try {
+    const res = await fetch('/analyze', { method:'POST', body });
+    const j = await res.json();
+    if (j.status !== 'ok') {
+      toast(`${j.status}: ${j.detail || ''}`, 'error');
+      setLiveState('waiting');
+      return;
+    }
+    $('chart-source').textContent = `${j.filename} · ${j.duration_s}s`;
+    for (const h of j.history) {
+      applyChunk(h);
+      await new Promise(r => setTimeout(r, 40));
+    }
+    applySummary(j.summary);
+    // Auto semantic if no text in box
+    if (!$('sem-input').value.trim()) {
+      toast('Analysis complete. Add a transcript to run request analysis.', 'info', 4000);
+    }
+  } catch(e) {
+    toast(`Upload failed: ${e}`, 'error');
+    setLiveState('waiting');
+  }
+}
+
+/* ── Live microphone ──────────────────────────────────── */
+let ws=null, ctx=null, node=null, micStream=null;
+const btnMic = $('btn-mic');
+
+btnMic.addEventListener('click', async () => {
+  if (ws) { stopMic(); return; }
+  if (ENGINE.status !== 'ready') { toast('Engine not ready', 'warn'); return; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio:{ channelCount:1, echoCancellation:false, noiseSuppression:false, autoGainControl:false }
+    });
+  } catch(e) {
+    toast('Microphone access denied — allow mic and retry.', 'error'); return;
+  }
+  resetLive('Microphone live\u2026');
+  setLiveState('analyzing', { label:'LIVE', headline:'Listening\u2026', sub:'Scores appear every 4s. Click Stop to end.' });
+
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/stream');
+  ws.binaryType = 'arraybuffer';
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type:'config', sample_rate: ctx.sampleRate }));
+    const src = ctx.createMediaStreamSource(micStream);
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = ev => { if (ws?.readyState === 1) ws.send(new Float32Array(ev.inputBuffer.getChannelData(0)).buffer); };
+    src.connect(node); node.connect(ctx.destination);
+    $('mic-label').textContent = 'Stop microphone';
+    btnMic.classList.add('btn-secondary');
+    btnMic.classList.remove('btn-primary');
+  };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.status === 'chunk') applyChunk(m);
+    else if (m.status === 'summary') applySummary(m);
+    else if (m.status === 'error') toast(m.detail, 'error');
+  };
+  ws.onclose = () => stopMic();
+});
+
+function stopMic() {
+  if (ws?.readyState === 1) { try { ws.send(JSON.stringify({type:'end'})); } catch(_){} }
+  node?.disconnect(); ctx?.close();
+  micStream?.getTracks().forEach(t => t.stop());
+  ws=null; ctx=null; node=null; micStream=null;
+  $('mic-label').textContent = 'Start microphone';
+  btnMic.classList.remove('btn-secondary');
+  btnMic.classList.add('btn-primary');
+}
+
+/* ── Active challenge ────────────────────────────────── */
+let challengeId=null, cRec=false, cCtx=null, cNode=null, cStream=null;
+let cBuffers=[], cRate=16000, cStarted=0, cTick=null;
+
+$('btn-issue').addEventListener('click', async () => {
+  if (ENGINE.status !== 'ready') { toast('Engine not ready', 'warn'); return; }
+  try {
+    const r = await fetch('/challenge?kind=digits&length=5', {method:'POST'});
+    const j = await r.json();
+    if (j.status !== 'ok') { toast(j.detail||j.status, 'error'); return; }
+    challengeId = j.challenge_id;
+    $('ch-prompt').textContent = j.prompt;
+    $('challenge-body').hidden = false;
+    $('ch-result').hidden = true;
+    $('btn-speak').disabled = false;
+    $('btn-rec').disabled = false;
+    $('btn-issue').textContent = 'New challenge';
+    $('ch-timer').textContent = 'ready';
+  } catch(e) { toast(`Could not issue challenge: ${e}`, 'error'); }
+});
+
+$('btn-speak').addEventListener('click', () => {
+  if (!('speechSynthesis' in window)) { toast('Speech synthesis unavailable — use manual record.', 'warn'); return; }
+  const text = $('ch-prompt').textContent;
+  $('btn-speak').disabled = true; $('btn-rec').disabled = true;
+  $('ch-timer').textContent = 'speaking prompt\u2026';
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.9;
+  u.onend = () => { $('ch-timer').textContent = 'starting in a moment\u2026'; setTimeout(() => { $('btn-rec').disabled=false; $('btn-rec').click(); }, 450); };
+  u.onerror = () => { toast('Speech failed — use manual record.', 'warn'); $('btn-rec').disabled=false; };
+  window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+});
+
+$('btn-rec').addEventListener('click', async () => {
+  if (cRec) { await stopChallenge(); return; }
+  try {
+    cStream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+  } catch(e) { toast('Microphone access denied.', 'error'); return; }
+  cCtx = new (window.AudioContext||window.webkitAudioContext)();
+  cRate = cCtx.sampleRate; cBuffers=[];
+  const src = cCtx.createMediaStreamSource(cStream);
+  cNode = cCtx.createScriptProcessor(4096,1,1);
+  cNode.onaudioprocess = ev => cBuffers.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  src.connect(cNode); cNode.connect(cCtx.destination);
+  cRec=true; cStarted=performance.now();
+  $('btn-rec').textContent='Stop and verify';
+  cTick=setInterval(()=>{ $('ch-timer').textContent=`recording ${((performance.now()-cStarted)/1000).toFixed(1)}s`; }, 100);
+});
+
+async function stopChallenge() {
+  clearInterval(cTick);
+  cNode?.disconnect(); cStream?.getTracks().forEach(t=>t.stop()); await cCtx?.close();
+  cRec=false; cNode=null; cStream=null; cCtx=null;
+  $('btn-rec').textContent='Record answer';
+  $('btn-rec').disabled=true; $('btn-speak').disabled=false;
+  $('ch-timer').textContent='scoring\u2026';
+  const total = cBuffers.reduce((n,b)=>n+b.length,0);
+  const flat = new Float32Array(total);
+  let o=0; for (const b of cBuffers) { flat.set(b,o); o+=b.length; }
+  if (total < cRate*0.5) { $('ch-timer').textContent='too short'; return; }
+  const body = new FormData();
+  body.append('challenge_id', challengeId);
+  body.append('file', wavBlob(flat, cRate), 'answer.wav');
+  try {
+    const j = await (await fetch('/challenge/verify', {method:'POST', body})).json();
+    showChallengeResult(j);
+  } catch(e) { toast(`Verification failed: ${e}`, 'error'); }
+}
+
+function wavBlob(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length*2);
+  const v = new DataView(buf);
+  const str = (o,t)=>{for(let i=0;i<t.length;i++) v.setUint8(o+i,t.charCodeAt(i));};
+  str(0,'RIFF'); v.setUint32(4,36+samples.length*2,true); str(8,'WAVE');
+  str(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true);
+  v.setUint16(22,1,true); v.setUint32(24,rate,true);
+  v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  str(36,'data'); v.setUint32(40,samples.length*2,true);
+  let o=44;
+  for(let i=0;i<samples.length;i++,o+=2){ const x=Math.max(-1,Math.min(1,samples[i])); v.setInt16(o,x<0?x*0x8000:x*0x7FFF,true); }
+  return new Blob([buf], {type:'audio/wav'});
+}
+
+const CVDICT = {PASSED:'green', SUSPICIOUS:'amber', FAILED:'red'};
+function showChallengeResult(j) {
+  $('ch-timer').textContent='done';
+  const res = $('ch-result'); res.hidden=false;
+  if (j.status!=='ok') {
+    $('ch-verdict-badge').className='ch-verdict-badge red';
+    $('ch-verdict-badge').textContent=j.status;
+    $('ch-metrics').innerHTML=''; $('ch-reasons').innerHTML=`<li>${j.detail||''}</li>`; return;
+  }
+  const cc = CVDICT[j.verdict]||'muted';
+  $('ch-verdict-badge').className=`ch-verdict-badge ${cc}`;
+  $('ch-verdict-badge').style.color=`var(--clr-${cc==='green'?'green':cc==='amber'?'amber':'coral'})`;
+  $('ch-verdict-badge').textContent=j.verdict;
+  const onset = j.onset_s===null?'no speech':`${j.onset_s?.toFixed(2)}s`;
+  const passive = j.passive_risk===null?'unavailable':fmtPct(j.passive_risk);
+  $('ch-metrics').innerHTML = `
+    <div class="ch-metric"><div class="ch-metric-label">Content</div><div class="ch-metric-val">${(j.content_score*100).toFixed(0)}%</div></div>
+    <div class="ch-metric"><div class="ch-metric-label">Response latency</div><div class="ch-metric-val">${onset}</div></div>
+    <div class="ch-metric"><div class="ch-metric-label">Passive risk</div><div class="ch-metric-val">${passive}</div></div>
+    <div class="ch-metric"><div class="ch-metric-label">Heard</div><div class="ch-metric-val" style="font-size:14px">${j.heard||'—'}</div></div>`;
+  $('ch-reasons').innerHTML=(j.reasons||[]).map(r=>`<li>${r}</li>`).join('');
+  // Update semantic signal card from challenge verdict
+  if (j.verdict) {
+    $('sig-sem-val').textContent = j.verdict.toLowerCase();
+  }
+}
+
+/* ── Semantic analysis ───────────────────────────────── */
+$('btn-sem-run').addEventListener('click', async () => {
+  if (ENGINE.status !== 'ready') { toast('Engine not ready', 'warn'); return; }
+  const text = $('sem-input').value.trim();
+  if (!text) { toast('Enter a transcript first.', 'warn'); return; }
+  $('btn-sem-run').textContent='Analysing\u2026'; $('btn-sem-run').disabled=true;
+  try {
+    const body = new FormData(); body.append('transcript', text);
+    const j = await (await fetch('/semantic', {method:'POST', body})).json();
+    if (j.status!=='ok') { toast(j.detail||j.status, 'error'); return; }
+    $('sem-result-row').hidden=false;
+    const lvlCls = clsFor(j.level);
+    $('sem-level').textContent = j.level.toUpperCase();
+    $('sem-level').style.color = `var(--clr-${lvlCls==='green'?'green':lvlCls==='amber'?'amber':'coral'})`;
+    const fams = j.patterns?.families || [];
+    $('sem-detail').textContent = fams.length ? `Patterns: ${fams.join(', ')}.` : 'No high-risk patterns detected.';
+    // Update signal card
+    const lmap = {none:'No action', notable:'Notable', elevated:'Elevated', high:'High risk'};
+    $('sig-sem-val').textContent = lmap[j.level] || j.level;
+    $('sig-sem-val').style.color = `var(--clr-${lvlCls==='green'?'green':lvlCls==='amber'?'amber':'coral'})`;
+    $('sig-sem-sub').textContent = fams.length ? fams.join(', ') : 'Request analysis complete';
+  } catch(e) { toast(`Semantic error: ${e}`, 'error'); }
+  finally { $('btn-sem-run').textContent='Analyse'; $('btn-sem-run').disabled=false; }
+});
+
+/* ── Call history ─────────────────────────────────────── */
+let allCalls = [];
+let activeFilter = 'all';
+
+$('.filter-bar').addEventListener('click', e => {
+  const chip = e.target.closest('.filter-chip');
+  if (!chip) return;
+  qsa('.filter-chip').forEach(c => c.classList.remove('active'));
+  chip.classList.add('active');
+  activeFilter = chip.dataset.band;
+  renderCallList();
+});
+
+async function loadHistory() {
+  $('call-list').innerHTML = `<div class="skeleton" style="height:64px; border-radius:var(--r-lg); margin-bottom:var(--sp-xs)"></div>`.repeat(5);
+  try {
+    const j = await fetch('/calls?limit=100').then(r => r.json());
+    allCalls = j.calls || [];
+    renderTallies(j.counts || {});
+    renderCallList();
+  } catch(e) {
+    $('call-list').innerHTML=`<div class="empty-state"><div class="es-title">Server unreachable</div><div class="es-sub">Could not load call history.</div></div>`;
+  }
+}
+
+function renderTallies(counts) {
+  const order = ['NO ACTION','ELEVATED','RECOMMEND VERIFICATION','unscored'];
+  const labels = {'NO ACTION':'No action','ELEVATED':'Elevated','RECOMMEND VERIFICATION':'Verify','unscored':'Unscored'};
+  const clrs = {'NO ACTION':'green','ELEVATED':'amber','RECOMMEND VERIFICATION':'red','unscored':'muted'};
+  $('tally-row').innerHTML = order.filter(k=>counts[k]).map(k=>`
+    <div class="tally">
+      <div class="tally-count" style="color:var(--clr-${clrs[k]==='muted'?'ink-48':'clr-'+clrs[k]}); color:var(--clr-${clrs[k]==='green'?'green':clrs[k]==='amber'?'amber':clrs[k]==='red'?'coral':'ink-48'})">${counts[k]}</div>
+      <div class="tally-label">${labels[k]}</div>
+    </div>`).join('');
+}
+
+function renderCallList() {
+  const filtered = activeFilter==='all' ? allCalls : allCalls.filter(c=>c.band===activeFilter);
+  if (!filtered.length) {
+    $('call-list').innerHTML=`<div class="empty-state">
+      <div class="es-icon" aria-hidden="true">📞</div>
+      <div class="es-title">${allCalls.length?'No calls match this filter':'No calls yet'}</div>
+      <div class="es-sub">${allCalls.length?'Try a different filter.':'Score a call on the <a href="#live">Live analysis</a> page and it will appear here.'}</div>
+    </div>`;
+    return;
+  }
+  $('call-list').innerHTML = filtered.map(c => {
+    const cls = clsFor(c.band);
+    const clrvar = cls==='green'?'green':cls==='amber'?'amber':'coral';
+    return `<div class="call-row" role="listitem" tabindex="0" data-id="${c.id}" aria-label="Call ${c.label||c.id}, ${c.band||'unscored'}">
+      <div>
+        <div class="call-name">${c.label||'Unnamed call'}</div>
+        <div class="call-id">${c.id}</div>
+      </div>
+      <div class="call-time">${fmtTime(c.started_at)}</div>
+      <div class="call-risk tele" style="color:var(--clr-${clrvar})">${fmt3(c.peak_risk)}</div>
+      <div><span class="pill ${cls}"><span class="pill-dot" aria-hidden="true"></span>${(c.band||'unscored').toLowerCase()}</span></div>
+    </div>`;
+  }).join('');
+  qsa('.call-row').forEach(row => {
+    const go = () => { location.hash = `#report/${row.dataset.id}`; };
+    row.addEventListener('click', go);
+    row.addEventListener('keydown', e => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); go(); } });
+  });
+}
+
+/* ── Call report ──────────────────────────────────────── */
+async function loadReport(id) {
+  $('report-title').textContent='Loading\u2026';
+  $('report-meta').textContent='';
+  $('report-signals').innerHTML='';
+  $('evidence-dl').innerHTML='';
+  $('report-actions').innerHTML='';
+
+  if (!id) { $('report-title').textContent='No call ID'; return; }
+
+  try {
+    const c = await fetch(`/call/${id}/report`).then(r=>r.json());
+    if (c.status!=='ok') {
+      $('report-title').textContent=`Call not found: ${id}`;
+      $('report-meta').textContent='This call may have been on a previous server session.';
+      return;
+    }
+    const dur = c.duration_s != null ? `${c.duration_s}s` : '—';
+    $('report-title').textContent = c.label || c.id;
+    $('report-meta').textContent = `${fmtTime(c.started_at)} · ${dur} · ${c.windows??0} windows`;
+
+    // Signal rows
+    const signalRows = [
+      {
+        name:'Voice artifacts',
+        val: c.peak_risk!=null ? fmtPct(c.peak_risk) : '—',
+        band: c.band,
+        sub: c.band ? `${c.band.toLowerCase()} · ${c.windows??0} windows` : 'Not scored',
+      },
+      {
+        name:'Identity consistency',
+        val: '—',
+        band: null,
+        sub: 'Enrollment unavailable — no enrolled voiceprint for this caller.',
+      },
+      {
+        name:'Live verification',
+        val: c.challenge_verdict || '—',
+        band: c.challenge_verdict,
+        sub: c.challenge_verdict ? 'Challenge answered' : 'No challenge issued',
+      },
+      {
+        name:'Request analysis',
+        val: c.semantic_level || '—',
+        band: c.semantic_level,
+        sub: c.semantic_level ? 'Request analysis' : 'No transcript analysed',
+      },
+    ];
+    $('report-signals').innerHTML = signalRows.map(s => {
+      const cls = clsFor(s.band);
+      const clrvar = cls==='green'?'green':cls==='amber'?'amber':'coral';
+      return `<div class="sig-row">
+        <div class="sig-row-head">
+          <div class="sig-row-name">${s.name}</div>
+          ${s.band ? `<span class="pill ${cls}"><span class="pill-dot" aria-hidden="true"></span>${s.band.toLowerCase()}</span>` : ''}
+        </div>
+        <div class="sig-row-value tele" style="${s.band?`color:var(--clr-${clrvar})`:'color:rgba(255,255,255,0.3)'}">${s.val}</div>
+        <div class="sig-row-sub">${s.sub}</div>
+      </div>`;
+    }).join('');
+
+    // Evidence
+    const ev = [];
+    if (c.declared_at_s!=null) ev.push(['Crossed threshold', `after ${c.declared_at_s}s of speech`]);
+    if (c.speech_s) ev.push(['Speech analysed', `${c.speech_s}s`]);
+    const fams = c.semantic_detail?.patterns?.families;
+    if (fams?.length) ev.push(['Semantic patterns', `<span class="evidence-phrase">${fams.join(', ')}</span>`]);
+    const phrases=(c.semantic_detail?.patterns?.markers||[]).flatMap(m=>m.evidence||[]).slice(0,6);
+    if (phrases.length) ev.push(['Evidence phrases', `<span class="evidence-phrase">"${phrases.join('" · "')}"</span>`]);
+    if (c.challenge_detail?.heard) ev.push(['Heard', `<span class="evidence-phrase">"${c.challenge_detail.heard}"</span>`]);
+    ev.push(['Retention', c.stores_transcript ? 'Full transcript retained' : 'Transcript discarded — evidence phrases kept for audit']);
+    $('evidence-dl').innerHTML = ev.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('');
+
+    // Actions (demo-only, visibly labeled)
+    $('report-actions').innerHTML = `
+      <button class="btn-utility" data-demo aria-describedby="demo-note" onclick="toast('Verification request logged. This is a demo action &mdash; no external system is connected.','info',4000)">Request verification</button>
+      <button class="btn-utility" data-demo onclick="toast('Transfer approved and logged. This is a demo action &mdash; no external system is connected.','info',4000)">Approve transfer</button>
+      <button class="btn-utility" onclick="window.print()">Print report</button>
+      <span id="demo-note" class="fine" style="align-self:center; color:rgba(255,255,255,0.22)">Demo actions &mdash; no payment system connected</span>`;
+
+  } catch(e) {
+    $('report-title').textContent='Failed to load';
+    $('report-meta').textContent=String(e);
+  }
+}
+
+/* ── Back button for report ───────────────────────────── */
+$('report-back').addEventListener('click', () => { location.hash='#history'; });
+$('report-back').addEventListener('keydown', e => { if(e.key==='Enter'||e.key===' '){e.preventDefault();location.hash='#history';} });
+
+/* ── Error boundary ───────────────────────────────────── */
+window.addEventListener('error', e => {
+  toast(`Unexpected error: ${e.message}`, 'error', 5000);
+});
+window.addEventListener('unhandledrejection', e => {
+  toast(`Async error: ${e.reason?.message||e.reason}`, 'error', 5000);
+});
+
+/* ── Boot ─────────────────────────────────────────────── */
+pollHealth();
+// Re-poll health every 60s
+setInterval(pollHealth, 60000);
+// Refresh history every 5s when on that route
+setInterval(() => { if(currentRoute==='history') loadHistory(); }, 5000);
+</script>
+</body>
+</html>

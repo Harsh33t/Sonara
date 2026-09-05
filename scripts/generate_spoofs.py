@@ -114,9 +114,10 @@ def main() -> int:
     parser.add_argument("--target-rate", type=int, default=16000)
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument(
-        "--resample-bonafide", action="store_true",
+        "--resample-bonafide",
+        action="store_true",
         help="also write genuine clips through the same 24 kHz round trip, as the control "
-             "that isolates resampling provenance from synthesis",
+        "that isolates resampling provenance from synthesis",
     )
     args = parser.parse_args()
 
@@ -162,13 +163,18 @@ def main() -> int:
                     tts.tts(text=sentence, speaker_wav=references, language="en"),
                     dtype=np.float32,
                 )
-                sf.write(dest, resample_to(wave, native_rate, args.target_rate),
-                         args.target_rate)
-            records.append({
-                "utt_id": utt_id, "speaker_id": speaker, "label": 0,
-                "system_id": "XTTS_v2", "path": str(dest), "text": sentence,
-                "n_reference_clips": len(references),
-            })
+                sf.write(dest, resample_to(wave, native_rate, args.target_rate), args.target_rate)
+            records.append(
+                {
+                    "utt_id": utt_id,
+                    "speaker_id": speaker,
+                    "label": 0,
+                    "system_id": "XTTS_v2",
+                    "path": str(dest),
+                    "text": sentence,
+                    "n_reference_clips": len(references),
+                }
+            )
 
         if args.resample_bonafide:
             # The control: genuine audio through the same 24 kHz round trip, so a detector
@@ -179,19 +185,30 @@ def main() -> int:
                 if not dest.exists():
                     audio, rate = sf.read(reference, dtype="float32")
                     upsampled = resample_to(audio, rate, native_rate)
-                    sf.write(dest, resample_to(upsampled, native_rate, args.target_rate),
-                             args.target_rate)
-                records.append({
-                    "utt_id": utt_id, "speaker_id": speaker, "label": 1,
-                    "system_id": "-", "path": str(dest), "text": "",
-                    "n_reference_clips": 1,
-                })
+                    sf.write(
+                        dest,
+                        resample_to(upsampled, native_rate, args.target_rate),
+                        args.target_rate,
+                    )
+                records.append(
+                    {
+                        "utt_id": utt_id,
+                        "speaker_id": speaker,
+                        "label": 1,
+                        "system_id": "-",
+                        "path": str(dest),
+                        "text": "",
+                        "n_reference_clips": 1,
+                    }
+                )
 
         done = sum(1 for r in records if r["label"] == 0)
         rate = done / max(time.perf_counter() - started, 1e-9)
-        print(f"  {used}/{args.speakers} speakers  {done} spoofs  "
-              f"{rate:.2f} utt/s  eta {(args.speakers - used) * args.per_speaker / max(rate, 1e-9):.0f}s",
-              flush=True)
+        print(
+            f"  {used}/{args.speakers} speakers  {done} spoofs  "
+            f"{rate:.2f} utt/s  eta {(args.speakers - used) * args.per_speaker / max(rate, 1e-9):.0f}s",
+            flush=True,
+        )
 
     # Which genuine clips conditioned the generator. The manifest builder excludes them
     # from the bonafide side: a clip the model was conditioned on is not an independent
@@ -201,11 +218,13 @@ def main() -> int:
         writer.writeheader()
         for speaker, paths in used_references.items():
             for reference in paths:
-                writer.writerow({
-                    "speaker_id": speaker,
-                    "utt_id": Path(reference).stem,
-                    "path": reference,
-                })
+                writer.writerow(
+                    {
+                        "speaker_id": speaker,
+                        "utt_id": Path(reference).stem,
+                        "path": reference,
+                    }
+                )
 
     meta = out_dir / "generated.csv"
     with meta.open("w", newline="", encoding="utf-8") as handle:
@@ -214,8 +233,9 @@ def main() -> int:
         writer.writerows(records)
 
     spoofs = sum(1 for r in records if r["label"] == 0)
-    print(f"\n{spoofs} spoofs from {used} speakers in "
-          f"{time.perf_counter() - started:.0f}s -> {meta}")
+    print(
+        f"\n{spoofs} spoofs from {used} speakers in {time.perf_counter() - started:.0f}s -> {meta}"
+    )
     if args.resample_bonafide:
         print(f"{len(records) - spoofs} resampled genuine controls written alongside")
     return 0

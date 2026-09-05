@@ -35,6 +35,7 @@ class TrainConfig:
     augment: bool = False
     augment_prob: float = 0.7
     pool_size: int = 8
+    preset_family: str = "narrowband"
     epochs: int = 40
     batch_size: int = 8
     accum_steps: int = 4  # effective batch 32, per the VRAM plan
@@ -105,6 +106,7 @@ RESUME_CRITICAL = (
     "augment",
     "augment_prob",
     "pool_size",
+    "preset_family",
     "crop_seconds",
     "seed",
     "ssl_model",
@@ -233,6 +235,7 @@ class Trainer:
                 augment=cfg.augment,
                 augment_prob=cfg.augment_prob,
                 pool_size=cfg.pool_size,
+                preset_family=cfg.preset_family,
                 random_crop=train,
                 cache_dir=cache_dir,
                 seed=cfg.seed,
@@ -317,14 +320,18 @@ class Trainer:
 
         cfg = self.config
         print(f"config     : {cfg.name}  augment={cfg.augment} p={cfg.augment_prob}")
-        print(f"batch      : {cfg.batch_size} x {cfg.accum_steps} accum "
-              f"= effective {cfg.effective_batch}")
+        print(
+            f"batch      : {cfg.batch_size} x {cfg.accum_steps} accum "
+            f"= effective {cfg.effective_batch}"
+        )
         print(f"train/val  : {len(self.train_loader.dataset)} / {len(self.val_loader.dataset)}")
         print(f"head params: {self.model.num_parameters():,}")
         if self.start_epoch:
-            print(f"resumed    : starting at epoch {self.start_epoch}, best dev EER so far "
-                  f"{self.history.best_val_eer:.2%} at epoch {self.history.best_epoch}, "
-                  f"{self.bad_epochs}/{cfg.patience} epochs without improvement")
+            print(
+                f"resumed    : starting at epoch {self.start_epoch}, best dev EER so far "
+                f"{self.history.best_val_eer:.2%} at epoch {self.history.best_epoch}, "
+                f"{self.bad_epochs}/{cfg.patience} epochs without improvement"
+            )
         print()
 
         header = f"{'epoch':>5} {'loss':>9} {'val EER':>9} {'min-tDCF':>9} {'lr':>9} {'vram':>7} {'sec':>6}"
@@ -332,8 +339,10 @@ class Trainer:
         print("-" * len(header))
 
         if self.start_epoch >= cfg.epochs:
-            print(f"nothing to do: checkpoint is already at epoch {self.start_epoch - 1} "
-                  f"and epochs={cfg.epochs}. Raise --epochs to continue training.")
+            print(
+                f"nothing to do: checkpoint is already at epoch {self.start_epoch - 1} "
+                f"and epochs={cfg.epochs}. Raise --epochs to continue training."
+            )
             return self.history
 
         for epoch in range(self.start_epoch, cfg.epochs):
@@ -353,8 +362,11 @@ class Trainer:
 
             record = EpochRecord(epoch, loss, val_eer, val_tdcf, lr, elapsed, peak_vram)
             self.history.records.append(record)
-            print(f"{epoch:>5} {loss:>9.4f} {val_eer:>8.2%} {val_tdcf:>9.4f} "
-                  f"{lr:>9.2e} {peak_vram:>6.2f}G {elapsed:>6.0f}", flush=True)
+            print(
+                f"{epoch:>5} {loss:>9.4f} {val_eer:>8.2%} {val_tdcf:>9.4f} "
+                f"{lr:>9.2e} {peak_vram:>6.2f}G {elapsed:>6.0f}",
+                flush=True,
+            )
 
             if self.writer is not None:
                 self.writer.add_scalar("train/loss", loss, epoch)
@@ -466,9 +478,11 @@ class Trainer:
             group["lr"] = lr
 
         if old != (cfg.epochs, self.scheduler.base_lrs):
-            print(f"resume     : re-anchored cosine schedule to epochs={cfg.epochs} "
-                  f"lr={cfg.lr:.2e} (was T_max={old[0]}, base lr={old[1][0]:.2e}); "
-                  f"epoch {self.start_epoch} will train at {lr:.2e}")
+            print(
+                f"resume     : re-anchored cosine schedule to epochs={cfg.epochs} "
+                f"lr={cfg.lr:.2e} (was T_max={old[0]}, base lr={old[1][0]:.2e}); "
+                f"epoch {self.start_epoch} will train at {lr:.2e}"
+            )
 
 
 def load_checkpoint(path: str | Path, device: str = "cuda") -> tuple[AASIST, dict]:

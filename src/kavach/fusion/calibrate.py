@@ -126,9 +126,7 @@ class ScoreFusion:
         columns = []
         for signal in self.signals:
             if signal not in frame.columns:
-                raise ValueError(
-                    f"fusion expects a column {signal!r}; got {list(frame.columns)}"
-                )
+                raise ValueError(f"fusion expects a column {signal!r}; got {list(frame.columns)}")
             raw = frame[signal].to_numpy(dtype=np.float64)
             present = np.isfinite(raw)
             centre, spread = self.standardisation[signal]
@@ -159,8 +157,8 @@ class ScoreFusion:
         # class_weight="balanced" reweights the fit as if the classes were even, so the
         # probabilities it emits are expressed against a 0.5 base rate rather than the
         # split's true one.
-        self.fitted_prior = 0.5 if self.model.class_weight == "balanced" else float(
-            (labels == 1).mean()
+        self.fitted_prior = (
+            0.5 if self.model.class_weight == "balanced" else float((labels == 1).mean())
         )
 
         names = []
@@ -263,8 +261,9 @@ def expected_calibration_error(
     edges = np.linspace(0.0, 1.0, n_bins + 1)
     total = 0.0
     for low, high in pairwise(edges):
-        mask = (probabilities >= low) & (probabilities < high if high < 1.0 else
-                                         probabilities <= high)
+        mask = (probabilities >= low) & (
+            probabilities < high if high < 1.0 else probabilities <= high
+        )
         if not mask.any():
             continue
         confidence = probabilities[mask].mean()

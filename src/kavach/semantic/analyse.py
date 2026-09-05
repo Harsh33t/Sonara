@@ -125,9 +125,7 @@ def analyse(
         else:
             import httpx
 
-            response = httpx.post(
-                f"{host}/api/generate", json=payload, timeout=timeout_s
-            )
+            response = httpx.post(f"{host}/api/generate", json=payload, timeout=timeout_s)
             response.raise_for_status()
             raw = response.json().get("response", "")
     except Exception as exc:  # noqa: BLE001 - an absent model is a state, not a crash

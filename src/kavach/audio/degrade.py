@@ -49,6 +49,9 @@ class DegradationConfig:
     snr_db: float | None = None
     hum_db: float | None = None
     hum_freq: float = 50.0
+    noise_suppression_db: float | None = None
+    agc: bool = False
+    handset_filter: bool = False
     output_sample_rate: int = TARGET_SR
     seed: int | None = None
 
@@ -67,20 +70,29 @@ class DegradationConfig:
     def describe(self) -> str:
         spec = get_codec(self.codec)
         rate = spec.resolve_bitrate(self.bitrate)
-        parts = [spec.label if rate is None else f"{spec.label.split(' (')[0]} @ {rate // 1000} kbps"]
+        parts = [
+            spec.label if rate is None else f"{spec.label.split(' (')[0]} @ {rate // 1000} kbps"
+        ]
         if self.packet_loss:
-            parts.append(f"{self.packet_loss:.0%} loss (burst {self.mean_burst_frames:g}, {self.concealment})")
+            parts.append(
+                f"{self.packet_loss:.0%} loss (burst {self.mean_burst_frames:g}, {self.concealment})"
+            )
         if self.jitter_rate:
             parts.append(f"{self.jitter_rate:.0%} jitter warp")
         if self.snr_db is not None:
             parts.append(f"{self.snr_db:g} dB SNR")
         if self.hum_db is not None:
             parts.append(f"{self.hum_freq:g} Hz hum")
+        if self.noise_suppression_db is not None:
+            parts.append(f"{self.noise_suppression_db:g} dB noise suppression")
+        if self.agc:
+            parts.append("AGC")
+        if self.handset_filter:
+            parts.append("handset EQ")
         return ", ".join(parts)
 
 
-# Presets chosen to span what an Indian caller actually traverses, from a clean landline
-# to a congested VoIP leg. Named so eval tables read plainly.
+# Benchmark narrowband presets that span what an Indian caller traverses.
 PRESETS: dict[str, DegradationConfig] = {
     "pstn_clean": DegradationConfig(codec="g711_alaw", snr_db=35.0),
     "pstn_typical": DegradationConfig(
@@ -101,6 +113,49 @@ PRESETS: dict[str, DegradationConfig] = {
         snr_db=22.0,
     ),
     "legacy_2g": DegradationConfig(codec="gsm_fr", packet_loss=0.03, snr_db=20.0),
+}
+
+# Modern smartphone presets with active noise suppression, AGC, and wideband VoLTE.
+SMARTPHONE_PRESETS: dict[str, DegradationConfig] = {
+    "smartphone_ans_clean": DegradationConfig(
+        codec="opus_wb",
+        noise_suppression_db=14.0,
+        agc=True,
+        handset_filter=True,
+    ),
+    "smartphone_noisy_ans": DegradationConfig(
+        codec="opus_wb",
+        snr_db=22.0,
+        noise_suppression_db=18.0,
+        agc=True,
+        handset_filter=True,
+    ),
+    "volte_wideband_anc": DegradationConfig(
+        codec="amr_wb",
+        bitrate=12650,
+        packet_loss=0.01,
+        noise_suppression_db=12.0,
+        agc=True,
+        handset_filter=True,
+    ),
+    "whatsapp_opus_mobile": DegradationConfig(
+        codec="opus_wb",
+        bitrate=16000,
+        packet_loss=0.03,
+        jitter_rate=0.01,
+        noise_suppression_db=16.0,
+        agc=True,
+        handset_filter=True,
+    ),
+}
+
+ALL_PRESETS: dict[str, DegradationConfig] = {**PRESETS, **SMARTPHONE_PRESETS}
+
+# Named families a training config can ask for by name. `narrowband` is what every
+# existing checkpoint was trained on; `all` adds the wideband Opus and AMR-WB paths.
+PRESET_FAMILIES: dict[str, dict[str, DegradationConfig]] = {
+    "narrowband": PRESETS,
+    "all": ALL_PRESETS,
 }
 
 
@@ -150,11 +205,22 @@ class TelephonyDegrader:
 
         before = spectral_summary(audio, TARGET_SR)
 
+        if cfg.handset_filter:
+            audio = imp.apply_handset_acoustic_filter(audio, TARGET_SR)
+
         if cfg.snr_db is not None or cfg.hum_db is not None:
             audio = imp.add_line_noise(
                 audio, TARGET_SR, cfg.snr_db, cfg.hum_db, cfg.hum_freq, rng=rng
             )
             audio = imp.peak_normalise(audio)
+
+        if cfg.noise_suppression_db is not None and cfg.noise_suppression_db > 0:
+            audio = imp.apply_spectral_noise_suppression(
+                audio, TARGET_SR, suppression_db=cfg.noise_suppression_db, rng=rng
+            )
+
+        if cfg.agc:
+            audio = imp.apply_automatic_gain_control(audio, TARGET_SR)
 
         coded = self._roundtrip_codec(audio, TARGET_SR, spec.key, cfg.bitrate)
 
@@ -257,21 +323,36 @@ def _suppression_db(before: float, after: float) -> float:
 
 def get_preset(name: str) -> DegradationConfig:
     try:
-        return PRESETS[name]
+        return ALL_PRESETS[name]
     except KeyError:
-        raise KeyError(f"unknown preset {name!r}; available: {', '.join(PRESETS)}") from None
+        raise KeyError(f"unknown preset {name!r}; available: {', '.join(ALL_PRESETS)}") from None
 
 
-def sample_config(rng: np.random.Generator, seed: int | None = None) -> DegradationConfig:
-    """Draw a random telephony path, for Phase 2 on-the-fly augmentation (p=0.7).
+def sample_config(
+    rng: np.random.Generator,
+    seed: int | None = None,
+    presets: dict[str, DegradationConfig] | None = None,
+) -> DegradationConfig:
+    """Draw a random telephony path, for on-the-fly training augmentation.
 
     Perturbs a randomly chosen preset rather than sampling every parameter freely, so the
-    augmented distribution stays inside plausible real-world territory instead of drifting
-    into configurations no carrier would ever produce.
+    augmented distribution spans real PSTN, legacy 2G, modern VoLTE, and smartphone noise-cancelled VoIP.
+
+    `presets` selects which family to draw from and defaults to the narrowband `PRESETS`.
+    That default is deliberate: every checkpoint in `models_store` was trained against it,
+    and changing it silently would alter the pool fingerprint and invalidate the caches
+    those runs are reproducible from. Pass `ALL_PRESETS` to include the wideband paths -
+    which is what a WebRTC call actually uses, and what no run has trained on yet.
     """
-    base = PRESETS[str(rng.choice(list(PRESETS)))]
+    table = PRESETS if presets is None else presets
+    base = table[str(rng.choice(list(table)))]
     spec = get_codec(base.codec)
     bitrate = int(rng.choice(spec.bitrates)) if spec.bitrates else None
+    ns_db = (
+        float(rng.uniform(8.0, 20.0))
+        if (base.noise_suppression_db is not None or rng.random() < 0.45)
+        else None
+    )
     return replace(
         base,
         bitrate=bitrate,
@@ -279,5 +360,8 @@ def sample_config(rng: np.random.Generator, seed: int | None = None) -> Degradat
         mean_burst_frames=float(rng.uniform(1.0, 4.0)),
         concealment=str(rng.choice(imp.CONCEALMENT_MODES)),
         snr_db=None if base.snr_db is None else float(base.snr_db + rng.uniform(-6.0, 6.0)),
+        noise_suppression_db=ns_db,
+        agc=base.agc or (rng.random() < 0.4),
+        handset_filter=base.handset_filter or (rng.random() < 0.45),
         seed=seed,
     )

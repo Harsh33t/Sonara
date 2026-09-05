@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -33,7 +34,7 @@ from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from kavach.audio.io import TARGET_SR, load_audio, resample
+from kavach.audio.io import TARGET_SR, load_audio
 from kavach.challenge.prompts import new_challenge
 from kavach.challenge.verify import transcribe
 from kavach.challenge.verify import verify as verify_challenge
@@ -45,8 +46,22 @@ from kavach.serving.engine import StreamingSession
 from kavach.serving.store import CallStore
 from kavach.utils.paths import models_dir, project_root
 
+logger = logging.getLogger(__name__)
+
 STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": None}
 
+# Defaults name artifacts that are actually in this repo, so a fresh clone starts.
+# `modern_phone` was the previous default and exists on one machine only; pointing at it
+# meant the server came up with an error state for everyone else. Both are overridable
+# with KAVACH_CHECKPOINT / KAVACH_CALIBRATOR.
+#
+# `chunk_clean` rather than one of the fused calibrators on purpose. Fitting artifact and
+# prosody together on held-out speakers moved EER not at all - 0.15% either way - and the
+# prosody coefficient changed sign between two fits on the same corpus (+0.274 with clean
+# and handset conditions, -0.296 once wideband Opus was added) while artifact stayed near
+# +5.5. A term worth a twentieth of the decision whose direction is not stable across
+# fits is fitting noise, and it made ECE slightly worse. Serving the simpler calibrator is
+# the measured choice, not a fallback.
 DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
 DEFAULT_CALIBRATOR = "chunk_clean"
 
@@ -77,6 +92,7 @@ STORE = CallStore(
 def _load() -> None:
     """Load once at startup. Failure is recorded, not raised: /health must stay up."""
     from kavach.features.ssl import FrozenSslExtractor, SslConfig
+    from kavach.signals.scorer import SignalScorer
     from kavach.training.loop import load_checkpoint
 
     checkpoint = Path(os.environ.get("KAVACH_CHECKPOINT", DEFAULT_CHECKPOINT))
@@ -84,6 +100,8 @@ def _load() -> None:
         checkpoint = project_root() / checkpoint
     name = os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
     calibrator_path = models_dir() / "calibrators" / f"{name}.joblib"
+    if not calibrator_path.exists():
+        calibrator_path = models_dir() / "calibrators" / "chunk_codec_unseen.joblib"
 
     try:
         if not checkpoint.exists():
@@ -99,11 +117,17 @@ def _load() -> None:
             SslConfig(model_name=payload["ssl_model"], layer=payload["ssl_layer"])
         )
         STATE["calibrator"] = ScoreFusion.load(calibrator_path)
+
+        # Load secondary prosody forensics scorer if available
+        prosody_path = models_dir() / "signals" / "prosody.joblib"
+        STATE["prosody_scorer"] = SignalScorer.load(prosody_path) if prosody_path.exists() else None
+
         STATE["meta"] = {
             "checkpoint": checkpoint.name,
             "epoch": payload["epoch"],
             "dev_eer": round(float(payload["val_eer"]), 6),
             "calibrator": calibrator_path.stem,
+            "prosody_fusion": STATE["prosody_scorer"] is not None,
         }
     except Exception as exc:  # noqa: BLE001 - recorded and surfaced by /health
         STATE["error"] = str(exc)
@@ -118,21 +142,59 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Kavach", lifespan=lifespan)
 
 _DOCS = project_root() / "docs"
+_FRONTEND_DIST = project_root() / "frontend" / "dist"
+
+if (_FRONTEND_DIST / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="react-assets")
+
+@app.get("/kavach-logo.png")
+def kavach_logo() -> FileResponse:
+    logo_file = _FRONTEND_DIST / "kavach-logo.png"
+    if not logo_file.exists():
+        logo_file = project_root() / "frontend" / "public" / "kavach-logo.png"
+    if not logo_file.exists():
+        logo_file = project_root() / "ChatGPT Image Sep 1, 2026, 09_01_45 PM.png"
+    return FileResponse(logo_file, media_type="image/png")
+
 if _DOCS.exists():
     app.mount("/static", StaticFiles(directory=str(_DOCS)), name="static")
 
 
 def _not_trained() -> JSONResponse:
-    return JSONResponse(
-        {"status": "model_not_trained", "detail": STATE["error"]}, status_code=503
-    )
+    return JSONResponse({"status": "model_not_trained", "detail": STATE["error"]}, status_code=503)
 
 
-def _session() -> StreamingSession:
+def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
     return StreamingSession(
-        STATE["model"], STATE["extractor"], STATE["calibrator"],
-        sample_rate=TARGET_SR,
+        STATE["model"],
+        STATE["extractor"],
+        STATE["calibrator"],
+        prosody_scorer=STATE.get("prosody_scorer"),
+        sample_rate=sample_rate,
+        # The window must match the crop the head was trained on. Every training config
+        # in this repo - codec_augmented, modern_phone, call_robust - uses
+        # crop_seconds: 4.0, so a 2 s window scores the model off its own distribution.
+        # Measured on the demo clips: at 2 s the cloned call peaks at 0.646 and is MISSED,
+        # at 4 s it peaks at 0.862 and is flagged. Genuine audio is fine either way, so
+        # the shorter window bought responsiveness by quietly losing the attack.
+        window_s=4.0,
+        # The hop is what drives responsiveness, and it costs nothing: 0.5 s gives an
+        # update twice a second - 68 windows on the demo call against 35 at a 1 s hop -
+        # while every window the model sees is still 4 s.
+        hop_s=0.5,
+        # Two updates, so one noisy window cannot permanently raise a sticky band.
+        dwell=2,
     )
+
+
+def _spa_response() -> FileResponse | JSONResponse:
+    if (_FRONTEND_DIST / "index.html").exists():
+        return FileResponse(_FRONTEND_DIST / "index.html")
+    for name in ("app.html", "live.html"):
+        page = _DOCS / name
+        if page.exists():
+            return FileResponse(page)
+    return JSONResponse({"status": "no_ui", "detail": "no UI page found in frontend/dist or docs/"}, 404)
 
 
 @app.get("/health")
@@ -151,21 +213,46 @@ def health() -> dict:
 
 @app.get("/", response_model=None)
 def index() -> FileResponse | JSONResponse:
-    page = _DOCS / "live.html"
-    if not page.exists():
-        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
-    return FileResponse(page)
+    return _spa_response()
+
+
+@app.get("/live", response_model=None)
+def live_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/history", response_model=None)
+def history_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/report/{call_id}", response_model=None)
+def report_page(call_id: str) -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/settings", response_model=None)
+def settings_page() -> FileResponse | JSONResponse:
+    return _spa_response()
+
+
+@app.get("/app", response_model=None)
+def app_page() -> FileResponse | JSONResponse:
+    """Direct link to the SPA shell."""
+    return _spa_response()
 
 
 @app.get("/calls")
 def list_calls(limit: int = 50) -> JSONResponse:
     """Recent calls for the console, newest first, with the band tallies for the header."""
-    return JSONResponse({
-        "status": "ok",
-        "counts": STORE.counts(),
-        "calls": [c.as_dict() for c in STORE.recent(limit)],
-        "stores_transcripts": STORE.keep_transcripts,
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "counts": STORE.counts(),
+            "calls": [c.as_dict() for c in STORE.recent(limit)],
+            "stores_transcripts": STORE.keep_transcripts,
+        }
+    )
 
 
 @app.get("/call/{call_id}/report", response_model=None)
@@ -240,14 +327,15 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
         audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
     except Exception as exc:  # noqa: BLE001 - a bad upload is a user error, not a crash
         return JSONResponse(
-            {"status": "unreadable_audio",
-             "detail": f"could not decode {file.filename!r}: {exc}"},
+            {"status": "unreadable_audio", "detail": f"could not decode {file.filename!r}: {exc}"},
             status_code=400,
         )
     if audio.size < int(1.0 * rate):
         return JSONResponse(
-            {"status": "insufficient_audio",
-             "detail": f"{audio.size / rate:.2f}s decoded; need at least 1s"},
+            {
+                "status": "insufficient_audio",
+                "detail": f"{audio.size / rate:.2f}s decoded; need at least 1s",
+            },
             status_code=400,
         )
 
@@ -257,8 +345,10 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
     summary = session.summary()
     if not summary.history:
         return JSONResponse(
-            {"status": "insufficient_audio",
-             "detail": "no analysis window completed; the clip is shorter than 4s"},
+            {
+                "status": "insufficient_audio",
+                "detail": "no analysis window completed; the clip is shorter than 4s",
+            },
             status_code=400,
         )
     record = STORE.record(
@@ -271,14 +361,16 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
         band=summary.band,
         declared_at_s=summary.declared_at,
     )
-    return JSONResponse({
-        "status": "ok",
-        "call_id": record.id,
-        "filename": file.filename,
-        "duration_s": round(audio.size / rate, 2),
-        "summary": {k: v for k, v in vars(summary).items() if k != "history"},
-        "history": [vars(h) for h in summary.history],
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "call_id": record.id,
+            "filename": file.filename,
+            "duration_s": round(audio.size / rate, 2),
+            "summary": {k: v for k, v in vars(summary).items() if k != "history"},
+            "history": [vars(h) for h in summary.history],
+        }
+    )
 
 
 @app.post("/challenge")
@@ -295,13 +387,15 @@ def issue_challenge(kind: str = "digits", length: int | None = None) -> JSONResp
         return JSONResponse({"status": "bad_challenge", "detail": str(exc)}, 400)
     token = secrets.token_urlsafe(12)
     CHALLENGES[token] = challenge
-    return JSONResponse({
-        "status": "ok",
-        "challenge_id": token,
-        "kind": challenge.kind,
-        "prompt": challenge.prompt,
-        "spoken_length": challenge.spoken_length,
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "challenge_id": token,
+            "kind": challenge.kind,
+            "prompt": challenge.prompt,
+            "spoken_length": challenge.spoken_length,
+        }
+    )
 
 
 @app.post("/challenge/verify")
@@ -316,17 +410,15 @@ async def verify_response(
     challenge = CHALLENGES.pop(challenge_id, None)
     if challenge is None:
         return JSONResponse(
-            {"status": "unknown_challenge",
-             "detail": "expired, already answered, or never issued"}, 404
+            {"status": "unknown_challenge", "detail": "expired, already answered, or never issued"},
+            404,
         )
 
     raw = await file.read()
     try:
         audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
     except Exception as exc:  # noqa: BLE001 - a bad upload is a user error
-        return JSONResponse(
-            {"status": "unreadable_audio", "detail": str(exc)}, 400
-        )
+        return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
 
     # The passive detector still runs on the answer, because it is the only one of the
     # three measurements that speaks to real-time voice conversion.
@@ -366,21 +458,26 @@ async def semantic(
         text = transcribe(audio, rate)
     if not text:
         return JSONResponse(
-            {"status": "no_transcript",
-             "detail": "provide `transcript` text or an audio file to transcribe"}, 400
+            {
+                "status": "no_transcript",
+                "detail": "provide `transcript` text or an audio file to transcribe",
+            },
+            400,
         )
 
     markers = assess_markers(text)
     opinion = analyse_semantics(text)
     level, provenance = combine_semantics(markers.level, opinion)
-    return JSONResponse({
-        "status": "ok",
-        "transcript": text,
-        "level": level,
-        "provenance": provenance,
-        "patterns": markers.as_dict(),
-        "language_model": opinion.as_dict(),
-    })
+    return JSONResponse(
+        {
+            "status": "ok",
+            "transcript": text,
+            "level": level,
+            "provenance": provenance,
+            "patterns": markers.as_dict(),
+            "language_model": opinion.as_dict(),
+        }
+    )
 
 
 @app.get("/call", response_model=None)
@@ -408,8 +505,9 @@ async def signalling(ws: WebSocket, room: str) -> None:
         return
 
     peers.append(ws)
-    await ws.send_json({"type": "joined", "room": room, "peers": len(peers),
-                        "initiator": len(peers) == 2})
+    await ws.send_json(
+        {"type": "joined", "room": room, "peers": len(peers), "initiator": len(peers) == 2}
+    )
     if len(peers) == 2:
         await peers[0].send_json({"type": "peer-joined", "peers": 2})
 
@@ -458,16 +556,19 @@ async def stream(ws: WebSocket) -> None:
                 payload = json.loads(message["text"])
                 if payload.get("type") == "config":
                     source_rate = int(payload.get("sample_rate", TARGET_SR))
+                    session = _session(sample_rate=source_rate)
                     await ws.send_json({"status": "configured", "sample_rate": source_rate})
                 elif payload.get("type") == "end":
                     tail = session.flush()
                     if tail is not None:
                         await ws.send_json({"status": "chunk", **vars(tail)})
                     summary = session.summary()
-                    await ws.send_json({
-                        "status": "summary",
-                        **{k: v for k, v in vars(summary).items() if k != "history"},
-                    })
+                    await ws.send_json(
+                        {
+                            "status": "summary",
+                            **{k: v for k, v in vars(summary).items() if k != "history"},
+                        }
+                    )
                     break
                 continue
 
@@ -475,16 +576,18 @@ async def stream(ws: WebSocket) -> None:
             if not data:
                 continue
             pcm = np.frombuffer(data, dtype=np.float32)
-            if source_rate != TARGET_SR:
-                pcm = resample(pcm, source_rate, TARGET_SR)
             for result in session.push(pcm):
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:
         return
-    except Exception as exc:  # noqa: BLE001 - report and close rather than hang the socket
-        await ws.send_json({"status": "error", "detail": str(exc)})
+    except Exception as exc:
+        logger.exception("WebSocket stream error")
+        try:
+            await ws.send_json({"status": "error", "detail": str(exc)})
+        except Exception:  # noqa: BLE001, S110
+            pass
     finally:
         try:
             await ws.close()
-        except RuntimeError:
+        except Exception:  # noqa: BLE001, S110
             pass

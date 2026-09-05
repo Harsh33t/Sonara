@@ -113,30 +113,42 @@ def main() -> int:
                     # Empty ref_text: F5-TTS transcribes the reference itself, since
                     # ASVspoof ships no transcripts.
                     wave, rate, _ = model.infer(
-                        ref_file=str(reference), ref_text="", gen_text=sentence,
+                        ref_file=str(reference),
+                        ref_text="",
+                        gen_text=sentence,
                         show_info=lambda *a, **k: None,
                     )
-                    sf.write(dest, resample_to(np.asarray(wave, dtype=np.float32),
-                                               rate, args.target_rate), args.target_rate)
-                records.append({
-                    "utt_id": utt_id, "speaker_id": speaker, "label": 0,
-                    "system_id": SPOOF_SYSTEM, "path": str(dest), "text": sentence,
-                    "n_reference_clips": len(references),
-                })
+                    sf.write(
+                        dest,
+                        resample_to(np.asarray(wave, dtype=np.float32), rate, args.target_rate),
+                        args.target_rate,
+                    )
+                records.append(
+                    {
+                        "utt_id": utt_id,
+                        "speaker_id": speaker,
+                        "label": 0,
+                        "system_id": SPOOF_SYSTEM,
+                        "path": str(dest),
+                        "text": sentence,
+                        "n_reference_clips": len(references),
+                    }
+                )
 
             done = len(records)
             rate_hz = done / max(time.perf_counter() - started, 1e-9)
-            print(f"  {used}/{args.speakers} speakers  {done} spoofs  {rate_hz:.2f} utt/s  "
-                  f"eta {(args.speakers - used) * args.per_speaker / max(rate_hz, 1e-9):.0f}s",
-                  flush=True)
+            print(
+                f"  {used}/{args.speakers} speakers  {done} spoofs  {rate_hz:.2f} utt/s  "
+                f"eta {(args.speakers - used) * args.per_speaker / max(rate_hz, 1e-9):.0f}s",
+                flush=True,
+            )
 
     with (out_dir / "references.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=["speaker_id", "utt_id", "path"])
         writer.writeheader()
         for speaker, paths in used_references.items():
             for path in paths:
-                writer.writerow({"speaker_id": speaker, "utt_id": Path(path).stem,
-                                 "path": path})
+                writer.writerow({"speaker_id": speaker, "utt_id": Path(path).stem, "path": path})
 
     meta = out_dir / "generated.csv"
     with meta.open("w", newline="", encoding="utf-8") as handle:
@@ -144,8 +156,10 @@ def main() -> int:
         writer.writeheader()
         writer.writerows(records)
 
-    print(f"\n{len(records)} spoofs from {used} speakers in "
-          f"{time.perf_counter() - started:.0f}s -> {meta}")
+    print(
+        f"\n{len(records)} spoofs from {used} speakers in "
+        f"{time.perf_counter() - started:.0f}s -> {meta}"
+    )
     return 0
 
 

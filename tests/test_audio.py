@@ -315,3 +315,38 @@ def test_load_audio_accepts_an_open_stream(tmp_path):
 
     assert rate_a == rate_b == TARGET_SR
     assert np.allclose(from_path, from_stream)
+
+
+def test_spectral_noise_suppression(speech_like):
+    from kavach.audio.impairments import apply_spectral_noise_suppression
+
+    out = apply_spectral_noise_suppression(speech_like, SR, suppression_db=14.0)
+    assert out.shape == speech_like.shape
+    assert not np.isnan(out).any()
+    assert np.max(np.abs(out)) <= 1.0
+
+
+def test_automatic_gain_control(speech_like):
+    from kavach.audio.impairments import apply_automatic_gain_control
+
+    quiet_speech = speech_like * 0.01
+    out = apply_automatic_gain_control(quiet_speech, SR, target_rms=0.1)
+    assert out.shape == speech_like.shape
+    assert np.sqrt(np.mean(out**2)) > np.sqrt(np.mean(quiet_speech**2))
+
+
+def test_handset_acoustic_filter(speech_like):
+    from kavach.audio.impairments import apply_handset_acoustic_filter
+
+    out = apply_handset_acoustic_filter(speech_like, SR)
+    assert out.shape == speech_like.shape
+    assert not np.isnan(out).any()
+
+
+def test_smartphone_presets(speech_like):
+    from kavach.audio.degrade import SMARTPHONE_PRESETS, TelephonyDegrader
+
+    for cfg in SMARTPHONE_PRESETS.values():
+        res = TelephonyDegrader(cfg).process_array(speech_like, SR, seed=42)
+        assert res.audio.size > 0
+        assert not np.isnan(res.audio).any()
