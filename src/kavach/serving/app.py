@@ -23,6 +23,7 @@ requires JWT or API-key middleware. Intended for LAN-only demo use.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import io
 import json
@@ -802,6 +803,9 @@ async def stream(ws: WebSocket) -> None:
 
     session = _session()
     source_rate = TARGET_SR
+    # Buffer for end-of-stream ASR + India scam-script analysis (Option A).
+    # Frames are cheap to accumulate: 1 minute of 16 kHz float32 is 3.84 MB.
+    pcm_buffer: list[np.ndarray] = []
     await ws.send_json({"status": "ready", **STATE.get("meta", {})})
 
     try:
@@ -823,6 +827,7 @@ async def stream(ws: WebSocket) -> None:
                     except (ValueError, TypeError):
                         source_rate = TARGET_SR
                     session = _session(sample_rate=source_rate)
+                    pcm_buffer.clear()
                     await ws.send_json({"status": "configured", "sample_rate": source_rate})
                 elif payload.get("type") == "end":
                     tail = session.flush()
@@ -835,6 +840,36 @@ async def stream(ws: WebSocket) -> None:
                             **{k: v for k, v in vars(summary).items() if k != "history"},
                         }
                     )
+                    # -- Option A: end-of-stream India scam-script analysis ---------
+                    # Run only when there is enough audio for ASR to produce something
+                    # meaningful. faster-whisper is already loaded for challenge/verify;
+                    # its lazy import means nothing happens on short or silent sessions.
+                    if pcm_buffer and sum(f.size for f in pcm_buffer) >= source_rate * 3:
+                        try:
+                            full_audio = np.concatenate(pcm_buffer)
+                            loop = asyncio.get_running_loop()
+                            transcript_text = await loop.run_in_executor(
+                                None, transcribe, full_audio, source_rate
+                            )
+                            if transcript_text:
+                                markers = assess_markers(transcript_text)
+                                scam = assess_scam_patterns(transcript_text)
+                                opinion = analyse_semantics(transcript_text)
+                                level, provenance = combine_semantics(
+                                    markers.level, opinion, scam.level
+                                )
+                                await ws.send_json({
+                                    "status": "semantic",
+                                    "transcript": transcript_text,
+                                    "level": level,
+                                    "provenance": provenance,
+                                    "patterns": markers.as_dict(),
+                                    "scam_patterns": scam.as_dict(),
+                                    "language_model": opinion.as_dict(),
+                                })
+                        except Exception:  # noqa: BLE001
+                            logger.exception("End-of-stream semantic analysis error")
+                    # -- end Option A -----------------------------------------------
                     break
                 continue
 
@@ -848,6 +883,7 @@ async def stream(ws: WebSocket) -> None:
             if not np.isfinite(pcm).all():
                 continue
             pcm = np.clip(pcm, -10.0, 10.0)
+            pcm_buffer.append(pcm)
             for result in session.push(pcm):
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:

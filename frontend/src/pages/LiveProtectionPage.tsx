@@ -37,6 +37,8 @@ export const LiveProtectionPage: React.FC = () => {
 
   const streamClientRef = useRef<AudioStreamClient | null>(null);
   const timerRef = useRef<number | null>(null);
+  // Option B: interval handle for 30-second periodic semantic scoring
+  const periodicSemanticRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const hasActiveSession = isMicActive || isUploading || history.length > 0;
@@ -78,8 +80,49 @@ export const LiveProtectionPage: React.FC = () => {
   useEffect(() => {
     return () => {
       streamClientRef.current?.stop();
+      if (periodicSemanticRef.current) clearInterval(periodicSemanticRef.current);
     };
   }, []);
+
+  // Option B: periodic mid-session semantic scoring.
+  // Every 30 s while the mic is live, grab the rolling audio blob captured by the
+  // secondary MediaRecorder and POST it to /semantic. This gives the India scam
+  // detection panel live updates without waiting for the session to end.
+  useEffect(() => {
+    if (!isMicActive) {
+      if (periodicSemanticRef.current) {
+        clearInterval(periodicSemanticRef.current);
+        periodicSemanticRef.current = null;
+      }
+      return;
+    }
+
+    const runPeriodicSemantic = async () => {
+      const client = streamClientRef.current;
+      if (!client) return;
+      try {
+        const blob = await client.capturePeriodicBlob();
+        if (!blob || blob.size < 4096) return; // skip tiny / empty slices
+        const formData = new FormData();
+        formData.append('transcript', '');
+        formData.append('file', blob, 'live_slice.webm');
+        const res = await fetch('/semantic', { method: 'POST', body: formData });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.status === 'ok') {
+            setSemanticData(data);
+          }
+        }
+      } catch {
+        // Periodic scoring is best-effort; don't surface errors for mid-session failures
+      }
+    };
+
+    periodicSemanticRef.current = window.setInterval(runPeriodicSemantic, 30_000);
+    return () => {
+      if (periodicSemanticRef.current) clearInterval(periodicSemanticRef.current);
+    };
+  }, [isMicActive]);
 
   // Call sites pass `notify` explicitly or not at all; never hand this straight to an
   // onClick, or React supplies the MouseEvent as `notify` and the type check fails.
@@ -131,6 +174,19 @@ export const LiveProtectionPage: React.FC = () => {
       },
       onSummary: (summary: SessionSummary) => {
         setSessionSummary(summary);
+      },
+      // Option A: end-of-stream ASR + India scam analysis result arrives here.
+      // The server buffers all PCM, runs Whisper when the session ends, then pushes
+      // a "semantic" WebSocket message before closing. We reuse the same SemanticResponse
+      // state that the file-upload path and periodic (Option B) timer write to, so the
+      // SemanticAnalysisCard renders identically regardless of which path produced it.
+      onSemantic: (result) => {
+        setSemanticData(result);
+        if (result.level && result.level !== 'none') {
+          showToast(`Semantic analysis: ${result.level} request risk`, 'warn');
+        } else if (result.level === 'none') {
+          showToast('Semantic analysis complete — no coercive patterns detected', 'info');
+        }
       },
       onError: (err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -469,7 +525,11 @@ export const LiveProtectionPage: React.FC = () => {
 
       {/* ─── REQUEST RISK & PROTECTED ACTION ───────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <SemanticAnalysisCard onAnalysisResult={(res) => setSemanticData(res)} />
+        <SemanticAnalysisCard
+          onAnalysisResult={(res) => setSemanticData(res)}
+          externalResult={semanticData}
+          liveSession={isMicActive}
+        />
         <DecisionActionsBar
           currentBand={currentBand}
           onRequestChallenge={() => setChallengeModalOpen(true)}

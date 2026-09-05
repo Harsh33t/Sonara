@@ -3,7 +3,7 @@ import { api } from '../../lib/api';
 import { GlassButton } from '../buttons/GlassButton';
 import { SignalBadge } from '../feedback/SignalBadge';
 import { SemanticResponse } from '../../types/sonara';
-import { FileText, Search, AlertCircle, CheckCircle2, ShieldAlert, BookOpen } from 'lucide-react';
+import { FileText, Search, AlertCircle, CheckCircle2, ShieldAlert, BookOpen, Mic } from 'lucide-react';
 import { useApp } from '../../app/providers';
 
 /**
@@ -29,17 +29,27 @@ const AXIS_LABELS: Record<string, string> = {
 
 export interface SemanticAnalysisCardProps {
   onAnalysisResult?: (result: SemanticResponse) => void;
+  /** Result pushed from the live WebSocket or periodic scorer — rendered immediately. */
+  externalResult?: SemanticResponse | null;
+  /** True while the mic stream is active — shows a live-pending indicator. */
+  liveSession?: boolean;
   className?: string;
 }
 
 export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
   onAnalysisResult,
+  externalResult,
+  liveSession = false,
   className = '',
 }) => {
   const { showToast } = useApp();
   const [transcript, setTranscript] = useState('');
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<SemanticResponse | null>(null);
+  const [internalResult, setInternalResult] = useState<SemanticResponse | null>(null);
+
+  // External result (from WebSocket Option A or periodic Option B) takes precedence over
+  // anything typed manually so the card always shows the most recent live data.
+  const result = externalResult ?? internalResult;
 
   const handleRunAnalysis = async () => {
     const text = transcript.trim();
@@ -51,7 +61,7 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
     try {
       setLoading(true);
       const res = await api.analyzeSemantic(text);
-      setResult(res);
+      setInternalResult(res);
       onAnalysisResult?.(res);
       showToast(`Request assessment complete: ${res.level}`, 'info');
     } catch (err: unknown) {
@@ -79,7 +89,15 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
             </p>
           </div>
         </div>
-        {result && <SignalBadge type="semantic" value={result.level} />}
+        <div className="flex items-center gap-2">
+          {liveSession && !result && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] font-mono">
+              <Mic className="w-3 h-3 animate-pulse text-[var(--signal-coral)]" />
+              Transcribing on stop
+            </span>
+          )}
+          {result && <SignalBadge type="semantic" value={result.level} />}
+        </div>
       </div>
 
       {/* Input */}

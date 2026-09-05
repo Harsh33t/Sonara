@@ -1,9 +1,11 @@
-import { ChunkResult, SessionSummary } from '../types/sonara';
+import { ChunkResult, SemanticResponse, SessionSummary } from '../types/sonara';
 
 export interface StreamCallbacks {
   onReady?: (meta: Record<string, unknown>) => void;
   onChunk?: (chunk: ChunkResult) => void;
   onSummary?: (summary: SessionSummary) => void;
+  /** Fired when the end-of-stream ASR + India scam analysis completes (Option A). */
+  onSemantic?: (result: SemanticResponse) => void;
   onError?: (error: Error | string) => void;
   onClose?: () => void;
 }
@@ -18,6 +20,10 @@ export class AudioStreamClient {
   private isStreaming = false;
   private isStopping = false;
 
+  // Option B: secondary MediaRecorder on the same stream for periodic WAV blobs.
+  private periodicRecorder: MediaRecorder | null = null;
+  private periodicChunks: BlobPart[] = [];
+
   constructor(callbacks: StreamCallbacks) {
     this.callbacks = callbacks;
   }
@@ -28,6 +34,26 @@ export class AudioStreamClient {
 
   public getAnalyser(): AnalyserNode | null {
     return this.analyser;
+  }
+
+  /**
+   * Capture the last N seconds of audio as a Blob for periodic semantic scoring.
+   * Restarts the internal MediaRecorder so the next call captures the next slice.
+   * Returns null if no data is available or if recording is not active.
+   */
+  public capturePeriodicBlob(): Promise<Blob | null> {
+    return new Promise((resolve) => {
+      if (!this.periodicRecorder || this.periodicRecorder.state === 'inactive') {
+        resolve(null);
+        return;
+      }
+      const chunks = this.periodicChunks.splice(0); // take accumulated chunks
+      if (chunks.length === 0) {
+        resolve(null);
+        return;
+      }
+      resolve(new Blob(chunks, { type: this.periodicRecorder.mimeType || 'audio/webm' }));
+    });
   }
 
   public async start(): Promise<void> {
@@ -62,6 +88,7 @@ export class AudioStreamClient {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify({ type: 'config', sample_rate: sampleRate }));
         this.attachAudioGraph();
+        this.startPeriodicRecorder();
       }
     };
 
@@ -74,6 +101,9 @@ export class AudioStreamClient {
           this.callbacks.onChunk?.(data as ChunkResult);
         } else if (data.status === 'summary') {
           this.callbacks.onSummary?.(data as SessionSummary);
+        } else if (data.status === 'semantic') {
+          // Option A: end-of-stream India scam analysis result
+          this.callbacks.onSemantic?.(data as SemanticResponse);
         } else if (data.status === 'model_not_trained' || data.status === 'error') {
           this.callbacks.onError?.(data.detail || data.status);
         }
@@ -121,11 +151,42 @@ export class AudioStreamClient {
     mute.connect(this.audioCtx.destination);
   }
 
+  /** Start a secondary MediaRecorder on the same stream for periodic blob capture (Option B). */
+  private startPeriodicRecorder(): void {
+    if (!this.mediaStream) return;
+
+    // Pick the best supported format for audio-only recording
+    const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', ''].find(
+      (m) => !m || MediaRecorder.isTypeSupported(m)
+    ) ?? '';
+
+    try {
+      this.periodicRecorder = new MediaRecorder(this.mediaStream, mimeType ? { mimeType } : {});
+      this.periodicChunks = [];
+      this.periodicRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) this.periodicChunks.push(e.data);
+      };
+      this.periodicRecorder.start(1000); // collect a datachunk every second
+    } catch {
+      // MediaRecorder is best-effort for Option B; acoustic streaming continues unaffected
+      this.periodicRecorder = null;
+    }
+  }
+
   public stop(): void {
     if (this.isStopping && !this.isStreaming && !this.ws) return;
 
     this.isStopping = true;
     this.isStreaming = false;
+
+    // Stop the periodic recorder for Option B
+    if (this.periodicRecorder && this.periodicRecorder.state !== 'inactive') {
+      try {
+        this.periodicRecorder.stop();
+      } catch {}
+      this.periodicRecorder = null;
+      this.periodicChunks = [];
+    }
 
     if (this.analyser) {
       try {
@@ -155,11 +216,8 @@ export class AudioStreamClient {
       const socket = this.ws;
       this.ws = null;
 
-      // Unbind handlers so closing doesn't trigger spurious onError
-      socket.onerror = null;
-      socket.onclose = null;
-      socket.onmessage = null;
-
+      // Send "end" BEFORE unbinding onmessage so the server's semantic response
+      // (Option A) can still be delivered to the page via the existing handler.
       if (socket.readyState === WebSocket.OPEN) {
         try {
           socket.send(JSON.stringify({ type: 'end' }));
@@ -168,9 +226,26 @@ export class AudioStreamClient {
         }
       }
 
-      try {
-        socket.close();
-      } catch {}
+      // Give the server a short window to push the semantic message back.
+      // After that, close regardless.
+      const closeSocket = () => {
+        socket.onerror = null;
+        socket.onclose = null;
+        socket.onmessage = null;
+        try {
+          socket.close();
+        } catch {}
+      };
+
+      // If the socket closes naturally (server sends close frame after semantic), clean up.
+      const origOnClose = socket.onclose;
+      socket.onclose = () => {
+        origOnClose?.(new CloseEvent('close'));
+        closeSocket();
+      };
+
+      // Fallback: close after 8 s in case ASR takes time on a long call.
+      setTimeout(closeSocket, 8000);
     }
   }
 }
