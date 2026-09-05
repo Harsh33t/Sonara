@@ -4,6 +4,7 @@ import { LiveProtectionPage } from '../pages/LiveProtectionPage';
 import { CallHistoryPage } from '../pages/CallHistoryPage';
 import { EvidenceReportPage } from '../pages/EvidenceReportPage';
 import { SettingsPage } from '../pages/SettingsPage';
+import { CallDemoPage } from '../pages/CallDemoPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 export const router = createBrowserRouter([
@@ -18,6 +19,10 @@ export const router = createBrowserRouter([
       {
         path: 'live',
         element: <LiveProtectionPage />,
+      },
+      {
+        path: 'call',
+        element: <CallDemoPage />,
       },
       {
         path: 'history',

@@ -24,8 +24,8 @@ export const AppShell: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-ground text-text-primary flex flex-col antialiased relative overflow-x-hidden">
-      {/* ─── Exact React Bits Prism Background Atmosphere ─── */}
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col antialiased relative overflow-x-hidden selection:bg-[var(--accent-blue)] selection:text-white">
+      {/* ─── Exact React Bits Prism Background Atmosphere (Both Modes) ─── */}
       <div className="fixed inset-0 w-full h-full pointer-events-none z-0 overflow-hidden">
         <Prism
           animationType="rotate"

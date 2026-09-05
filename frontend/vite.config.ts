@@ -37,7 +37,7 @@ export default defineConfig({
         target: 'http://127.0.0.1:8100',
         changeOrigin: true,
       },
-      '/call': {
+      '^/call/.*/report': {
         target: 'http://127.0.0.1:8100',
         changeOrigin: true,
       },
@@ -46,6 +46,10 @@ export default defineConfig({
         changeOrigin: true,
       },
       '/semantic': {
+        target: 'http://127.0.0.1:8100',
+        changeOrigin: true,
+      },
+      '/net': {
         target: 'http://127.0.0.1:8100',
         changeOrigin: true,
       },

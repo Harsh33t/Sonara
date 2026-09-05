@@ -1,6 +1,5 @@
 import React from 'react';
-import { Mic, UserX, FileText } from 'lucide-react';
-import { SignalBadge } from '../feedback/SignalBadge';
+import { Mic, Fingerprint, ShieldAlert } from 'lucide-react';
 import { formatProbability, formatSeconds } from '../../lib/formatters';
 import { ChunkResult, SemanticResponse } from '../../types/kavach';
 import { BorderGlow } from '../ui/BorderGlow';
@@ -23,132 +22,198 @@ export const SignalOverviewGrid: React.FC<SignalOverviewGridProps> = ({
   className = '',
 }) => {
   const currentRisk = lastChunk?.smoothed ?? null;
-  const currentBand = lastChunk?.band ?? 'unscored';
+  const isSpoofHigh = (currentRisk ?? 0) >= 0.7;
+  const isSpoofElevated = (currentRisk ?? 0) >= 0.5 && (currentRisk ?? 0) < 0.7;
+
+  const semanticLevel = semanticData?.level || 'none';
+  const isSemanticHigh = semanticLevel === 'high';
+  const isSemanticElevated = semanticLevel === 'elevated';
 
   return (
     <div className={`grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6 ${className}`}>
-      {/* 1. Voice Artifacts Signal */}
+      {/* ─── Card 1: Acoustic Spoofing Evidence ─────────────────────── */}
       <BorderGlow
         borderRadius={20}
         glowRadius={32}
-        glowIntensity={0.85}
+        glowIntensity={0.75}
         colors={['#0066CC', '#087F91', '#287A4D']}
         className="h-full"
       >
-        <div className="p-6 sm:p-7 flex flex-col justify-between h-full">
+        <div className="p-6 sm:p-7 flex flex-col justify-between h-full bg-[var(--bg-surface)] rounded-[20px]">
+          {/* Header */}
           <div>
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <span className="text-xs font-mono text-[var(--text-muted)] uppercase tracking-wider">Acoustic Signal</span>
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <span className="text-[11px] font-mono text-[var(--text-muted)] uppercase tracking-wider">
+                Acoustic Signal
+              </span>
               <div className="w-7 h-7 rounded-lg bg-[var(--accent-blue-subtle)] flex items-center justify-center text-[var(--accent-blue)]">
                 <Mic className="w-3.5 h-3.5" />
               </div>
             </div>
-            <h3 className="font-display font-semibold text-lg text-[var(--text-primary)] tracking-tight">Voice Spoofing Evidence</h3>
-            <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+            <h3 className="font-display font-semibold text-lg text-[var(--text-primary)] tracking-tight">
+              Voice Spoofing Evidence
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed min-h-[32px]">
               Neural feature extraction &amp; calibrated probability over 4-second speech windows.
             </p>
           </div>
 
-          <div className="my-6">
-            <div className="flex items-baseline gap-2">
-              <span className="font-mono text-4xl sm:text-5xl font-semibold tabular-nums text-[var(--text-primary)]">
-                {formatProbability(currentRisk)}
-              </span>
+          {/* Hero Value Block (Symmetric Height & Typography) */}
+          <div className="my-6 space-y-1.5">
+            <div
+              className={`font-mono text-4xl sm:text-5xl font-semibold tabular-nums tracking-tight ${
+                isSpoofHigh
+                  ? 'text-[var(--signal-coral)]'
+                  : isSpoofElevated
+                  ? 'text-[var(--signal-amber)]'
+                  : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {currentRisk !== null ? formatProbability(currentRisk) : '0.0%'}
             </div>
-            <div className="mt-3">
-              <SignalBadge type="band" value={currentBand} />
+            <div className="text-xs text-[var(--text-secondary)] font-medium">
+              {currentRisk === null
+                ? 'Calibrated human baseline'
+                : isSpoofHigh
+                ? 'Verification strongly recommended'
+                : isSpoofElevated
+                ? 'Elevated synthetic markers'
+                : 'Acoustics within bonafide range'}
             </div>
           </div>
 
-          <div className="pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] space-y-1 font-mono">
+          {/* Aligned Key-Value Footer */}
+          <div className="pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] space-y-1.5 font-mono">
             <div className="flex justify-between">
               <span>Peak sustained:</span>
-              <span className="text-[var(--text-secondary)] tabular-nums">{formatProbability(peakRisk)}</span>
+              <span className="text-[var(--text-primary)] font-semibold tabular-nums">
+                {peakRisk != null ? formatProbability(peakRisk) : '0.0%'}
+              </span>
             </div>
             <div className="flex justify-between">
               <span>Speech analysed:</span>
               <span className="text-[var(--text-secondary)] tabular-nums">
-                {formatSeconds(speechDuration)} ({windowCount ?? 0} windows)
+                {formatSeconds(speechDuration ?? 0)} ({windowCount ?? 0} windows)
               </span>
             </div>
           </div>
         </div>
       </BorderGlow>
 
-      {/* 2. Identity Consistency Signal (Honest Unavailable State) */}
+      {/* ─── Card 2: Identity Consistency ───────────────────────────── */}
       <BorderGlow
         borderRadius={20}
         glowRadius={32}
         glowIntensity={0.65}
         colors={['#515154', '#86868B', '#A7B0BA']}
-        className="h-full opacity-95"
+        className="h-full"
       >
-        <div className="p-6 sm:p-7 flex flex-col justify-between h-full">
+        <div className="p-6 sm:p-7 flex flex-col justify-between h-full bg-[var(--bg-surface)] rounded-[20px]">
+          {/* Header */}
           <div>
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <span className="text-xs font-mono text-[var(--text-muted)] uppercase tracking-wider">Biometric Match</span>
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <span className="text-[11px] font-mono text-[var(--text-muted)] uppercase tracking-wider">
+                Biometric Match
+              </span>
               <div className="w-7 h-7 rounded-lg bg-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)]">
-                <UserX className="w-3.5 h-3.5" />
+                <Fingerprint className="w-3.5 h-3.5" />
               </div>
             </div>
-            <h3 className="font-display font-semibold text-lg text-[var(--text-primary)] tracking-tight">Identity Consistency</h3>
-            <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
-              Biometric verification against registered caller voiceprint.
+            <h3 className="font-display font-semibold text-lg text-[var(--text-primary)] tracking-tight">
+              Identity Consistency
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed min-h-[32px]">
+              Continuous biometric verification against registered caller voiceprint.
             </p>
           </div>
 
-          <div className="my-6 space-y-2">
-            <div className="text-base font-medium text-[var(--text-muted)]">No Enrolled Voiceprint</div>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-mono bg-[var(--border-subtle)] text-[var(--text-muted)] border border-[var(--border-hairline)] uppercase tracking-wider">
-              Enrollment unavailable
-            </span>
+          {/* Hero Value Block (Symmetric Height & Typography) */}
+          <div className="my-6 space-y-1.5">
+            <div className="font-mono text-4xl sm:text-5xl font-semibold tracking-tight text-[var(--text-muted)]">
+              Unenrolled
+            </div>
+            <div className="text-xs text-[var(--text-secondary)] font-medium">
+              Caller not registered in biometric vault
+            </div>
           </div>
 
-          <div className="pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] leading-relaxed">
-            Caller is not enrolled in the biometric registry. This is not a match and not a mismatch.
+          {/* Aligned Key-Value Footer */}
+          <div className="pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] space-y-1.5 font-mono">
+            <div className="flex justify-between">
+              <span>Voiceprint match:</span>
+              <span className="text-[var(--text-secondary)]">Unavailable</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Biometric passband:</span>
+              <span className="text-[var(--text-secondary)]">Passive inspection</span>
+            </div>
           </div>
         </div>
       </BorderGlow>
 
-      {/* 3. Request Analysis Signal (Semantic & Social Engineering) */}
+      {/* ─── Card 3: Request Intent & Social Engineering ────────────── */}
       <BorderGlow
         borderRadius={20}
         glowRadius={32}
-        glowIntensity={0.85}
+        glowIntensity={0.75}
         colors={['#A76700', '#B53D35', '#087F91']}
         className="h-full"
       >
-        <div className="p-6 sm:p-7 flex flex-col justify-between h-full">
+        <div className="p-6 sm:p-7 flex flex-col justify-between h-full bg-[var(--bg-surface)] rounded-[20px]">
+          {/* Header */}
           <div>
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <span className="text-xs font-mono text-[var(--text-muted)] uppercase tracking-wider">Intent &amp; Urgency</span>
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <span className="text-[11px] font-mono text-[var(--text-muted)] uppercase tracking-wider">
+                Intent &amp; Coercion
+              </span>
               <div className="w-7 h-7 rounded-lg bg-[var(--badge-amber-bg)] flex items-center justify-center text-[var(--signal-amber)]">
-                <FileText className="w-3.5 h-3.5" />
+                <ShieldAlert className="w-3.5 h-3.5" />
               </div>
             </div>
-            <h3 className="font-display font-semibold text-lg text-[var(--text-primary)] tracking-tight">Request Risk Analysis</h3>
-            <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
-              Linguistic markers for coercion, wire pressure, and credential requests.
+            <h3 className="font-display font-semibold text-lg text-[var(--text-primary)] tracking-tight">
+              Request Risk Analysis
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed min-h-[32px]">
+              Linguistic analysis for coercion, wire pressure, and credential interception.
             </p>
           </div>
 
-          <div className="my-6">
-            <div className="text-xl font-semibold text-[var(--text-primary)] capitalize tracking-tight">
-              {semanticData?.level ? `${semanticData.level} Request Risk` : 'No Transcript Analysed'}
+          {/* Hero Value Block (Symmetric Height & Typography) */}
+          <div className="my-6 space-y-1.5">
+            <div
+              className={`font-mono text-4xl sm:text-5xl font-semibold tracking-tight capitalize ${
+                isSemanticHigh
+                  ? 'text-[var(--signal-coral)]'
+                  : isSemanticElevated
+                  ? 'text-[var(--signal-amber)]'
+                  : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {semanticLevel === 'none' ? 'Normal' : semanticLevel}
             </div>
-            <div className="mt-3">
-              <SignalBadge type="semantic" value={semanticData?.level ?? null} />
+            <div className="text-xs text-[var(--text-secondary)] font-medium">
+              {semanticLevel === 'none'
+                ? 'No coercive language observed'
+                : `${semanticLevel} social engineering risk`}
             </div>
           </div>
 
-          <div className="pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] leading-relaxed">
-            {semanticData?.patterns?.families?.length ? (
-              <span className="text-[var(--signal-amber)] font-mono text-xs">
-                Markers: {semanticData.patterns.families.join(', ')}
+          {/* Aligned Key-Value Footer */}
+          <div className="pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] space-y-1.5 font-mono">
+            <div className="flex justify-between">
+              <span>Intent severity:</span>
+              <span className="text-[var(--text-primary)] font-semibold capitalize">
+                {semanticLevel}
               </span>
-            ) : (
-              <span>Describes caller request intent; does not assess acoustic synthesis.</span>
-            )}
+            </div>
+            <div className="flex justify-between">
+              <span>Flagged families:</span>
+              <span className="text-[var(--text-secondary)] truncate max-w-[160px]">
+                {semanticData?.patterns?.families?.length
+                  ? semanticData.patterns.families.join(', ')
+                  : '0 families flagged'}
+              </span>
+            </div>
           </div>
         </div>
       </BorderGlow>

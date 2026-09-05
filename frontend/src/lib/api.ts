@@ -91,4 +91,8 @@ export const api = {
       body: formData,
     });
   },
+
+  async getNetworkAddresses(): Promise<{ status: string; addresses: string[] }> {
+    return request<{ status: string; addresses: string[] }>('/net');
+  },
 };
