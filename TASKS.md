@@ -47,10 +47,19 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
       `build_augmentation_pool` → `DatasetConfig` → `TrainConfig`; the default is
       byte-identical (pool fingerprints unchanged for all three seeds), so no cache or
       checkpoint is invalidated.
-- [~] **Retrain RUNNING (2026-09-04).** `codec_wideband`, epoch 0 val EER 3.06%, cache
-      built, 2.21 GB VRAM. Control arm `codec_narrowband_control` queued after it — the
-      existing `codec_augmented` checkpoint predates fd37e40's augmentation change and
-      cannot be the control.
+- [x] **DONE — and it worked.** `codec_wideband` cuts In-the-Wild EER from **25.44% to
+      15.44%** [15.01-15.82], min-tDCF 0.7166 -> 0.4177, on 31,779 clips from a corpus
+      it never trained on. The control arm `codec_narrowband_control` reaches only
+      24.32%, so the gain belongs to the wideband presets and not to fd37e40's
+      augmentation recipe. Zero speaker and zero path overlap between the corpora.
+      It also fixes the live false positive: 0.749 -> 0.574 against a 0.70 threshold.
+- [x] **Serving defaults now point at `codec_wideband` + `chunk_clean_wideband`.**
+      Note `trainingfurther` sets them to `modern_phone` + `chunk_fused_telephony` and
+      git merges that with no conflict — see the merge note below. Needs a human call.
+- [~] **`codec_all` arm running** — adds MP3/AAC/Ogg on top. Prediction recorded in the
+      config before the run: its 16-slot pool draws `opus_wb` once against five in
+      codec_wideband's eight, so if the gain was wideband Opus specifically rather than
+      codec variety, most of it should come back.
 - [ ] **Rebuild the eval caches before `scripts/evaluate.py`** — all three are stale
       against current fingerprints and the harness hard-errors rather than rebuilding.
       Use a fresh `--cache-root`.
