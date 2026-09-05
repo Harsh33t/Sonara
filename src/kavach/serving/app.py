@@ -38,6 +38,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.websockets import WebSocketState
 
 from kavach.audio.io import TARGET_SR, load_audio
 from kavach.challenge.prompts import new_challenge
@@ -130,6 +131,42 @@ ROOM_NAME_REGEX = re.compile(r"^[a-zA-Z0-9_\-]{3,32}$")
 MAX_ACTIVE_ROOMS = 50
 MAX_SIGNALING_MSG_LEN = 65536  # 64 KB
 ROOMS: dict[str, list] = {}
+
+# Setup only. `restart` asks the offering peer to regather ICE, which the answering peer
+# cannot do for itself; `ping` is answered here and never relayed.
+RELAYED_SIGNAL_TYPES = frozenset({"offer", "answer", "ice", "bye", "restart"})
+
+
+def _prune_dead_peers(peers: list) -> list:
+    """Drop sockets whose client is already gone.
+
+    A killed tab, a slept laptop, or a phone moving from wifi to mobile data leaves a
+    socket the server still counts as a peer. Two of those and the room is full forever:
+    the next real caller is refused from a room with nobody in it, and the only fix is
+    restarting the server or waiting out a ping timeout. Starlette already tracks the
+    transport state, so checking costs nothing and has to happen before the capacity test
+    rather than after it.
+    """
+    alive = [peer for peer in peers if peer.client_state == WebSocketState.CONNECTED]
+    if len(alive) != len(peers):
+        peers[:] = alive
+    return peers
+
+
+async def _relay(peers: list, sender, message: str) -> None:
+    """Pass a frame to the other peer, and forget a peer that cannot take it.
+
+    Without the guard, one dead socket raises here and unwinds the *sender's* handler -
+    so the peer that was still fine gets disconnected because the other one left badly.
+    """
+    for other in list(peers):
+        if other is sender:
+            continue
+        try:
+            await other.send_text(message)
+        except Exception:
+            if other in peers:
+                peers.remove(other)
 
 # Calls the console remembers. Features and scores only - see store.py for what
 # is deliberately dropped and why.
@@ -684,6 +721,12 @@ async def signalling(ws: WebSocket, room: str) -> None:
         await ws.close(code=1008)
         return
 
+    # Sweep abandoned sockets out of every room first, so a room held open by a peer
+    # that is already gone counts against neither its own capacity nor the server's.
+    for name, existing in list(ROOMS.items()):
+        if not _prune_dead_peers(existing):
+            ROOMS.pop(name, None)
+
     if room not in ROOMS and len(ROOMS) >= MAX_ACTIVE_ROOMS:
         await ws.accept()
         await ws.send_json(
@@ -693,7 +736,7 @@ async def signalling(ws: WebSocket, room: str) -> None:
         return
 
     await ws.accept()
-    peers = ROOMS.setdefault(room, [])
+    peers = _prune_dead_peers(ROOMS.setdefault(room, []))
     if len(peers) >= 2:
         await ws.send_json({"type": "full", "detail": f"Room {room!r} already has two peers"})
         await ws.close()
@@ -704,7 +747,8 @@ async def signalling(ws: WebSocket, room: str) -> None:
         {"type": "joined", "room": room, "peers": len(peers), "initiator": len(peers) == 2}
     )
     if len(peers) == 2:
-        await peers[0].send_json({"type": "peer-joined", "peers": 2})
+        with contextlib.suppress(Exception):
+            await peers[0].send_json({"type": "peer-joined", "peers": 2})
 
     try:
         while True:
@@ -714,20 +758,28 @@ async def signalling(ws: WebSocket, room: str) -> None:
             # Validate JSON schema
             try:
                 parsed = json.loads(message)
-                if not isinstance(parsed, dict) or parsed.get("type") not in {"offer", "answer", "ice", "bye"}:
-                    continue
             except Exception:
                 continue
+            if not isinstance(parsed, dict):
+                continue
 
-            for other in peers:
-                if other is not ws:
-                    await other.send_text(message)
+            kind = parsed.get("type")
+            # Answered here, never relayed: it exists so a client can prove the socket is
+            # still two-way before it trusts the room it is sitting in.
+            if kind == "ping":
+                await ws.send_json({"type": "pong"})
+                continue
+            if kind not in RELAYED_SIGNAL_TYPES:
+                continue
+
+            await _relay(peers, ws, message)
     except WebSocketDisconnect:
         pass
     finally:
         if ws in peers:
             peers.remove(ws)
-        for other in peers:
+        _prune_dead_peers(peers)
+        for other in list(peers):
             with contextlib.suppress(Exception):
                 await other.send_json({"type": "peer-left"})
         if not peers:
