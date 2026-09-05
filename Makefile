@@ -28,7 +28,7 @@ train:
 	$(UV) run python scripts/train.py $(ARGS)
 
 serve:
-	$(UV) run uvicorn kavach.serving.app:app --host 0.0.0.0 --port 8000 --reload
+	$(UV) run uvicorn kavach.serving.app:app --host 0.0.0.0 --port 8100 --reload
 
 demo-degrade:
 	$(UV) run python scripts/demo_degrade.py $(ARGS)
