@@ -103,7 +103,9 @@ class StreamingSession:
         self.hop_s = hop_s
         self.dwell = dwell
 
-        self.chunker = StreamChunker(sample_rate, window_s, hop_s)
+        self.chunker = StreamChunker(
+            sample_rate, window_s, hop_s, warmup_emit=True, min_warmup_s=1.0
+        )
         self.aggregator = EmaRiskAggregator(
             half_life_s=half_life_s, threshold=threshold, dwell_updates=dwell
         )

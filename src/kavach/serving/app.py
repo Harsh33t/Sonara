@@ -62,8 +62,8 @@ STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": No
 # +5.5. A term worth a twentieth of the decision whose direction is not stable across
 # fits is fitting noise, and it made ECE slightly worse. Serving the simpler calibrator is
 # the measured choice, not a fallback.
-DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
-DEFAULT_CALIBRATOR = "chunk_clean"
+DEFAULT_CHECKPOINT = "models_store/modern_phone/best.pt"
+DEFAULT_CALIBRATOR = "chunk_fused_telephony"
 
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
