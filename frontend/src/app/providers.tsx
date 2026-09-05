@@ -147,7 +147,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               </div>
               <button
                 onClick={() => removeToast(toast.id)}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors p-0.5 -mr-1 -mt-1 rounded"
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors p-1 -mr-1 -mt-1 rounded-full hover:bg-white/10"
                 aria-label="Dismiss notification"
               >
                 <X className="w-3.5 h-3.5" />

@@ -34,7 +34,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           <p style={{ opacity: 0.8 }}>{this.state.error?.message || 'An unexpected UI error occurred.'}</p>
           <button
             onClick={() => window.location.reload()}
-            style={{ marginTop: '1rem', padding: '0.5rem 1rem', borderRadius: '0.375rem', background: '#0066CC', color: '#fff', border: 'none', cursor: 'pointer' }}
+            style={{ marginTop: '1rem', padding: '0.65rem 1.6rem', borderRadius: '9999px', background: '#0066CC', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 500 }}
           >
             Refresh Page
           </button>

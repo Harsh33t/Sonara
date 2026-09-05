@@ -281,10 +281,11 @@ export const LiveProtectionPage: React.FC = () => {
 
                   <label
                     htmlFor="hero-file-input"
-                    className="glass-btn-secondary inline-flex items-center justify-center gap-2 px-7 py-3.5 text-[15px] font-medium tracking-tight rounded-full cursor-pointer select-none active:scale-[0.97]"
+                    className="relative overflow-hidden glass-btn-secondary inline-flex items-center justify-center gap-2 px-7 py-3.5 text-[15px] font-medium tracking-tight rounded-full cursor-pointer select-none active:scale-[0.97]"
                   >
-                    <UploadCloud className="w-4 h-4 text-[var(--accent-blue)]" />
-                    <span>Analyze audio file</span>
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent rounded-t-full" />
+                    <UploadCloud className="w-4 h-4 text-[var(--accent-blue)] relative z-10" />
+                    <span className="relative z-10">Analyze audio file</span>
                     <input
                       ref={fileInputRef}
                       id="hero-file-input"

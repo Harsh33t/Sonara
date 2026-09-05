@@ -78,7 +78,7 @@ export const WaveformHeatmapScrubber: React.FC<WaveformHeatmapScrubberProps> = (
               setIsPlaying(!isPlaying);
               sound.playHapticTick();
             }}
-            className="w-10 h-10 rounded-2xl glass-btn-primary flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+            className="w-10 h-10 rounded-full glass-btn-primary flex items-center justify-center cursor-pointer transition-transform active:scale-95 shadow-md"
             aria-label={isPlaying ? 'Pause timeline playback' : 'Play timeline playback'}
           >
             {isPlaying ? <Pause className="w-4 h-4 text-white" /> : <Play className="w-4 h-4 text-white ml-0.5" />}

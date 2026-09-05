@@ -22,7 +22,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
   children,
   variant = 'primary',
   size = 'md',
-  rounded = 'lg',
+  rounded = 'full',
   loading = false,
   icon,
   active = false,
@@ -48,27 +48,18 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
     [onPointerMove]
   );
 
-  // Size styles
+  // Size styles tailored for Apple capsule pill proportions
   const sizeClasses = {
-    sm: 'px-3 py-1.5 text-xs gap-1.5 min-h-[30px]',
-    md: 'px-4 py-2 text-[13.5px] gap-2 min-h-[38px]',
-    lg: 'px-6 py-2.5 text-[14.5px] gap-2.5 min-h-[44px]',
+    sm: 'px-4 py-1.5 text-xs gap-1.5 min-h-[32px]',
+    md: 'px-5 py-2.5 text-[13.5px] gap-2 min-h-[40px]',
+    lg: 'px-7 py-3 text-[15px] gap-2.5 min-h-[46px]',
   }[size];
 
-  // Proportions / Rounded corners: Palantir & Apple Workstation standard (8px-10px radius)
-  const effectiveRounded =
-    rounded === 'default'
-      ? (variant === 'filter' ? 'md' : 'lg')
-      : rounded;
-
+  // Proportions / Rounded corners: Universal Apple Hero Capsule Pill Standard
   const radiusClasses =
     variant === 'icon'
-      ? 'rounded-lg w-8 h-8 p-0 flex items-center justify-center min-h-[32px]'
-      : effectiveRounded === 'md'
-      ? 'rounded-md'
-      : effectiveRounded === 'xl'
-      ? 'rounded-xl'
-      : 'rounded-lg';
+      ? 'rounded-full w-9 h-9 p-0 flex items-center justify-center min-h-[36px]'
+      : 'rounded-full';
 
   // Variant material treatments
   const variantClasses = {
@@ -93,9 +84,9 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
     <button
       ref={buttonRef}
       onPointerMove={handlePointerMove}
-      className={`relative overflow-hidden inline-flex items-center justify-center select-none cursor-pointer disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed outline-none transition-all duration-150 ${radiusClasses} ${
+      className={`relative overflow-hidden inline-flex items-center justify-center select-none cursor-pointer disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed outline-none transition-all duration-200 rounded-full ${
         variant !== 'icon' && variant !== 'filter' ? sizeClasses : ''
-      } ${variantClasses} ${className}`}
+      } ${variantClasses} ${radiusClasses} ${className}`}
       disabled={disabled || loading}
       {...props}
     >
@@ -105,9 +96,15 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
         aria-hidden="true"
       />
 
+      {/* Top Specular Capsule Highlight Sheen (Apple Hero style) */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent rounded-t-full"
+        aria-hidden="true"
+      />
+
       {loading ? (
         <svg
-          className="animate-spin -ml-0.5 mr-2 h-4 w-4 text-current flex-shrink-0"
+          className="animate-spin -ml-0.5 mr-2 h-4 w-4 text-current flex-shrink-0 relative z-10"
           xmlns="http://www.w3.org/2000/svg"
           fill="none"
           viewBox="0 0 24 24"
@@ -121,7 +118,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
           ></path>
         </svg>
       ) : icon ? (
-        <span className="flex-shrink-0 flex items-center justify-center" aria-hidden="true">
+        <span className="flex-shrink-0 flex items-center justify-center relative z-10" aria-hidden="true">
           {icon}
         </span>
       ) : null}

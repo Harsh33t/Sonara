@@ -34,7 +34,7 @@ export const EngineBanner: React.FC = () => {
         </div>
         <button
           onClick={refreshHealth}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-coral-urgent/20 hover:bg-coral-urgent/30 text-text-primary text-xs transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-coral-urgent/20 hover:bg-coral-urgent/30 text-text-primary text-xs transition-colors cursor-pointer"
         >
           <RefreshCw className="w-3 h-3" />
           <span>Retry</span>

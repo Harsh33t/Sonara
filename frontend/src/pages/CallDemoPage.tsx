@@ -383,7 +383,7 @@ export const CallDemoPage: React.FC = () => {
                         setSelectedAddress(addr);
                         sound.playHapticTick();
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-all cursor-pointer ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-mono transition-all cursor-pointer ${
                         selectedAddress === addr
                           ? 'bg-[var(--accent-blue)] text-white shadow-sm font-semibold'
                           : 'bg-[var(--btn-secondary-bg)] border border-[var(--btn-secondary-border)] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]'

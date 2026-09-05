@@ -150,10 +150,10 @@ export const PresentationConsolePage: React.FC = () => {
           </div>
 
           {/* Channel Selector Toggle */}
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
+          <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
             <button
               onClick={() => handleChannelSwitch('clean')}
-              className={`px-3 py-1 rounded-[6px] text-xs font-mono font-medium transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-medium transition-all cursor-pointer ${
                 isClean
                   ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] shadow-xs border border-[var(--border-hairline)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'
@@ -163,7 +163,7 @@ export const PresentationConsolePage: React.FC = () => {
             </button>
             <button
               onClick={() => handleChannelSwitch('codec_unseen')}
-              className={`px-3 py-1 rounded-[6px] text-xs font-mono font-medium transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-mono font-medium transition-all cursor-pointer ${
                 !isClean
                   ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] shadow-xs border border-[var(--border-hairline)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'

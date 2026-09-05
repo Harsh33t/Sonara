@@ -195,7 +195,6 @@ export const OperatorConsolePage: React.FC = () => {
             <GlassButton
               variant="secondary"
               size="sm"
-              rounded="md"
               icon={<RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />}
               onClick={() => loadCalls(true)}
               title="Refresh Inbound Queue"
@@ -733,10 +732,9 @@ export const OperatorConsolePage: React.FC = () => {
                   <GlassButton
                     variant="primary"
                     size="lg"
-                    rounded="lg"
                     onClick={handleRequestVerification}
                     icon={<UserCheck className="w-4 h-4" />}
-                    className="px-6 py-2.5 text-sm font-semibold tracking-tight shadow-md cursor-pointer"
+                    className="px-7 py-3 text-sm font-semibold tracking-tight shadow-md cursor-pointer"
                   >
                     {isHighRisk ? 'Dispatch Live Biometric Challenge' : 'Dispatch Diagnostic Challenge'}
                   </GlassButton>
@@ -744,10 +742,9 @@ export const OperatorConsolePage: React.FC = () => {
                   <GlassButton
                     variant="secondary"
                     size="lg"
-                    rounded="lg"
                     onClick={handleProceedTransfer}
                     icon={<ArrowUpRight className="w-4 h-4" />}
-                    className="px-5 py-2.5 text-sm font-medium tracking-tight cursor-pointer"
+                    className="px-6 py-3 text-sm font-medium tracking-tight cursor-pointer"
                   >
                     {isHighRisk ? 'Authorize Transfer (Supervisor Override)' : 'Log Clearance Note'}
                   </GlassButton>

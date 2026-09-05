@@ -97,7 +97,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
             <button
               onClick={onOpenCommandPalette}
               title="Open Command Palette (Cmd + K / Ctrl + K)"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium glass-btn-secondary text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer select-none transition-all border border-[var(--border-hairline)] active:scale-[0.97]"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium glass-btn-secondary text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer select-none transition-all border border-[var(--border-hairline)] active:scale-[0.97]"
             >
               <Command className="w-3.5 h-3.5 text-[var(--accent-blue)]" />
               <span className="font-mono text-[11px] text-[var(--text-secondary)]">⌘K</span>
@@ -110,7 +110,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
             onThemeChange={(newTheme) => setTheme(newTheme)}
             variant="circle"
             duration={450}
-            className="glass-btn-secondary w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-all border border-[var(--border-hairline)] active:scale-[0.97]"
+            className="glass-btn-secondary w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-all border border-[var(--border-hairline)] active:scale-[0.97]"
           />
 
           {/* Mobile Hamburger Toggle */}
