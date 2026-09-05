@@ -8,6 +8,8 @@ training on audio that never went through a phone.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -350,3 +352,39 @@ def test_smartphone_presets(speech_like):
         res = TelephonyDegrader(cfg).process_array(speech_like, SR, seed=42)
         assert res.audio.size > 0
         assert not np.isnan(res.audio).any()
+
+
+def test_every_declared_bitrate_actually_encodes():
+    """A bitrate a codec cannot open is a training crash waiting for the right draw.
+
+    `sample_config` picks uniformly from `spec.bitrates`, so an entry ffmpeg rejects does
+    not fail at import or on the first batch - it fails partway through an epoch, whenever
+    that variant is first drawn for a real utterance. `ogg_vorbis` shipped with 128 kbps
+    listed, which libvorbis refuses to open at 16 kHz mono, and it took down a run.
+
+    Every codec here encodes at TARGET_SR mono, so that is what this checks.
+    """
+    import subprocess
+    import tempfile
+
+    import soundfile as sf
+
+    from kavach.audio.codecs import CODECS, encode_cmd
+
+    tmp = Path(tempfile.mkdtemp())
+    src = tmp / "probe.wav"
+    tone = (0.1 * np.random.default_rng(0).standard_normal(TARGET_SR)).astype(np.float32)
+    sf.write(src, tone, TARGET_SR)
+
+    broken = []
+    for key, spec in CODECS.items():
+        for bitrate in spec.bitrates or (spec.default_bitrate,):
+            if bitrate is None:
+                continue
+            out = tmp / f"{key}_{bitrate}{spec.suffix}"
+            done = subprocess.run(
+                encode_cmd(spec, src, out, bitrate), capture_output=True, check=False
+            )
+            if done.returncode != 0 or not out.exists() or out.stat().st_size == 0:
+                broken.append(f"{key}@{bitrate // 1000}k")
+    assert not broken, f"declared bitrates that will not encode at {TARGET_SR} Hz mono: {broken}"
