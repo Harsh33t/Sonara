@@ -61,6 +61,57 @@ Either way **it belongs in the eval report**, because it is a good finding rathe
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
 
+### codec_wideband trained, and the false positive is gone — attribution still pending
+
+`configs/train_wideband.yaml`, best dev EER **0.49% at epoch 4**, early stopped at 11.
+Calibrator fitted the same way `chunk_clean` was (validation split, clean condition, 4,000
+utterances, 11,067 windows) and saved as **`chunk_clean_wideband.joblib`** — deliberately
+not the default filename, which would have overwritten the calibrator serving loads.
+In-domain it is better on both counts: chunk EER 0.70% against 1.50%, ECE 0.0104 against
+0.0178.
+
+Both checkpoints driven through `StreamingSession` at 48 kHz in 20 ms buffers after a real
+Opus round trip, which is what the browser does. The old model reproduced its earlier
+socket numbers exactly, so the harness measures the same thing.
+
+| condition | genuine worst | false pos | clone median | clones missed |
+|---|---|---|---|---|
+| clean | 0.309 → 0.312 | 0 → 0 | 0.859 → **0.969** | 4/13 → 4/13 |
+| Opus 32k | 0.404 → **0.202** | 0 → 0 | 0.934 → **0.980** | 3/13 → 4/13 |
+| Opus 16k | **0.749 → 0.574** | **1 → 0** | 0.955 → **0.989** | 1/13 → 3/13 |
+
+**The headline is real: a genuine caller on a starved line no longer trips the advisory.**
+0.749 was above the 0.70 threshold; 0.574 is not. That is the item this file has carried as
+"pick this up first".
+
+**Per clip at Opus 16k, which the medians hide.** Every genuine clip improved, all five,
+average -0.21: avi_01 0.179->0.038, avi_02 0.192->0.009, avi_03 0.749->0.574,
+MAR_F_HAPPY 0.583->0.141, PAN_F_HAPPY 0.176->0.048. The Marathi clip was quietly near the
+threshold too and is now nowhere near it. Among clones four nudged up and the six IndicF5
+stayed pinned at 1.000, but **AVI_CLONE_00 collapsed 0.925 -> 0.265** and AVI_CLONE_03 fell
+0.789 -> 0.635; both are newly missed.
+
+The mechanism is coherent rather than random: the new model has learned that wideband Opus
+artifacts are *normal*, having trained on them, so it is less inclined to call anything
+fake. Genuine audio benefits and borderline clones suffer. At Opus 16k the old model makes
+2 errors (1 false positive, 1 miss) and the new one makes 3 (0 false positives, 3 misses).
+Which side of that trade is wanted is a product decision, not a measurement - though note
+CLAUDE.md's stance that the system recommends verification and never rejects, so a false
+positive costs an innocent caller an extra check while a miss lets a scam run.
+
+**The cost is real too and must be quoted with it.** The new model misses more clones -
+11 of 39 clip-conditions against 8 - and the weakest clone at Opus 16k fell from 0.315 to
+0.115. The distribution is more bimodal: most clones score higher, the already-weak ones
+score lower. On 13 clones a change of 1 to 3 misses is well inside noise on a set this
+small, and it should not be quoted as a measured regression until it is seen on a real
+eval set.
+
+**Do not yet attribute any of this to wideband training.** `codec_augmented` was trained
+before fd37e40 changed the augmentation recipe, so this comparison still moves two
+variables. `codec_narrowband_control` is what separates them, and it has not run yet. If
+the control shows the same gains, the credit belongs to fd37e40's DSP augmentation and not
+to the wideband presets, and this section must be rewritten to say so.
+
 ### Every degradation cache in the repo is stale, and one checkpoint is unreproducible
 
 Found while setting up the wideband retrain, 2026-09-04. `fd37e40` added random handset-EQ,
