@@ -61,6 +61,59 @@ Either way **it belongs in the eval report**, because it is a good finding rathe
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
 
+### Integrating the contributors' work, 2026-09-04
+
+Pulled 13 commits (Harsheet, chittransh, Avi). The wideband work from PR #24 is in `main`
+and was built on rather than reverted; `pinOpus` was ported faithfully into the new React
+path in `frontend/src/lib/webrtc.ts`, on both offer and answer.
+
+**The React frontend did not build, and the failure was invisible.** `tsc -b` rejected
+`handleResetSession` passed straight to `onClick` - React supplies the MouseEvent as
+`notify`, truthy, so it behaved correctly at runtime while refusing to compile. `vite build`
+therefore never ran, `frontend/dist` never existed, and `_spa_response` quietly fell back to
+`docs/app.html`, so `/call` served the old page and looked fine. Fixed. **`frontend/dist` is
+gitignored, so `npm install && npm run build` in `frontend/` is a required step** - without
+it you are looking at the old UI and cannot tell.
+
+**Two serving changes had each moved the live score, in opposite directions.** Measured
+through the WebSocket at 48 kHz on every local clip:
+
+| | pre-merge | after merge | after fix |
+|---|---|---|---|
+| genuine worst, no codec | 0.166 | 0.374 | 0.309 |
+| genuine worst, Opus 32k | 0.163 | 0.479 | 0.404 |
+| genuine worst, Opus 16k | 0.538 | 0.830 **FP** | 0.749 **FP** |
+| clone median, no codec | 0.859 | 0.709 | 0.859 |
+| clone median, Opus 32k | 0.923 | 0.825 | 0.934 |
+| clone median, Opus 16k | 0.925 | 0.834 | 0.955 |
+
+- `warmup_emit` zero-pads a partial buffer to a full window, feeding the model 1 s of speech
+  and 3 s of digital silence. Silence reads as bonafide. Genuine did not move at all - the
+  whole effect was missed attacks. `AudioChunk.is_partial` existed but nothing read it.
+  Warmup chunks are still scored and returned so the graph moves from second one, but they
+  no longer reach the aggregator, peak or band. `is_warmup` is separate from `is_partial`
+  because the flush chunk is padded too, and that padding is the last honest look at a call.
+- The VAD energy fallback overrode Silero on **every** window it reported silence - 6, 10 and
+  11 of ~65 on the genuine clips, a 100% override rate. Those are gaps between words. The
+  frozen scores it was written for came from the sample-rate mismatch fixed in the same
+  commit; with the rate correct Silero finds speech in 84-91% of windows. It now waits for
+  four consecutive silent windows before overruling the VAD.
+
+**The remaining false positive is real and was previously masked.** Genuine audio does not
+return to its old numbers and should not: those were flattered by the VAD bug, which
+undercounted the speech clock and made the EMA sluggish. With the clock correct, avi_03
+through 16 kbps Opus reads 0.749 against a 0.70 threshold. This is the same finding the
+section above describes, now un-masked, and the wideband retrain is what addresses it.
+
+**`preset_family: all` no longer means what `train_wideband.yaml` needed.** Once the consumer
+presets (MP3, AAC, Ogg) joined `ALL_PRESETS`, an 8-slot pool drawn from `all` contained no
+`opus_wb` at all. A `wideband` family was added (narrowband plus smartphone/VoLTE) and the
+config uses it, so the comparison against `codec_augmented` still changes one variable. A
+test now reads the config and asserts the pool it actually builds contains wideband - eight
+draws from ten presets guarantees nothing, and seed 20260827 on that family yields none.
+
+437 tests pass, ruff clean, frontend builds.
+
 ### What the live path actually scores, measured 2026-09-02
 
 Two claims from earlier in this session were tested and one of them did not survive.

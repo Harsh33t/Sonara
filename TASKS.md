@@ -56,6 +56,13 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
       Expect a slow first epoch: the cache is keyed by pool fingerprint and must rebuild.
 - [ ] Put it in the eval report. It is a good finding, not an embarrassment.
 
+### 1a. Building the frontend is now a required step
+
+- [x] `tsc -b` failed on `LiveProtectionPage`, so `vite build` never ran and `/call` silently
+      served `docs/app.html` via the `_spa_response` fallback. Fixed.
+- [ ] **`frontend/dist` is gitignored.** Run `npm install && npm run build` in `frontend/`
+      before any demo, or you are looking at the old UI with no indication of it.
+
 ### 1b. Prosody fusion was tested and rejected — do not re-enable it
 
 - [x] Fitted `artifact + prosody` on held-out **speakers** (rows of one speaker share a
@@ -79,10 +86,17 @@ But **short XTTS clips are 2/6**, missing at 0.480, 0.546, 0.467 and 0.078.
 
 - [ ] Present the call demo as *needs several seconds of speech* — consistent with the
       measured 6.42 s time-to-detection. A one-sentence caller is genuinely missed.
-- [ ] **Do not lower the threshold to fix this.** The worst genuine reading (0.538, Avi
-      through 16 kbps Opus) sits above three of the four missed clones. No threshold
-      separates them on this evidence, and tuning one on 23 clips is exactly the
-      overfitting CLAUDE.md warns about.
+- [ ] **Do not lower the threshold to fix this.** The worst genuine reading sits above
+      three of the four missed clones. No threshold separates them on this evidence, and
+      tuning one on 23 clips is exactly the overfitting CLAUDE.md warns about.
+- [x] **2026-09-04: two merged serving changes were each moving the score** and were
+      fixed — `warmup_emit` fed the model zero-padded silence and cost the clones up to
+      0.534, the VAD energy fallback overrode Silero on 100% of word gaps and lifted
+      genuine from 0.166 to 0.374. Clone medians restored to 0.859 / 0.934 / 0.955.
+- [!] **The false positive is worse than recorded, and the retrain is the answer.**
+      Genuine avi_03 through 16 kbps Opus now reads **0.749 against a 0.70 threshold**.
+      It was previously masked by the VAD sample-rate bug, which undercounted the speech
+      clock. This raises the priority of the wideband retrain above.
 
 ### 2. The deliverable describes a one-signal system, and there are three
 
