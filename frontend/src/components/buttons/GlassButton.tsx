@@ -12,6 +12,7 @@ export type ButtonVariant =
 export interface GlassButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: 'sm' | 'md' | 'lg';
+  rounded?: 'default' | 'md' | 'lg' | 'xl' | 'full';
   loading?: boolean;
   icon?: React.ReactNode;
   active?: boolean;
@@ -21,6 +22,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
   children,
   variant = 'primary',
   size = 'md',
+  rounded = 'lg',
   loading = false,
   icon,
   active = false,
@@ -48,18 +50,22 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
 
   // Size styles
   const sizeClasses = {
-    sm: 'px-3.5 py-1.5 text-xs gap-1.5 min-h-[32px]',
-    md: 'px-5 py-2.5 text-[14px] gap-2 min-h-[42px]',
-    lg: 'px-7 py-3.5 text-[15px] gap-2.5 min-h-[48px]',
+    sm: 'px-3 py-1.5 text-xs gap-1.5 min-h-[30px]',
+    md: 'px-4 py-2 text-[13.5px] gap-2 min-h-[38px]',
+    lg: 'px-6 py-2.5 text-[14.5px] gap-2.5 min-h-[44px]',
   }[size];
 
   // Proportions / Rounded corners
   const radiusClasses =
     variant === 'icon'
-      ? 'rounded-full w-9 h-9 p-0 flex items-center justify-center min-h-[36px]'
-      : variant === 'utility'
+      ? 'rounded-lg w-8 h-8 p-0 flex items-center justify-center min-h-[32px]'
+      : rounded === 'full'
+      ? 'rounded-full'
+      : rounded === 'xl'
       ? 'rounded-xl'
-      : 'rounded-full';
+      : rounded === 'md'
+      ? 'rounded-md'
+      : 'rounded-lg';
 
   // Variant material treatments
   const variantClasses = {

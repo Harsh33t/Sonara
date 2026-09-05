@@ -41,7 +41,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
         animate={{
           width: isScrolled ? '90%' : '100%',
           maxWidth: isScrolled ? '820px' : '1152px',
-          borderRadius: isScrolled ? '9999px' : '20px',
+          borderRadius: isScrolled ? '20px' : '20px',
           boxShadow: isScrolled
             ? '0 10px 30px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.4)'
             : '0 2px 10px rgba(0, 0, 0, 0.04)',
@@ -71,16 +71,16 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
         </div>
 
         {/* Center Navigation Tabs */}
-        <nav className="hidden md:flex items-center gap-1.5" aria-label="Main Navigation">
+        <nav className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]" aria-label="Main Navigation">
           {navLinks.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
               className={({ isActive }) =>
-                `px-4 py-1.5 rounded-full text-sm font-medium transition-all duration-150 ${
+                `px-3 py-1 rounded-lg text-[13px] font-medium transition-all duration-150 ${
                   isActive
-                    ? 'glass-btn-secondary font-medium shadow-sm'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border-subtle)]'
+                    ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-[0_1px_3px_rgba(0,0,0,0.12),inset_0_1px_0_rgba(255,255,255,0.1)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border-subtle)] border border-transparent'
                 }`
               }
             >
@@ -96,10 +96,10 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
             <button
               onClick={onOpenCommandPalette}
               title="Open Command Palette (Cmd + K / Ctrl + K)"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium glass-btn-secondary text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer select-none transition-all active:scale-[0.97]"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium glass-btn-secondary text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer select-none transition-all border border-[var(--border-hairline)] active:scale-[0.97]"
             >
               <Command className="w-3.5 h-3.5 text-[var(--accent-blue)]" />
-              <span className="font-mono text-[11px]">⌘K</span>
+              <span className="font-mono text-[11px] text-[var(--text-secondary)]">⌘K</span>
             </button>
           )}
 
@@ -109,7 +109,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
             onThemeChange={(newTheme) => setTheme(newTheme)}
             variant="circle"
             duration={450}
-            className="glass-btn-secondary w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-[0.97]"
+            className="glass-btn-secondary w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-all border border-[var(--border-hairline)] active:scale-[0.97]"
           />
 
           {/* Mobile Hamburger Toggle */}

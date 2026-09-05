@@ -90,23 +90,23 @@ export const PresentationConsolePage: React.FC = () => {
           </div>
 
           {/* Channel Selector Toggle */}
-          <div className="flex items-center gap-1.5 p-1 rounded-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]">
             <button
               onClick={() => handleChannelSwitch('clean')}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
+              className={`px-3 py-1 rounded-[6px] text-xs font-mono font-medium transition-all cursor-pointer ${
                 isClean
-                  ? 'glass-btn-secondary text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] shadow-xs border border-[var(--border-hairline)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'
               }`}
             >
               Wideband (VoIP / App)
             </button>
             <button
               onClick={() => handleChannelSwitch('codec_unseen')}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
+              className={`px-3 py-1 rounded-[6px] text-xs font-mono font-medium transition-all cursor-pointer ${
                 !isClean
-                  ? 'glass-btn-secondary text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] shadow-xs border border-[var(--border-hairline)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'
               }`}
             >
               8 kHz Phone (Unseen Carrier)
@@ -120,10 +120,10 @@ export const PresentationConsolePage: React.FC = () => {
             <span>Window: 4.0s &middot; Hop: 0.5s &middot; EMA half-life: 1.5s</span>
             <div className="flex items-center gap-4">
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[var(--signal-green)]" /> Genuine 37s Call
+                <span className="w-2 h-2 rounded-[1.5px] bg-[var(--signal-green)]" /> Bonafide Human 37s Stream
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[var(--signal-coral)]" /> F5-TTS 25s Clone Call
+                <span className="w-2 h-2 rounded-[1.5px] bg-[var(--signal-coral)]" /> F5-TTS 25s Clone Attack
               </span>
             </div>
           </div>
@@ -192,10 +192,10 @@ export const PresentationConsolePage: React.FC = () => {
 
           {/* Verdict Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-            <div className="p-4 rounded-2xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-2">
+            <div className="p-4 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-mono uppercase text-[var(--text-muted)]">Genuine Caller (Avi)</span>
-                <SignalBadge type="band" value="NO ACTION" />
+                <span className="text-xs font-mono uppercase text-[var(--text-muted)]">Bonafide Human Speaker (37s Benchmark)</span>
+                <SignalBadge type="band" value="NO ACTION" variant="pro" />
               </div>
               <div className="text-2xl font-mono font-semibold text-[var(--signal-green)]">
                 {formatProbability(genuinePeak)} <span className="text-xs font-normal text-[var(--text-muted)]">Peak Risk</span>
@@ -207,10 +207,10 @@ export const PresentationConsolePage: React.FC = () => {
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-2">
+            <div className="p-4 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono uppercase text-[var(--text-muted)]">Synthetic Caller (F5 Clone)</span>
-                <SignalBadge type="band" value={isClean ? 'RECOMMEND VERIFICATION' : 'NO ACTION'} />
+                <SignalBadge type="band" value={isClean ? 'RECOMMEND VERIFICATION' : 'NO ACTION'} variant="pro" />
               </div>
               <div className={`text-2xl font-mono font-semibold ${isClean ? 'text-[var(--signal-coral)]' : 'text-[var(--text-primary)]'}`}>
                 {formatProbability(clonePeak)} <span className="text-xs font-normal text-[var(--text-muted)]">Peak Risk</span>
