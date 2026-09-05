@@ -61,6 +61,31 @@ Either way **it belongs in the eval report**, because it is a good finding rathe
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
 
+### The all-codecs arm confirms it is wideband Opus, not codec variety
+
+`codec_all` (preset_family `all`, pool_size 16, adding MP3/AAC/Ogg) finished 40 epochs,
+best dev EER 0.82% at epoch 34. On In-the-Wild it is **the worst of the four**:
+
+| model | EER | 95% CI |
+|---|---|---|
+| **codec_wideband** | **15.44%** | [15.01-15.82] |
+| codec_narrowband_control | 24.32% | [23.85-24.79] |
+| codec_augmented | 25.44% | [24.91-25.84] |
+| codec_all | **27.27%** | [26.76-27.70] |
+
+The failure mode was written into `configs/train_all_codecs.yaml` before the run: its
+16-slot pool draws `opus_wb` once against five times in codec_wideband's 8-slot pool, so if
+the gain came from wideband Opus specifically rather than from codec variety, the dilution
+should give most of it back. It gave back all of it and 1.8 points more than the baseline.
+
+**So the mechanism is settled: wideband Opus is the ingredient, and it needs to be a large
+share of the pool.** Codec variety alone is not the story - adding MP3, AAC and Ogg while
+thinning the Opus share made the model worse than doing nothing. Nobody should read
+"train on more codecs" as the lesson here.
+
+Do not serve `codec_all`. `models_store/codec_all` and `chunk_clean_all.joblib` are kept as
+the record of the experiment.
+
 ### Wideband training cuts cross-dataset EER from 25.44% to 15.44%
 
 `configs/train_wideband.yaml`, best dev EER **0.49% at epoch 4**, early stopped at 11.

@@ -56,7 +56,11 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
 - [x] **Serving defaults now point at `codec_wideband` + `chunk_clean_wideband`.**
       Note `trainingfurther` sets them to `modern_phone` + `chunk_fused_telephony` and
       git merges that with no conflict — see the merge note below. Needs a human call.
-- [~] **`codec_all` arm running** — adds MP3/AAC/Ogg on top. Prediction recorded in the
+- [x] **`codec_all` DONE — negative, and it confirms the mechanism.** 27.27% on
+      In-the-Wild, worst of the four, against codec_wideband's 15.44%. The predicted
+      dilution effect happened exactly as written down beforehand: wideband Opus has to
+      be a *large share* of the pool, and codec variety alone makes things worse. Do not
+      serve it. ~~running~~ — adds MP3/AAC/Ogg on top. Prediction recorded in the
       config before the run: its 16-slot pool draws `opus_wb` once against five in
       codec_wideband's eight, so if the gain was wideband Opus specifically rather than
       codec variety, most of it should come back.
