@@ -353,6 +353,51 @@
     </p>
   </section>
 
+
+  <!-- ============ THREE QUESTIONS ============ -->
+  <section>
+    <p class="eyebrow">Why one number is not the system</p>
+    <h2>Three questions a clone has to survive</h2>
+    <p class="sub" style="max-width:76ch">
+      The table above measures one of these. The other two have no EER, and saying so is the
+      point &mdash; there is no labelled corpus of scam calls to fit one on, and inventing a
+      number for them would be worse than leaving the cell empty.
+    </p>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>Question</th><th>Mechanism</th><th>What it costs an attacker</th><th>Measured</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="lab">How was this voice made?</td>
+            <td class="lab">XLS-R + AASIST on 4&nbsp;s windows</td>
+            <td class="lab">a better vocoder</td>
+            <td class="num">34.12% telephony</td>
+          </tr>
+          <tr>
+            <td class="lab">Can the caller answer <i>now</i>?</td>
+            <td class="lab">spoken digit challenge, verified by ASR</td>
+            <td class="lab">a real-time pipeline, not a rendered clip</td>
+            <td class="lab">no corpus</td>
+          </tr>
+          <tr>
+            <td class="lab">What are they actually asking for?</td>
+            <td class="lab">marker families + a local LLM</td>
+            <td class="lab">abandoning the scam script</td>
+            <td class="lab">no corpus</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      The third row is the only signal a codec cannot degrade: urgency, secrecy and a
+      payment instruction survive an 8&nbsp;kHz line intact, because they are carried by
+      what is said rather than by the high-frequency detail compression destroys. It is also
+      the one an attacker defeats simply by not running a scam.
+    </p>
+  </section>
+
   <!-- ============ LIMITS ============ -->
   <section>
     <p class="eyebrow">Where it fails</p>
@@ -388,6 +433,21 @@
           20.00% &rarr; 12.60% against a generator never trained on &mdash; and regressed
           In-the-Wild from 34.12% to 37.24%. The gain tracks how much each set shares with
           training, and the sign flips at the corpus boundary.
+        </li>
+        <li>
+          <b>The live call misses a caller who says one sentence.</b> Across every local
+          clip the serving engine scores 18 of 23 correctly with no false positives, but
+          short XTTS clips of roughly four seconds are 2 of 6 &mdash; two windows is not
+          enough evidence. Longer clones and every F5 clone are caught. The demo should be
+          described as needing several seconds of speech, which is what the 6.42&nbsp;s
+          time-to-detection already says.
+        </li>
+        <li>
+          <b>A genuine caller on a starved line still trips the advisory.</b> Through Opus
+          at 16&nbsp;kbps a real voice reads 0.749 against a 0.70 threshold. WebRTC now
+          negotiates a pinned bitrate to stay out of that regime, but the sending encoder
+          decides and an adversary runs their own. The model has never trained on wideband
+          Opus, which is the codec a browser call actually uses; that retrain is the fix.
         </li>
       </ul>
     </div>
