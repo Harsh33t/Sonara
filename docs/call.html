@@ -21,29 +21,51 @@
          font-size:14px; line-height:1.5; }
   .wrap { max-width:1040px; margin:0 auto; padding:0 20px 60px; }
   header { display:flex; flex-wrap:wrap; gap:14px 26px; align-items:baseline;
-           justify-content:space-between; padding:22px 0 14px;
+           justify-content:space-between; padding:20px 0 13px;
            border-bottom:1px solid var(--line); }
   .brand { display:flex; align-items:baseline; gap:11px; }
-  h1 { font-family:var(--display); font-weight:700; font-size:23px; margin:0;
+  h1 { font-family:var(--display); font-weight:700; font-size:22px; margin:0;
        letter-spacing:-.015em; color:#E8F1F7; }
   .tag { font-family:var(--mono); font-size:11px; letter-spacing:.08em;
          text-transform:uppercase; color:var(--accent); }
   #state { font-family:var(--mono); font-size:11.5px; color:var(--muted); }
   .dot { display:inline-block; width:7px; height:7px; border-radius:50%;
          background:var(--muted); margin-right:6px; vertical-align:middle; }
-  .dot.live { background:var(--safe); }
-  .dot.bad { background:var(--critical); }
+  .dot.live { background:var(--safe); } .dot.bad { background:var(--critical); }
+  .dot.wait { background:var(--elevated); }
 
-  nav { margin:15px 0 20px; display:flex; gap:8px; font-family:var(--mono); font-size:11.5px; }
+  nav { margin:14px 0 18px; display:flex; gap:8px; flex-wrap:wrap;
+        font-family:var(--mono); font-size:11.5px; }
   nav a { color:var(--ink-dim); text-decoration:none; border:1px solid var(--line);
           border-radius:3px; padding:6px 12px; }
   nav a:hover { border-color:var(--accent); color:var(--ink); }
   nav a.here { border-color:var(--accent); background:rgba(91,200,214,.12); color:#DFF4F8; }
 
-  .setup { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:18px; }
+  /* ---------- the alert: the whole point of the page ---------- */
+  #alert { display:none; border-radius:6px; padding:18px 20px; margin-bottom:18px;
+           border:1px solid var(--critical); background:rgba(207,92,82,.13); }
+  #alert.show { display:block; animation:rise .35s ease-out; }
+  #alert.warn { border-color:var(--elevated); background:rgba(217,154,60,.13); }
+  @keyframes rise { from { opacity:0; transform:translateY(-6px); } to { opacity:1; } }
+  @media (prefers-reduced-motion:reduce){ #alert.show { animation:none; } }
+  .ahead { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .abadge { font-family:var(--mono); font-size:11px; letter-spacing:.1em;
+            text-transform:uppercase; padding:5px 10px; border-radius:3px;
+            border:1px solid currentColor; color:var(--critical); }
+  #alert.warn .abadge { color:var(--elevated); }
+  .atitle { font-family:var(--display); font-size:20px; font-weight:700;
+            letter-spacing:-.01em; color:#F3D9D6; }
+  #alert.warn .atitle { color:#F2E0C4; }
+  .abody { margin-top:10px; font-size:14px; color:var(--ink-dim); max-width:74ch; }
+  .abody b { color:var(--ink); }
+  .asteps { margin:12px 0 0; padding-left:20px; font-size:13.5px; color:var(--ink-dim); }
+  .asteps li { margin-bottom:5px; }
+  .afoot { margin-top:12px; font-size:12px; color:var(--muted); max-width:74ch; }
+
+  .setup { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; }
   input[type=text] { font-family:var(--mono); font-size:13px; background:var(--panel);
     border:1px solid var(--line); border-radius:3px; color:var(--ink);
-    padding:9px 12px; width:190px; }
+    padding:9px 12px; width:170px; }
   input[type=text]:focus { outline:2px solid var(--accent); outline-offset:1px; }
   button.act { font-family:var(--mono); font-size:12px; letter-spacing:.04em;
     color:#DFF4F8; background:rgba(91,200,214,.12); border:1px solid var(--accent);
@@ -53,7 +75,18 @@
     color:var(--muted); background:transparent; }
   button.act.hang { border-color:var(--critical); color:#F3C9C6;
     background:rgba(207,92,82,.14); }
-  .hint { font-family:var(--mono); font-size:11px; color:var(--muted); }
+  button.ghost { background:transparent; border-color:var(--line); color:var(--ink-dim); }
+
+  .join { background:var(--panel); border:1px solid var(--line); border-radius:6px;
+          padding:14px 16px; margin-bottom:18px; display:flex; gap:20px;
+          flex-wrap:wrap; align-items:center; }
+  .join .k { font-family:var(--mono); font-size:10px; letter-spacing:.09em;
+             text-transform:uppercase; color:var(--muted); }
+  .join .url { font-family:var(--mono); font-size:15px; color:#DFF4F8; margin-top:5px;
+               word-break:break-all; }
+  .join .why { font-size:12px; color:var(--muted); margin-top:6px; max-width:52ch; }
+  #qr { background:#fff; padding:8px; border-radius:4px; line-height:0; }
+  #qr:empty { display:none; }
 
   .console { background:var(--panel); border:1px solid var(--line); border-radius:6px;
              overflow:hidden; }
@@ -63,25 +96,20 @@
          color:var(--muted); }
   .who { color:var(--ink-dim); }
   .chartwrap { padding:16px 14px 4px; overflow-x:auto; }
-  svg { display:block; width:100%; min-width:520px; height:230px; }
-  .readouts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  svg { display:block; width:100%; min-width:520px; height:220px; }
+  .readouts { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
               gap:1px; background:var(--line); border-top:1px solid var(--line); }
-  .ro { background:var(--panel); padding:13px 15px; }
+  .ro { background:var(--panel); padding:12px 15px; }
   .ro .k { font-family:var(--mono); font-size:10px; letter-spacing:.09em;
            text-transform:uppercase; color:var(--muted); }
-  .ro .v { font-family:var(--mono); font-size:23px; font-weight:500; margin-top:6px;
+  .ro .v { font-family:var(--mono); font-size:22px; font-weight:500; margin-top:6px;
            font-variant-numeric:tabular-nums; }
-  #verdict { font-family:var(--mono); font-size:12px; letter-spacing:.07em;
-             text-transform:uppercase; padding:5px 10px; border-radius:3px;
-             border:1px solid currentColor; display:inline-block; margin-top:7px; }
-  .ok{color:var(--safe)} .warn{color:var(--elevated)} .crit{color:var(--critical)}
   .note { padding:12px 15px; border-top:1px solid var(--line); background:var(--panel-2);
           font-size:12.5px; color:var(--muted); }
   .note b { color:var(--ink-dim); }
   .err { color:var(--critical); }
   audio { display:none; }
-  footer { margin-top:24px; font-family:var(--mono); font-size:11px; color:var(--muted); }
-  @media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+  footer { margin-top:22px; font-family:var(--mono); font-size:11px; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -98,45 +126,73 @@
     <a href="/static/console.html">Evidence</a>
   </nav>
 
+  <!-- The alert an ordinary person on the call actually sees. -->
+  <div id="alert" role="alert" aria-live="assertive">
+    <div class="ahead">
+      <span class="abadge" id="abadge">synthetic voice suspected</span>
+      <span class="atitle" id="atitle">This voice may not be a real person</span>
+    </div>
+    <div class="abody" id="abody"></div>
+    <ul class="asteps">
+      <li><b>Do not act on anything this caller asks for</b> — money, codes, passwords, or personal details.</li>
+      <li>Hang up and call the person back on a number you already have.</li>
+      <li>Ask something only the real person would know, and listen for a delayed or evasive answer.</li>
+    </ul>
+    <div class="afoot" id="afoot"></div>
+  </div>
+
+  <div class="join" id="joinCard">
+    <div style="flex:1 1 320px">
+      <div class="k">Open one of these on the other device</div>
+      <div id="joinUrls"></div>
+      <div class="why">Pick the one on the <b>same network as that device</b> — a phone on
+        your hotspot needs the hotspot address, not the wired one. Same room name on both.
+        Accept the certificate warning once: it is self-signed, and microphone access is
+        impossible without HTTPS.</div>
+    </div>
+    <div id="qr"></div>
+  </div>
+
   <div class="setup">
     <input type="text" id="room" placeholder="room name" value="kavach">
     <button class="act" id="join">Join call</button>
     <button class="act hang" id="hang" disabled>Hang up</button>
-    <span class="hint" id="hint">open this page on both devices, same room name</span>
+    <button class="act ghost" id="testTone" title="Check the alert sound works before you rely on it">Test alert</button>
   </div>
 
   <div class="console">
     <div class="bar">
       <span class="who" id="who">waiting for the other party</span>
-      <span>scoring the <b>incoming</b> leg &middot; 4&nbsp;s window / 1&nbsp;s hop</span>
+      <span id="iceState">idle</span>
     </div>
     <div class="chartwrap">
-      <svg id="chart" viewBox="0 0 900 230" preserveAspectRatio="none"
+      <svg id="chart" viewBox="0 0 900 220" preserveAspectRatio="none"
            role="img" aria-label="Risk of the incoming voice over the call"></svg>
     </div>
     <div class="readouts">
       <div class="ro"><div class="k">Current risk</div><div class="v" id="cur">&mdash;</div></div>
       <div class="ro"><div class="k">Peak sustained</div><div class="v" id="pk">&mdash;</div></div>
       <div class="ro"><div class="k">Call length</div><div class="v" id="len">&mdash;</div></div>
-      <div class="ro"><div class="k">Recommendation</div><div id="verdict" class="ok">no action</div></div>
+      <div class="ro"><div class="k">Windows scored</div><div class="v" id="win">&mdash;</div></div>
     </div>
     <div class="note">
-      This is a real call &mdash; peer-to-peer audio over the network, Opus codec, real
-      jitter. The server relays the connection setup and <b>never receives the media</b>.
-      It is a <b>wideband VoIP leg</b>, not an 8&nbsp;kHz phone line, which is the condition
-      Kavach is strongest in: 23.03% cross-dataset there against 34.12% through a phone.
-      Kavach recommends verification and never rejects a caller.
+      Scoring the <b>incoming</b> leg — whether you are real was never the question. Audio
+      is peer to peer; the server relays connection setup and never receives the media.
+      This is a <b>wideband VoIP leg, not an 8 kHz phone line</b>, and Kavach has a known
+      false-positive regime on low-bitrate wideband Opus. It recommends verification and
+      never blocks a caller.
     </div>
   </div>
 
   <audio id="remote" autoplay></audio>
-  <footer>Media is peer to peer. Raw call audio is never stored.</footer>
+  <footer>Raw call audio is never stored. Features and scores only.</footer>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
-const W = 900, H = 230, PAD = { l:42, r:12, t:12, b:26 };
-let points = [], tmax = 20, t0 = 0;
+const W = 900, H = 220, PAD = { l:42, r:12, t:12, b:26 };
+let points = [], tmax = 20, t0 = 0, windows = 0, alerted = null;
 let sig = null, pc = null, local = null, scoreWs = null, ctx = null, node = null, timer = null;
 
 const sy = (v) => PAD.t + (1 - v) * (H - PAD.t - PAD.b);
@@ -164,21 +220,105 @@ function draw() {
   $("chart").innerHTML = p.join("");
 }
 
-const VC = { "NO ACTION":"ok", "ELEVATED":"warn", "RECOMMEND VERIFICATION":"crit" };
+// A short two-tone chime. Deliberately not a siren: this is advice to a person mid-call,
+// not an emergency, and a frightening noise would push them toward hanging up on a
+// relative rather than calmly verifying.
+function chime() {
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 660].forEach((freq, i) => {
+      const o = a.createOscillator(), g = a.createGain();
+      o.frequency.value = freq; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, a.currentTime + i * 0.22);
+      g.gain.exponentialRampToValueAtTime(0.18, a.currentTime + i * 0.22 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + i * 0.22 + 0.20);
+      o.connect(g); g.connect(a.destination);
+      o.start(a.currentTime + i * 0.22); o.stop(a.currentTime + i * 0.22 + 0.22);
+    });
+    setTimeout(() => a.close(), 1200);
+  } catch (e) { /* audio blocked before interaction; the banner still shows */ }
+}
+
+// Once raised, the alert stays. The risk score is recency-weighted, so a caller who says
+// one incriminating thing and then chats normally would otherwise watch the warning
+// quietly disappear - which is precisely the moment it mattered.
+function raiseAlert(band, peak, seconds) {
+  const rank = { "ELEVATED": 1, "RECOMMEND VERIFICATION": 2 };
+  const level = rank[band] || 0;
+  if (level === 0 || level <= (alerted || 0)) return;
+  alerted = level;
+
+  const el = $("alert");
+  el.classList.add("show");
+  el.classList.toggle("warn", level === 1);
+  $("abadge").textContent = level === 2 ? "synthetic voice suspected" : "unusual voice";
+  $("atitle").textContent = level === 2
+    ? "This voice may not be a real person"
+    : "Something about this voice is unusual";
+  $("abody").innerHTML = level === 2
+    ? `Kavach has been listening to the incoming audio and it sustained a high
+       synthetic-voice score &mdash; peak <b>${peak.toFixed(2)}</b> after
+       <b>${seconds}s</b> of speech. <b>Treat this call as unverified.</b>`
+    : `The incoming audio scored above the normal range &mdash; peak
+       <b>${peak.toFixed(2)}</b> after <b>${seconds}s</b>. It is not conclusive, and it is
+       worth checking who you are speaking to.`;
+  $("afoot").textContent = level === 2
+    ? "Kavach can be wrong. Cross-dataset error is 34% on a phone line, and low-bitrate "
+    + "wideband Opus is a known false-positive regime. This is a prompt to verify, not an "
+    + "accusation — a real person can fail it."
+    : "Kavach can be wrong, and often is at this level. Verify rather than conclude.";
+  chime();
+}
+
 function onChunk(m) {
   points.push({ t: m.end_s, v: m.smoothed });
   tmax = Math.max(20, Math.ceil(m.end_s / 10) * 10);
+  windows += 1;
   $("cur").textContent = m.smoothed.toFixed(3);
   $("pk").textContent = m.peak.toFixed(3);
-  const v = $("verdict");
-  v.textContent = m.band.toLowerCase();
-  v.className = VC[m.band] || "ok";
+  $("win").textContent = windows;
+  raiseAlert(m.band, m.peak, Math.round(m.end_s));
   draw();
 }
 
-function status(text, cls) {
-  $("state").innerHTML = `<span class="dot ${cls||""}"></span>${text}`;
+function status(text, cls) { $("state").innerHTML = `<span class="dot ${cls||""}"></span>${text}`; }
+
+// Tell the operator where to point the second device, using the interface the OS would
+// actually route from rather than whichever adapter enumerates first.
+// Every candidate, not just the first. The machine's default route goes to whichever
+// interface reaches the internet, which is not necessarily the one the phone is on - a
+// laptop wired to a router while the phone sits on a hotspot is exactly that case, and
+// showing only the routable address sends the phone to an address it cannot reach.
+async function showJoinUrl() {
+  let addresses = [];
+  try {
+    const j = await (await fetch("/net")).json();
+    addresses = j.addresses || [];
+  } catch (e) { /* fall back to whatever host we were opened on */ }
+  if (!addresses.length) addresses = [location.hostname];
+
+  const urls = addresses.map((a) => `${location.protocol}//${a}:${location.port}/call`);
+  $("joinUrls").innerHTML = urls
+    .map((u, i) => `<div class="url" data-url="${u}" style="cursor:pointer"
+         title="click to show its QR code">${u}${i === 0 ? "" : ""}</div>`)
+    .join("");
+  document.querySelectorAll("#joinUrls .url").forEach((el) =>
+    el.addEventListener("click", () => renderQr(el.dataset.url)));
+  renderQr(urls[0]);
 }
+
+function renderQr(url) {
+  const box = $("qr");
+  box.innerHTML = "";
+  if (!window.QRCode) return;   // offline: the printed URLs are enough
+  try { new QRCode(box, { text: url, width: 108, height: 108, correctLevel: QRCode.CorrectLevel.M }); }
+  catch (e) { /* nothing to show, the URLs are still readable */ }
+}
+
+$("testTone").addEventListener("click", () => {
+  chime();
+  status("alert sound tested", "wait");
+});
 
 $("join").addEventListener("click", async () => {
   const room = ($("room").value || "kavach").trim();
@@ -186,21 +326,33 @@ $("join").addEventListener("click", async () => {
     local = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount:1, echoCancellation:true, noiseSuppression:false, autoGainControl:false },
     });
-  } catch (e) { status("microphone blocked", "bad"); return; }
+  } catch (e) {
+    status("microphone blocked — needs https and permission", "bad");
+    return;
+  }
 
   $("join").disabled = true; $("hang").disabled = false;
-  status("connecting…");
+  status("connecting…", "wait");
+  alerted = null; $("alert").classList.remove("show");
 
   pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
   local.getTracks().forEach((t) => pc.addTrack(t, local));
 
+  // Surfaced because "not connected" is useless when two devices cannot see each other.
+  // Stuck at "checking" almost always means the network blocks peer-to-peer traffic.
+  pc.oniceconnectionstatechange = () => {
+    const s = pc.iceConnectionState;
+    $("iceState").textContent = `ice: ${s}`;
+    if (s === "failed")
+      status("peer-to-peer blocked — try a phone hotspot instead of shared wifi", "bad");
+    if (s === "connected" || s === "completed") status("call live", "live");
+  };
   pc.onicecandidate = (e) => {
     if (e.candidate) sig.send(JSON.stringify({ type:"ice", candidate:e.candidate }));
   };
   pc.ontrack = (e) => {
     $("remote").srcObject = e.streams[0];
-    $("who").textContent = "scoring the other party";
-    status("call live", "live");
+    $("who").textContent = "listening to the other party";
     startScoring(e.streams[0]);
   };
 
@@ -210,30 +362,64 @@ $("join").addEventListener("click", async () => {
     const m = JSON.parse(ev.data);
     if (m.type === "full") { status(m.detail, "bad"); return; }
     if (m.type === "joined" && m.initiator) await makeOffer();
-    if (m.type === "peer-joined") $("hint").textContent = "peer joined, negotiating";
+    if (m.type === "peer-joined") status("peer joined, negotiating…", "wait");
     if (m.type === "peer-left") { status("the other party hung up", "bad"); stopScoring(); }
     if (m.type === "offer") {
       await pc.setRemoteDescription(m.sdp);
       const answer = await pc.createAnswer();
+      answer.sdp = pinOpus(answer.sdp, OPUS_BPS);
       await pc.setLocalDescription(answer);
       sig.send(JSON.stringify({ type:"answer", sdp: pc.localDescription }));
     }
     if (m.type === "answer") await pc.setRemoteDescription(m.sdp);
     if (m.type === "ice") { try { await pc.addIceCandidate(m.candidate); } catch (e) {} }
   };
-  sig.onerror = () => status("signalling failed", "bad");
+  sig.onerror = () => status("signalling failed — is the server still running?", "bad");
 });
+
+// Ask the far end for a well-fed Opus stream, because the detector scores what arrives.
+//
+// Measured on the same genuine clip through a real Opus round trip: at 32 kbps it peaks
+// at 0.163, at 16 kbps at 0.538, against an alert threshold of 0.70. The clones barely
+// move (0.923 vs 0.925). So a starved line costs almost all of the safety margin on
+// honest callers and buys nothing against a fake one - it pushes real people toward a
+// false alarm. WebRTC will happily drop to a low bitrate on its own; this says not to.
+//
+// `usedtx=0` matters as much as the bitrate: discontinuous transmission replaces pauses
+// with comfort noise, and the detector would then be scoring the codec's invented silence
+// as if it were the caller.
+//
+// The limit of this: it is a request, not a guarantee. The sender's encoder decides, and
+// a hostile caller runs their own. It makes an ordinary call cleaner, not an adversary
+// honest - the model still has to hold up on a bad line.
+// Matching on `minptime` picks out the Opus line specifically and leaves the RED and
+// telephone-event fmtp lines alone. Keys we are about to set are dropped first, so the
+// line does not end up carrying the same parameter twice with different values.
+function pinOpus(sdp, bps) {
+  const ours = ["maxaveragebitrate", "stereo", "useinbandfec", "usedtx"];
+  return sdp.replace(
+    /a=fmtp:(\d+) ([^\r\n]*minptime[^\r\n]*)/g,
+    (_, pt, params) => {
+      const kept = params
+        .split(";")
+        .filter((kv) => !ours.includes(kv.split("=")[0].trim()));
+      kept.push(`maxaveragebitrate=${bps}`, "stereo=0", "useinbandfec=1", "usedtx=0");
+      return `a=fmtp:${pt} ${kept.join(";")}`;
+    }
+  );
+}
+
+const OPUS_BPS = 48000;
 
 async function makeOffer() {
   const offer = await pc.createOffer();
+  offer.sdp = pinOpus(offer.sdp, OPUS_BPS);
   await pc.setLocalDescription(offer);
   sig.send(JSON.stringify({ type:"offer", sdp: pc.localDescription }));
 }
 
-// The incoming track, not the microphone. Scoring your own voice would demonstrate
-// nothing - the question is whether the person on the other end is real.
 function startScoring(stream) {
-  points = []; tmax = 20; t0 = performance.now();
+  points = []; tmax = 20; windows = 0; t0 = performance.now();
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   const proto = location.protocol === "https:" ? "wss://" : "ws://";
   scoreWs = new WebSocket(proto + location.host + "/stream");
@@ -246,8 +432,6 @@ function startScoring(stream) {
         scoreWs.send(new Float32Array(ev.inputBuffer.getChannelData(0)).buffer);
     };
     src.connect(node);
-    // A zero-gain sink: the processor needs a destination to pull audio, but routing the
-    // remote voice back to the speakers here would double it against the <audio> element.
     const mute = ctx.createGain(); mute.gain.value = 0;
     node.connect(mute); mute.connect(ctx.destination);
   };
@@ -277,10 +461,12 @@ $("hang").addEventListener("click", () => {
   if (sig) { sig.close(); sig = null; }
   if (local) { local.getTracks().forEach((t) => t.stop()); local = null; }
   $("join").disabled = false; $("hang").disabled = true;
-  $("who").textContent = "call ended";
+  $("who").textContent = "call ended"; $("iceState").textContent = "idle";
   status("not connected");
 });
 
+$("room").addEventListener("input", showJoinUrl);
+showJoinUrl();
 draw();
 </script>
 </body>

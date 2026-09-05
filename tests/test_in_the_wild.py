@@ -93,12 +93,22 @@ def test_report_flags_stray_asvspoof_attack_codes(itw):
     frame = pd.DataFrame(
         [
             {
-                "utt_id": "x", "speaker_id": "s", "system_id": "A10", "label": 0,
-                "split": "test", "path": "x.wav", "duration_s": 4.0,
+                "utt_id": "x",
+                "speaker_id": "s",
+                "system_id": "A10",
+                "label": 0,
+                "split": "test",
+                "path": "x.wav",
+                "duration_s": 4.0,
             },
             {
-                "utt_id": "y", "speaker_id": "s", "system_id": BONAFIDE_SYSTEM, "label": 1,
-                "split": "test", "path": "y.wav", "duration_s": 4.0,
+                "utt_id": "y",
+                "speaker_id": "s",
+                "system_id": BONAFIDE_SYSTEM,
+                "label": 1,
+                "split": "test",
+                "path": "y.wav",
+                "duration_s": 4.0,
             },
         ],
         columns=MANIFEST_COLUMNS,
@@ -109,10 +119,17 @@ def test_report_flags_stray_asvspoof_attack_codes(itw):
 
 def test_report_rejects_a_single_class_manifest(itw):
     frame = pd.DataFrame(
-        [{
-            "utt_id": "x", "speaker_id": "s", "system_id": BONAFIDE_SYSTEM, "label": 1,
-            "split": "test", "path": "x.wav", "duration_s": 4.0,
-        }],
+        [
+            {
+                "utt_id": "x",
+                "speaker_id": "s",
+                "system_id": BONAFIDE_SYSTEM,
+                "label": 1,
+                "split": "test",
+                "path": "x.wav",
+                "duration_s": 4.0,
+            }
+        ],
         columns=MANIFEST_COLUMNS,
     )
     problems = itw.report(Manifest(frame), strict=False)
@@ -125,9 +142,13 @@ def test_report_rejects_a_single_class_manifest(itw):
 def _manifest(system_ids: list[str]) -> Manifest:
     rows = [
         {
-            "utt_id": f"u{i}", "speaker_id": "s", "system_id": s,
+            "utt_id": f"u{i}",
+            "speaker_id": "s",
+            "system_id": s,
             "label": 1 if s == BONAFIDE_SYSTEM else 0,
-            "split": "test", "path": f"u{i}.wav", "duration_s": 4.0,
+            "split": "test",
+            "path": f"u{i}.wav",
+            "duration_s": 4.0,
         }
         for i, s in enumerate(system_ids)
     ]

@@ -21,8 +21,7 @@ import os
 # Before numpy or torch are imported anywhere: both read their thread-pool size at import
 # time, and each of 16 worker processes otherwise spawns one thread per core. Setting this
 # inside the worker initializer is too late - the libraries are already configured.
-for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
-             "NUMEXPR_NUM_THREADS"):
+for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ.setdefault(_var, "1")
 
 import argparse
@@ -102,9 +101,7 @@ def _extract_one(index: int) -> dict | None:
     # it must never become a model *feature*: on ASVspoof, availability alone separates
     # the classes at AUC 0.78 (bonafide 100% usable, spoof 45%) purely because of how the
     # corpus was assembled. On In-the-Wild the same quantity is 0.55, near chance.
-    non_speech = (
-        vad_result.non_speech_audio(audio) if vad_result is not None else np.zeros(0)
-    )
+    non_speech = vad_result.non_speech_audio(audio) if vad_result is not None else np.zeros(0)
     available = non_speech.size >= MIN_SILENCE_SAMPLES
     silence = (
         extract_silence_features(non_speech, sample_rate)
@@ -139,8 +136,10 @@ def main() -> int:
     parser.add_argument("--no-vad", action="store_true", help="skip pause features")
     args = parser.parse_args()
 
-    manifest_path = Path(args.manifest) if args.manifest else (
-        data_dir() / "processed" / "asvspoof2019" / "manifest.csv"
+    manifest_path = (
+        Path(args.manifest)
+        if args.manifest
+        else (data_dir() / "processed" / "asvspoof2019" / "manifest.csv")
     )
     manifest = Manifest.load(manifest_path).for_split(args.split)
     if args.limit:
@@ -151,8 +150,10 @@ def main() -> int:
     cache_root = Path(args.cache_root) if args.cache_root else cache_dir()
     out_dir = Path(args.out).parent if args.out else data_dir() / "processed" / "features"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = Path(args.out) if args.out else (
-        out_dir / f"{args.corpus}_{args.split}_{args.condition}_signals.parquet"
+    out_path = (
+        Path(args.out)
+        if args.out
+        else (out_dir / f"{args.corpus}_{args.split}_{args.condition}_signals.parquet")
     )
 
     # A subsample must never overwrite the full extraction it was sanity-checking.
@@ -161,8 +162,10 @@ def main() -> int:
 
     condition = CONDITIONS[args.condition]
     print(f"corpus    : {args.corpus}  split {args.split}  ({len(manifest)} utterances)")
-    print(f"condition : {args.condition}  pool seed {condition.pool_seed}"
-          f"{'  [HELD OUT]' if condition.is_held_out else ''}")
+    print(
+        f"condition : {args.condition}  pool seed {condition.pool_seed}"
+        f"{'  [HELD OUT]' if condition.is_held_out else ''}"
+    )
     print(f"cache     : {condition_cache_dir(condition, cache_root) or '(none needed)'}")
     print(f"vad       : {'no - pause features will be zero' if args.no_vad else 'yes'}")
     print(f"output    : {out_path}\n")
@@ -187,8 +190,11 @@ def main() -> int:
             (failures if "error" in row else rows).append(row)
             if done % 500 == 0 or done == len(futures):
                 rate = done / max(time.perf_counter() - started, 1e-9)
-                print(f"  {done:>6}/{len(futures)}  {rate:5.1f} utt/s  "
-                      f"eta {(len(futures) - done) / max(rate, 1e-9):5.0f}s", flush=True)
+                print(
+                    f"  {done:>6}/{len(futures)}  {rate:5.1f} utt/s  "
+                    f"eta {(len(futures) - done) / max(rate, 1e-9):5.0f}s",
+                    flush=True,
+                )
 
     scratch.unlink(missing_ok=True)
     if failures:
@@ -199,8 +205,9 @@ def main() -> int:
     elapsed = time.perf_counter() - started
 
     print(f"\n{len(frame)} rows in {elapsed:.0f}s -> {out_path}")
-    print(f"labels: {int((frame.label == 1).sum())} bonafide / "
-          f"{int((frame.label == 0).sum())} spoof")
+    print(
+        f"labels: {int((frame.label == 1).sum())} bonafide / {int((frame.label == 0).sum())} spoof"
+    )
 
     # Constant columns carry no information and would silently waste a model input.
     constant = [c for c in PROSODY_FEATURES if frame[c].nunique() <= 1]

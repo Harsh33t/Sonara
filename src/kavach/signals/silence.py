@@ -45,12 +45,19 @@ MIN_SILENCE_SAMPLES = 5000
 EPS = 1e-5
 
 SILENCE_FEATURES = (
-    "silence_level_db_mean", "silence_level_db_std", "silence_level_db_range",
-    "silence_level_drift", "silence_stationarity",
-    "silence_flatness_mean", "silence_flatness_std",
-    "silence_centroid_hz", "silence_rolloff_hz",
-    "silence_lf_ratio", "silence_hf_ratio",
-    "silence_zcr_mean", "silence_zcr_std",
+    "silence_level_db_mean",
+    "silence_level_db_std",
+    "silence_level_db_range",
+    "silence_level_drift",
+    "silence_stationarity",
+    "silence_flatness_mean",
+    "silence_flatness_std",
+    "silence_centroid_hz",
+    "silence_rolloff_hz",
+    "silence_lf_ratio",
+    "silence_hf_ratio",
+    "silence_zcr_mean",
+    "silence_zcr_std",
     "silence_digital_zero_ratio",
 )
 
@@ -105,17 +112,13 @@ def extract_silence_features(
     # Slope of level over time, in dB per second: a room drifts, a generated pad does not.
     seconds = np.arange(level_db.size) * (HOP_LENGTH / sample_rate)
     if seconds[-1] > 0:
-        features["silence_level_drift"] = float(
-            np.polyfit(seconds, level_db, 1)[0]
-        )
+        features["silence_level_drift"] = float(np.polyfit(seconds, level_db, 1)[0])
     # Lag-1 autocorrelation of the level envelope. Near 1 means smoothly varying room
     # tone; near 0 means frame-independent noise, which is what a generator tends to emit.
     centred = level_db - level_db.mean()
     denominator = float(np.sum(centred**2))
     if denominator > 1e-12:
-        features["silence_stationarity"] = float(
-            np.sum(centred[:-1] * centred[1:]) / denominator
-        )
+        features["silence_stationarity"] = float(np.sum(centred[:-1] * centred[1:]) / denominator)
 
     window = np.hanning(FRAME_LENGTH)
     spectrum = np.abs(np.fft.rfft(frames * window, axis=1)) + 1e-12

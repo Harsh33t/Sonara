@@ -26,8 +26,10 @@ def semantic_detail():
         "transcript": "transfer fifty thousand and don't tell anyone",
         "summary": "asks for a transfer under pressure",
         "benign_explanation": "a relative in a genuine hurry",
-        "patterns": {"families": ["payment", "secrecy"],
-                     "markers": [{"family": "payment", "evidence": ["transfer"]}]},
+        "patterns": {
+            "families": ["payment", "secrecy"],
+            "markers": [{"family": "payment", "evidence": ["transfer"]}],
+        },
     }
 
 
@@ -35,8 +37,7 @@ def semantic_detail():
 
 
 def test_the_transcript_is_dropped_by_default(store):
-    call = store.record(band="ELEVATED", semantic_level="high",
-                        semantic_detail=semantic_detail())
+    call = store.record(band="ELEVATED", semantic_level="high", semantic_detail=semantic_detail())
     stored = store.get(call.id)
     assert "transcript" not in stored.semantic_detail
     assert "summary" not in stored.semantic_detail
@@ -64,6 +65,7 @@ def test_keeping_transcripts_is_possible_and_recorded_as_a_choice(tmp_path):
 def test_no_audio_column_exists_at_all(store):
     """Not a policy that can be forgotten - there is nowhere to put it."""
     from kavach.serving.store import SCHEMA
+
     lowered = SCHEMA.lower()
     for forbidden in ("audio", "waveform", "pcm", "samples", "blob"):
         assert forbidden not in lowered
@@ -73,8 +75,9 @@ def test_no_audio_column_exists_at_all(store):
 
 
 def test_a_call_round_trips(store):
-    call = store.record(label="avi_03.wav", duration_s=37.1, windows=35,
-                        peak_risk=0.343, band="NO ACTION")
+    call = store.record(
+        label="avi_03.wav", duration_s=37.1, windows=35, peak_risk=0.343, band="NO ACTION"
+    )
     stored = store.get(call.id)
     assert stored.label == "avi_03.wav"
     assert stored.peak_risk == pytest.approx(0.343)
@@ -113,10 +116,12 @@ def test_ids_are_unique_without_being_supplied(store):
 def test_all_three_signals_live_on_one_record(store):
     """The console's whole point: one call, every signal beside the others."""
     call = store.record(
-        band="ELEVATED", peak_risk=0.86,
+        band="ELEVATED",
+        peak_risk=0.86,
         challenge_verdict="FAILED",
         challenge_detail={"content_score": 0.2, "onset_s": 4.1},
-        semantic_level="high", semantic_detail=semantic_detail(),
+        semantic_level="high",
+        semantic_detail=semantic_detail(),
     )
     stored = store.get(call.id)
     assert stored.band == "ELEVATED"

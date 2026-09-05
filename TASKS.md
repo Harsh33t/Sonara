@@ -16,7 +16,95 @@
 
 ## RIGHT NOW — pick up here
 
-**Tasks 1b, 2, Phase 3 and the core of Phase 4 are DONE.**
+**Every phase 0-10 has working code.** 434 tests, ruff clean, tree clean. Branch
+`phase7-challenge-response`, 12 commits ahead of `main`, all pushed. **PR #7 is open and
+unmerged** — `gh` is not installed, so Avi opens and merges it. Merge commit, never squash.
+
+### 1. The call demo false-positives on genuine speech — decide this first
+
+Measured, not guessed. Same voice, same words, only the channel differs:
+
+| channel | risk | verdict |
+| --- | --- | --- |
+| no codec | 0.343 | NO ACTION |
+| Opus narrowband 8 kHz, 12k / 16k | 0.404 / 0.453 | NO ACTION |
+| **Opus wideband 48 kHz, 16k** | **0.835** | **ELEVATED — false positive** |
+| Opus wideband 48 kHz, 24k / 32k | 0.573 / 0.492 | NO ACTION |
+
+The pool has `opus_nb` at `sample_rate=8000`. WebRTC sends Opus at 48 kHz wideband, and
+drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regime.
+
+- [x] **(a) done — SDP bitrate pinned.** `pinOpus` in `docs/call.html` sets
+      `maxaveragebitrate=48000`, `usedtx=0`, `stereo=0` on both offer and answer, matching
+      only the Opus fmtp line. Measured on one genuine clip through a real Opus round trip:
+      0.163 at 32 kbps versus 0.538 at 16 kbps, while clones sit at 0.923/0.925. A
+      mitigation, and named as one — the sending encoder decides, and an adversary owns theirs.
+- [x] **(b) code ready, retrain NOT run.** The diagnosis needed one correction: `opus_wb`
+      and `amr_wb` already existed in `codecs.py`. The gap was `sample_config`, which drew
+      only from the narrowband `PRESETS`; the wideband presets live in `SMARTPHONE_PRESETS`
+      and were reachable only by name. A 200-draw pool yields **zero** wideband paths, and
+      a test now says so. `preset_family` threads through `sample_config` →
+      `build_augmentation_pool` → `DatasetConfig` → `TrainConfig`; the default is
+      byte-identical (pool fingerprints unchanged for all three seeds), so no cache or
+      checkpoint is invalidated.
+- [!] **Run the retrain — needs Avi's go-ahead.** ~1 h of GPU:
+      `uv run python -u scripts/train.py --config configs/train_wideband.yaml`
+      (`-u`, or block buffering makes a healthy run look hung — trap 3). It differs from
+      `train_codec.yaml` in `preset_family` alone, so `codec_wideband` versus
+      `codec_augmented` is controlled. Run it **alone**: a second GPU or many-worker job
+      beside it is what killed the earlier run.
+      Expect a slow first epoch: the cache is keyed by pool fingerprint and must rebuild.
+- [ ] Put it in the eval report. It is a good finding, not an embarrassment.
+
+### 1b. Prosody fusion was tested and rejected — do not re-enable it
+
+- [x] Fitted `artifact + prosody` on held-out **speakers** (rows of one speaker share a
+      voice, so a row split would leak). Held-out EER did not move: 0.15% → 0.15% on
+      clean+handset, 0.15% → 0.00% once wideband was added, on a set already saturated.
+      The prosody coefficient **flipped sign between the two fits** (+0.274 → −0.296)
+      against artifact's ~+5.5, and ECE got slightly worse in one run. That is noise being
+      fitted, not a signal. `scripts/fit_fused_calibrator.py` also had to be fixed first:
+      it was reporting EER on the same clips it fitted on, and slicing 2 s against a 4 s
+      serving window.
+- [x] `app.py` defaults now point at artifacts that exist in this repo —
+      `codec_augmented/best.pt` and `chunk_clean`. The previous defaults named
+      `modern_phone/best.pt` and `chunk_fused_telephony`, so a fresh clone started in an
+      error state.
+
+### 1c. The call demo misses short clones — say this plainly in the demo
+
+Every local clip through the serving engine: **18/23**. No false positives (genuine 5/5,
+peaks 0.013–0.305). IndicF5 clones 10/10 at 1.000. The 25.6 s XTTS call 1/1 at 0.862.
+But **short XTTS clips are 2/6**, missing at 0.480, 0.546, 0.467 and 0.078.
+
+- [ ] Present the call demo as *needs several seconds of speech* — consistent with the
+      measured 6.42 s time-to-detection. A one-sentence caller is genuinely missed.
+- [ ] **Do not lower the threshold to fix this.** The worst genuine reading (0.538, Avi
+      through 16 kbps Opus) sits above three of the four missed clones. No threshold
+      separates them on this evidence, and tuning one on 23 clips is exactly the
+      overfitting CLAUDE.md warns about.
+
+### 2. The deliverable describes a one-signal system, and there are three
+
+- [x] **`models_store/reports/EVALUATION.md` regenerated — 12 sections, 179 lines.**
+      Section 9 covers the three signals and states that two of them have no EER because
+      no labelled corpus exists to fit one on. Section 10 is the Opus false positive, with
+      the full narrowband-versus-wideband table. Both are named in section 1, the
+      limitations, which still leads the document. Regenerate any time with
+      `uv run python scripts/build_eval_report.py` — it reads the JSON the runs wrote, so
+      it cannot drift from them.
+- [ ] **Same gap in `docs/console.html`**, the judge-facing evidence page, published as an
+      artifact. It still tells the codec-collapse story alone. The new story is three
+      independent questions, one of which telephony cannot touch.
+- [ ] **Full demo dry-run**, start to finish, and fix what breaks. Every failure this
+      session came from something that "should" work.
+
+### 3. Then
+
+- [ ] Turn the Indic result into a measurement — needs genuine Hindi from the same
+      recording chain as the clones. A data question more than a code one.
+- [ ] Codec-adapt the ECAPA speaker embedding. Still the strongest untouched research
+      idea for the cross-dataset number.
 
 ### The headline: the architecture works, the channel is what breaks it
 
@@ -830,6 +918,29 @@ Two caveats to carry into any number produced from these clips:
 - [ ] SQLite persistence. Currently nothing is stored between calls at all.
 
 ## Live calls — WebRTC, because PSTN costs money
+
+- [x] **The call warns the person being called.** Once the incoming voice sustains
+      ELEVATED or higher, `/call` raises a full-width banner naming what happened, the
+      peak score, and three concrete things to do — do not act on the request, hang up and
+      call back on a number you already have, ask something only the real person knows.
+      Plus a short two-tone chime, deliberately not a siren: this is advice to someone
+      mid-call, and a frightening noise pushes people to hang up on a relative rather than
+      calmly verify. A **Test alert** button exists so the sound is known to work before
+      anyone relies on it.
+- [x] **The alert sticks once raised.** The risk score is recency-weighted, so a caller
+      who says one incriminating thing and then chats normally would otherwise watch the
+      warning quietly vanish at exactly the moment it mattered.
+- [x] **The banner states that Kavach can be wrong**, names the 34% cross-dataset error
+      and the wideband-Opus false-positive regime, and calls itself a prompt to verify
+      rather than an accusation. A real person can fail it.
+- [x] **PC-to-phone joining made survivable.** `GET /net` reports the address the OS would
+      actually route from — filtering loopback, link-local and VirtualBox adapters, which
+      is how a dead address got typed into a phone once — and the page shows it as a join
+      URL with a QR code. The QR degrades to a printed URL offline.
+- [x] **Connection failures are legible.** ICE state is displayed, and a failed connection
+      says "peer-to-peer blocked — try a phone hotspot instead of shared wifi" rather than
+      "not connected", because that is the actual cause on hostel and venue networks.
+
 
 - [x] **`/call` scores a real two-party call**, `docs/call.html` plus `WS /rtc/{room}`
       signalling, 7 tests. Two devices, real network, Opus, real jitter. It scores the

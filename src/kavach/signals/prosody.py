@@ -51,19 +51,37 @@ HOP_LENGTH = 160  # 10 ms at 16 kHz
 MIN_VOICED_FRAMES = 10
 
 F0_FEATURES = (
-    "f0_mean", "f0_std", "f0_cv", "f0_range", "f0_iqr",
-    "f0_delta_abs_mean", "f0_delta_std",
-    "jitter_local_frame", "jitter_ddp_frame",
-    "voiced_ratio", "voiced_prob_mean", "voiced_prob_std",
+    "f0_mean",
+    "f0_std",
+    "f0_cv",
+    "f0_range",
+    "f0_iqr",
+    "f0_delta_abs_mean",
+    "f0_delta_std",
+    "jitter_local_frame",
+    "jitter_ddp_frame",
+    "voiced_ratio",
+    "voiced_prob_mean",
+    "voiced_prob_std",
 )
 ENERGY_FEATURES = (
-    "rms_mean", "rms_std", "rms_cv",
-    "shimmer_local_frame", "shimmer_db_frame",
-    "spectral_flatness_mean", "spectral_flatness_std",
+    "rms_mean",
+    "rms_std",
+    "rms_cv",
+    "shimmer_local_frame",
+    "shimmer_db_frame",
+    "spectral_flatness_mean",
+    "spectral_flatness_std",
 )
 PAUSE_FEATURES = (
-    "pause_count", "pause_rate_per_min", "pause_mean_s", "pause_std_s",
-    "pause_cv", "pause_max_s", "pause_ratio", "speech_ratio",
+    "pause_count",
+    "pause_rate_per_min",
+    "pause_mean_s",
+    "pause_std_s",
+    "pause_cv",
+    "pause_max_s",
+    "pause_ratio",
+    "speech_ratio",
 )
 PROSODY_FEATURES = F0_FEATURES + ENERGY_FEATURES + PAUSE_FEATURES
 
@@ -147,15 +165,23 @@ def extract_f0_features(
 
     if method == "pyin":
         f0, voiced_flag, voiced_prob = librosa.pyin(
-            audio, fmin=F0_MIN_HZ, fmax=F0_MAX_HZ, sr=sample_rate,
-            frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH,
+            audio,
+            fmin=F0_MIN_HZ,
+            fmax=F0_MAX_HZ,
+            sr=sample_rate,
+            frame_length=FRAME_LENGTH,
+            hop_length=HOP_LENGTH,
         )
         f0 = np.nan_to_num(np.asarray(f0, dtype=np.float64))
     elif method == "yin":
         f0 = np.asarray(
             librosa.yin(
-                audio, fmin=F0_MIN_HZ, fmax=F0_MAX_HZ, sr=sample_rate,
-                frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH,
+                audio,
+                fmin=F0_MIN_HZ,
+                fmax=F0_MAX_HZ,
+                sr=sample_rate,
+                frame_length=FRAME_LENGTH,
+                hop_length=HOP_LENGTH,
             ),
             dtype=np.float64,
         )
@@ -217,8 +243,10 @@ def extract_energy_features(
     features["spectral_flatness_std"] = float(np.std(flatness))
 
     if voiced_flag is not None and voiced_flag.size:
-        mask = voiced_flag[: rms.size] if voiced_flag.size >= rms.size else np.pad(
-            voiced_flag, (0, rms.size - voiced_flag.size), constant_values=False
+        mask = (
+            voiced_flag[: rms.size]
+            if voiced_flag.size >= rms.size
+            else np.pad(voiced_flag, (0, rms.size - voiced_flag.size), constant_values=False)
         )
         selected = rms[mask]
     else:
@@ -260,7 +288,8 @@ def extract_pause_features(vad_result, total_duration_s: float | None = None) ->
     # an inter-word pause is one bounded by speech on both sides.
     speech = sorted(vad_result.speech, key=lambda s: s.start)
     internal = [
-        p for p in vad_result.non_speech
+        p
+        for p in vad_result.non_speech
         if speech and p.start > speech[0].start and p.end < speech[-1].end
     ]
     durations = np.array([p.duration_s for p in internal], dtype=np.float64)
