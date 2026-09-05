@@ -79,6 +79,7 @@ _OPTIONAL_UPLOAD = File(default=None)
 
 # Issued challenges, held only until answered. The expected answer must not travel to
 # the client, or an attacker reads it off the wire and the whole mechanism is theatre.
+# TODO: expire stale challenges (TTL / background cleanup for uncompleted challenges)
 CHALLENGES: dict[str, object] = {}
 
 # Signalling rooms for the WebRTC demo. The server relays offers, answers and ICE
