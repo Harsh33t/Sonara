@@ -51,51 +51,51 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
 }
 
-/* Dark Theme Tokens - True OLED Black Edition */
+/* Dark Theme Tokens - Refined Minimal Obsidian Edition */
 html.dark {
-  --bg-canvas: #000000;
-  --bg-canvas-elevated: #050508;
-  --bg-surface: #0A0A0E;
-  --bg-surface-subtle: #121217;
-  --bg-surface-tinted: #0E0E14;
-  --bg-surface-card: #0A0A0E;
-  --bg-surface-active: #181822;
+  --bg-canvas: #090A0C;
+  --bg-canvas-elevated: #0E0F12;
+  --bg-surface: #121317;
+  --bg-surface-subtle: #16171D;
+  --bg-surface-tinted: #13141A;
+  --bg-surface-card: #121317;
+  --bg-surface-active: #1C1D24;
 
-  --text-primary: #FFFFFF;
-  --text-secondary: #A0A0B0;
-  --text-muted: #646474;
+  --text-primary: #F4F4F6;
+  --text-secondary: #9496A1;
+  --text-muted: #585A66;
 
-  --border-divider: rgba(255, 255, 255, 0.07);
-  --border-hairline: rgba(255, 255, 255, 0.10);
-  --border-subtle: rgba(255, 255, 255, 0.04);
+  --border-divider: rgba(255, 255, 255, 0.05);
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.03);
 
-  --accent-blue: #0088FF;
-  --accent-blue-hover: #33A1FF;
-  --accent-blue-subtle: rgba(0, 136, 255, 0.12);
-  --accent-blue-border: rgba(0, 136, 255, 0.28);
+  --accent-blue: #3B82F6;
+  --accent-blue-hover: #60A5FA;
+  --accent-blue-subtle: rgba(59, 130, 246, 0.08);
+  --accent-blue-border: rgba(59, 130, 246, 0.20);
 
-  --signal-cyan: #00F0FF;
-  --signal-amber: #FFB300;
-  --signal-coral: #FF3B30;
-  --signal-green: #00E676;
+  --signal-cyan: #38BDF8;
+  --signal-amber: #FBBF24;
+  --signal-coral: #F87171;
+  --signal-green: #34D399;
 
-  --badge-green-bg: rgba(0, 230, 118, 0.12);
-  --badge-green-text: #00E676;
-  --badge-green-border: rgba(0, 230, 118, 0.28);
+  --badge-green-bg: rgba(52, 211, 153, 0.08);
+  --badge-green-text: #34D399;
+  --badge-green-border: rgba(52, 211, 153, 0.20);
 
-  --badge-amber-bg: rgba(255, 179, 0, 0.12);
-  --badge-amber-text: #FFB300;
-  --badge-amber-border: rgba(255, 179, 0, 0.28);
+  --badge-amber-bg: rgba(251, 191, 36, 0.08);
+  --badge-amber-text: #FBBF24;
+  --badge-amber-border: rgba(251, 191, 36, 0.20);
 
-  --badge-coral-bg: rgba(255, 59, 48, 0.14);
-  --badge-coral-text: #FF3B30;
-  --badge-coral-border: rgba(255, 59, 48, 0.32);
+  --badge-coral-bg: rgba(248, 113, 113, 0.08);
+  --badge-coral-text: #F87171;
+  --badge-coral-border: rgba(248, 113, 113, 0.20);
 
-  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.85);
-  --shadow-card-elevated: 0 16px 48px rgba(0, 0, 0, 0.95);
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.4);
+  --shadow-card-elevated: 0 8px 28px rgba(0, 0, 0, 0.55);
 
-  --nav-frosted-bg: rgba(0, 0, 0, 0.82);
-  --nav-frosted-border: rgba(255, 255, 255, 0.10);
+  --nav-frosted-bg: rgba(9, 10, 12, 0.85);
+  --nav-frosted-border: rgba(255, 255, 255, 0.08);
 }
 
 @layer base {
@@ -183,146 +183,106 @@ html.dark .card-apple-elevated {
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-/* ─── ULTRA PREMIUM GLOSSY & GLASSY BUTTON STYLES ────────────────────── */
+/* ─── MINIMAL ENTERPRISE PRO BUTTON STYLES ────────────────────── */
 
-/* Specular Pointer Tracking Sheen */
-.specular-btn {
-  position: relative;
-  overflow: hidden;
-}
-
-.specular-btn::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(
-    circle 90px at var(--pointer-x, 50%) var(--pointer-y, 50%),
-    rgba(255, 255, 255, 0.38) 0%,
-    transparent 70%
-  );
-  opacity: 0;
-  transition: opacity 0.2s ease-out;
-  z-index: 2;
-}
-
-.specular-btn:hover::after {
-  opacity: 1;
-}
-
-html.dark .specular-btn::after {
-  background: radial-gradient(
-    circle 90px at var(--pointer-x, 50%) var(--pointer-y, 50%),
-    rgba(255, 255, 255, 0.24) 0%,
-    transparent 70%
-  );
-}
-
-/* Primary Glass Pill (Royal / Electric Blue Glass with Specular Highlight) */
+/* Primary Button - High-Contrast Pure Light/Dark Minimal Button */
 .glass-btn-primary {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(0, 0, 0, 0.06) 52%, rgba(0, 0, 0, 0.16) 100%), var(--accent-blue);
-  color: #FFFFFF;
-  border: 1px solid rgba(255, 255, 255, 0.38);
-  box-shadow: 0 3px 10px rgba(0, 102, 204, 0.35), 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 1px 0.8px rgba(255, 255, 255, 0.8), inset 0 -1px 1px rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  background-color: #FFFFFF;
+  color: #0A0B0D;
+  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 1px 0.5px rgba(255, 255, 255, 0.8);
+  transition: all 0.12s ease;
 }
 .glass-btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.12) 48%, rgba(0, 0, 0, 0.04) 52%, rgba(0, 0, 0, 0.12) 100%), var(--accent-blue-hover);
-  box-shadow: 0 5px 16px rgba(0, 102, 204, 0.45), 0 1px 3px rgba(0, 0, 0, 0.15), inset 0 1px 0.8px rgba(255, 255, 255, 0.95), inset 0 -1px 1px rgba(0, 0, 0, 0.2);
+  background-color: #EFEFEF;
+  border-color: #FFFFFF;
+  color: #000000;
   transform: translateY(-0.5px);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16);
 }
 .glass-btn-primary:active:not(:disabled) {
-  transform: scale(0.97);
-  box-shadow: 0 1px 4px rgba(0, 102, 204, 0.3), inset 0 1.5px 2px rgba(0, 0, 0, 0.3);
+  background-color: #E2E2E6;
+  transform: translateY(0);
+}
+html:not(.dark) .glass-btn-primary {
+  background-color: #0A0B0D;
+  color: #FFFFFF;
+  border: 1px solid #0A0B0D;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+html:not(.dark) .glass-btn-primary:hover:not(:disabled) {
+  background-color: #222328;
 }
 
-/* Secondary Pearl / Graphite Glass Button */
+/* Secondary Button - Refined Minimal Zinc/Charcoal */
 .glass-btn-secondary {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 246, 248, 0.88) 100%);
-  color: var(--text-primary);
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0.8px #FFFFFF, inset 0 -1px 1px rgba(0, 0, 0, 0.05);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-}
-html.dark .glass-btn-secondary {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 100%);
-  color: #F5F7FA;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4), inset 0 1px 0.8px rgba(255, 255, 255, 0.35), inset 0 -1px 1px rgba(0, 0, 0, 0.4);
+  background-color: rgba(255, 255, 255, 0.04);
+  color: #D1D2D9;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: all 0.12s ease;
 }
 .glass-btn-secondary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #FFFFFF 0%, rgba(250, 250, 252, 0.96) 100%);
-  border-color: var(--text-muted);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05), inset 0 1px 1px #FFFFFF;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
   transform: translateY(-0.5px);
-}
-html.dark .glass-btn-secondary:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.08) 100%);
-  border-color: rgba(255, 255, 255, 0.3);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.5);
 }
 .glass-btn-secondary:active:not(:disabled) {
-  transform: scale(0.97);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), inset 0 1px 2px rgba(0, 0, 0, 0.08);
+  background-color: rgba(255, 255, 255, 0.03);
+  transform: translateY(0);
+}
+html:not(.dark) .glass-btn-secondary {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E2E8;
+  color: #1D1D1F;
+}
+html:not(.dark) .glass-btn-secondary:hover:not(:disabled) {
+  background-color: #F6F6F9;
+  border-color: #D1D1D6;
 }
 
-/* Utility Glass Button */
+/* Utility Button - Precision Minimal Control */
 .glass-btn-utility {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(245, 245, 247, 0.75) 100%);
-  color: var(--text-primary);
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04), inset 0 1px 0.5px #FFFFFF;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-}
-html.dark .glass-btn-utility {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
-  color: #F5F7FA;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), inset 0 1px 0.5px rgba(255, 255, 255, 0.25);
+  background-color: rgba(255, 255, 255, 0.03);
+  color: #A1A1AA;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: all 0.12s ease;
 }
 .glass-btn-utility:hover:not(:disabled) {
-  border-color: var(--text-muted);
-  transform: translateY(-0.5px);
-}
-.glass-btn-utility:active:not(:disabled) {
-  transform: scale(0.97);
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
 }
 
-/* Danger Glass Button */
+/* Danger Button - Subdued Rose Matte */
 .glass-btn-danger {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.05) 50%, rgba(0, 0, 0, 0.12) 100%), var(--signal-coral);
-  color: #FFFFFF;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: 0 3px 10px rgba(181, 61, 53, 0.35), inset 0 1px 0.8px rgba(255, 255, 255, 0.8), inset 0 -1px 1px rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  background-color: rgba(248, 113, 113, 0.10);
+  color: #F87171;
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  transition: all 0.12s ease;
 }
 .glass-btn-danger:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background-color: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.40);
+  color: #FCA5A5;
   transform: translateY(-0.5px);
 }
 .glass-btn-danger:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(0);
 }
 
-/* Ghost Glass Button */
+/* Ghost Button */
 .glass-btn-ghost {
   background: transparent;
   color: var(--text-secondary);
   border: 1px solid transparent;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.12s ease;
+}
+.glass-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
 }
 .glass-btn-ghost:hover:not(:disabled) {
   background: rgba(0, 0, 0, 0.05);
