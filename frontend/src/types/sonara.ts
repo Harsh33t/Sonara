@@ -78,7 +78,9 @@ export interface ChallengeVerifyResponse {
 
 export interface SemanticMarker {
   family: string;
-  count: number;
+  description?: string;
+  /** Not emitted by the backend, which sends the evidence spans themselves. */
+  count?: number;
   evidence: string[];
 }
 
@@ -86,12 +88,46 @@ export interface SemanticPatternAssessment {
   level: SemanticLevel;
   families: string[];
   markers: SemanticMarker[];
+  rationale?: string[];
+  caveat?: string;
+}
+
+/** One recognised Indian scam playbook, and what in the transcript fired it. */
+export interface ScamFamilyMatch {
+  family: string;
+  label: string;
+  explanation: string;
+  level: SemanticLevel;
+  evidence: string[];
+  corroborating_axes: string[];
+  /** True when a hook fired that has no ordinary use in a live call. */
+  definitive: boolean;
+}
+
+/**
+ * India-specific scam-script intelligence. This is request risk, on the same four-point
+ * scale as the rest of S3 - never a voice-authenticity judgement and never a probability.
+ */
+export interface ScamPatternAssessment {
+  level: SemanticLevel;
+  matches: ScamFamilyMatch[];
+  primary_family: string | null;
+  pattern_label: string | null;
+  axes: string[];
+  rationale: string[];
+  /** The transcript reads as discussing or warning about these scams, so the level is capped. */
+  awareness_context: boolean;
+  caveat?: string;
 }
 
 export interface SemanticLanguageModelAssessment {
   level: SemanticLevel;
   rationale: string;
   indicators: string[];
+  available?: boolean;
+  scam_family?: string | null;
+  indian_scam_pattern?: boolean;
+  pattern_label?: string;
 }
 
 export interface SemanticResponse {
@@ -100,6 +136,7 @@ export interface SemanticResponse {
   level: SemanticLevel;
   provenance: string;
   patterns?: SemanticPatternAssessment;
+  scam_patterns?: ScamPatternAssessment;
   language_model?: SemanticLanguageModelAssessment;
   detail?: string;
 }
@@ -140,6 +177,7 @@ export interface CallDetailReport extends CallRecordSummary {
   } | null;
   semantic_detail?: {
     patterns?: SemanticPatternAssessment;
+    scam_patterns?: ScamPatternAssessment;
     language_model?: SemanticLanguageModelAssessment;
     [key: string]: unknown;
   } | null;

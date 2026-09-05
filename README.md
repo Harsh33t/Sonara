@@ -85,6 +85,26 @@ Sonara never relies on a single point of failure:
   - High-value redirection (*"Rahul Sharma - HDFC Bank ₹50,000"*)
 * **Codec Immune:** Compression strips vocoder artifacts, but **meaning remains 100% intact**.
 
+#### India-specific scam intelligence
+
+S3 also recognises eight Indian social-engineering playbooks and names which one a call
+resembles: **digital arrest / law-enforcement impersonation**, **fake KYC / bank
+verification**, **courier / customs parcel**, **OTP / UPI PIN credential extraction**,
+**refund / cashback reversal**, **investment / quick-profit**, **loan advance-fee**, and
+**family-emergency impersonation**. English and Hinglish, with a small normalisation layer
+for the forms speech recognition reliably mangles (`K Y C`, `O T P`, `aadhar`).
+
+This is **request-risk intelligence, not voice-authenticity detection.** A caller reading a
+scam script may be a person or a clone, and nothing in this layer distinguishes them — S1
+scores the voice, independently, and S3 never speaks to it.
+
+A hook alone is never enough. Indian vocabulary is not evidence: KYC, UPI, OTP, Aadhaar
+and customs are ordinary parts of daily life, so a playbook fires only when its hook
+appears alongside independent coercion, and transcripts that discuss, teach or warn about
+these scams are capped rather than flagged. There is **no EER or fraud percentage** here,
+because no labelled corpus of genuine and fraudulent Indian call transcripts exists to fit
+one on — the output is a documented four-point rule: `none / notable / elevated / high`.
+
 ---
 
 ## Measured Benchmarks

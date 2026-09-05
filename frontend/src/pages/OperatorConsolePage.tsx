@@ -559,10 +559,15 @@ export const OperatorConsolePage: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Tactical Amber Indicator */}
+                  {/* Names the Indian scam playbook when one was recognised. This is
+                      request risk: it says what was asked for, never anything about
+                      whether the voice was synthetic - that is Signal 1's alone. */}
                   <div className="w-full">
                     <div className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--badge-amber-bg)] text-[var(--signal-amber)] border border-[var(--badge-amber-border)] shadow-inner">
-                      <span className="truncate">Urgent Wire Transfer Request</span>
+                      <span className="truncate">
+                        {selectedReport?.semantic_detail?.scam_patterns?.pattern_label ??
+                          'Urgent Wire Transfer Request'}
+                      </span>
                       <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-amber)] animate-pulse shrink-0 ml-1.5" />
                     </div>
                   </div>

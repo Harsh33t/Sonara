@@ -47,6 +47,7 @@ from kavach.challenge.verify import verify as verify_challenge
 from kavach.fusion.calibrate import ScoreFusion
 from kavach.semantic.analyse import analyse as analyse_semantics
 from kavach.semantic.analyse import combine as combine_semantics
+from kavach.semantic.india import assess_scam_patterns
 from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import BANDS, DEPLOYMENT_PRIOR, StreamingSession
 from kavach.serving.store import CallStore
@@ -678,24 +679,28 @@ async def semantic(
         )
 
     markers = assess_markers(text)
+    # The playbook layer runs before the model and is unaffected by it: if Ollama is down,
+    # /semantic still answers with both deterministic readings rather than degrading to
+    # the generic one.
+    scam = assess_scam_patterns(text)
     opinion = analyse_semantics(text)
-    level, provenance = combine_semantics(markers.level, opinion)
+    level, provenance = combine_semantics(markers.level, opinion, scam.level)
+    detail = {
+        "patterns": markers.as_dict(),
+        "scam_patterns": scam.as_dict(),
+        "language_model": opinion.as_dict(),
+    }
     payload = {
         "status": "ok",
         "transcript": text,
         "level": level,
         "provenance": provenance,
-        "patterns": markers.as_dict(),
-        "language_model": opinion.as_dict(),
+        **detail,
     }
 
     # Fuse with persistent call record if call_id provided
     if call_id:
-        STORE.update_multisignal(
-            call_id,
-            semantic_level=level,
-            semantic_detail={"patterns": markers.as_dict(), "language_model": opinion.as_dict()},
-        )
+        STORE.update_multisignal(call_id, semantic_level=level, semantic_detail=detail)
 
     return JSONResponse(payload)
 
