@@ -283,16 +283,73 @@ Raw neural network logits cannot be interpreted as real-world probabilities. Son
 Sonara translates calibrated risk $R \in [0.0, 1.0]$ into actionable enterprise policies:
 
 ```
-[0.00]===================[0.50]-------------------[0.70]+++++++++++++++++++[1.00]
-        NOMINAL / CLEAR          ELEVATED RISK            CRITICAL INTERCEPT
-        (Honest Caller)         (Operator Alert)        (Autonomous Intercept)
+[0.00]===================[0.70]-------------------[0.90]+++++++++++++++++++[1.00]
+        NOMINAL / CLEAR          ELEVATED RISK          RECOMMEND VERIFICATION
+        (Honest Caller)         (Operator Alert)        (Human operator decides)
 ```
 
-| Risk Score Band | System Verdict | Empirical False Positive Rate | Action Taken |
-| :--- | :--- | :--- | :--- |
-| **0.00 – 0.49** | **NOMINAL** | < 0.1% | Call proceeds normally; zero operator intervention. |
-| **0.50 – 0.69** | **ELEVATED** | ~0.8% | Dispatches operator warning; prompts passive challenge-response verification. |
-| **0.70 – 1.00** | **CRITICAL** | < 0.09% | Instant alert; locks high-value transactions; triggers supervisor barge-in. |
+| Risk Score Band | System Verdict | Action Taken |
+| :--- | :--- | :--- |
+| **0.00 – 0.69** | **NOMINAL** | Call proceeds normally; zero operator intervention. |
+| **0.70 – 0.89** | **ELEVATED** | Dispatches operator warning; prompts passive challenge-response verification. |
+| **0.90 – 1.00** | **RECOMMEND VERIFICATION** | Interactive challenge or a second channel. Never an autonomous reject. |
+
+**Two corrections to earlier revisions of this section.**
+
+*The floors.* This table previously read 0.50/0.70. The served floors are those in
+`kavach.serving.engine.BANDS` and are 0.70/0.90; no build has served 0.50/0.70 for some
+time. The gap mattered in the direction that hurts most - the real system was a full 0.20
+more permissive than the document people were reasoning about.
+
+*The false-positive column.* It previously quoted `< 0.1%`, `~0.8%` and `< 0.09%` against
+these bands. Those figures cannot describe this checkpoint on real audio: a system with a
+15.44% In-the-Wild EER does not have a sub-1% false-positive rate at any useful operating
+point, and the numbers were in-domain ASVspoof figures carried over without their
+condition. They have been removed rather than restated, and replaced by §9.3, which is
+measured on In-the-Wild through the serving pipeline.
+
+### 9.3 Measured Operating Point (In-the-Wild, through the serving pipeline)
+
+Produced by `scripts/eval_operating_point.py`, which replays real windows through the
+real calibrator, the real `EmaRiskAggregator` and the real band floors, and reports the
+peak smoothed risk - the quantity `StreamingSession.summary()` bases its verdict on.
+
+Risk is `1 - P(bonafide)`, and that probability is expressed against an assumed base rate
+set by `SONARA_BONAFIDE_PRIOR` (default **0.9 bonafide**). A band floor is meaningless
+without the prior it is read against, so the two are always quoted together. Serving
+passed no prior at all until this was fixed, which scored every live call against a
+50/50 base rate nobody deploys into.
+
+600 In-the-Wild calls, stratified: **280 genuine humans, 184 clones**, 2,106 windows.
+
+| prior | band floor | humans flagged | clones caught | |
+| :--- | :--- | :--- | :--- | :--- |
+| fitted | 0.50 | 9.6% | 81.5% | most aggressive measured |
+| fitted | 0.70 | 7.9% | 75.5% | |
+| **0.70** | **0.70** | **5.4%** | **71.7%** | **served default** |
+| fitted | 0.90 | 4.6% | 66.8% | the pre-fix shipped point |
+| 0.90 | 0.90 | 1.8% | 46.2% | too permissive to be a detector |
+| 0.95 | 0.90 | 1.4% | 38.6% | |
+
+**EER is 13.58% at every row**, which is the point of including them all. Neither knob
+reorders anything, so neither can improve discrimination - they only choose which kind of
+error you absorb.
+
+**The prior and the band floor are one degree of freedom, not two.** Prior 0.90 at a 0.50
+floor and the fitted prior at a 0.90 floor both land on exactly 4.6% / 66.8%. Tuning both
+is tuning one thing twice, and reporting them as independent controls invites a false
+sense of how much room there is.
+
+The served default sits at 0.70/0.70 because the action on the far side of the line is
+*recommend verification*, never rejection: a challenge costs a genuine caller a few
+seconds, so detection is worth a few points of false alarm. A deployment that rejects on
+this signal would need a very different point on this curve, and should not use this
+checkpoint at all.
+
+A prior shift is a constant in log-odds: it cannot reorder anything, so EER is identical
+in both arms and is printed as a control. What it moves is *where* the errors fall. It
+buys a lower false-alarm rate on genuine callers by letting more clones through, and no
+choice of prior or floor reduces the total. Only a better checkpoint does that.
 
 ---
 

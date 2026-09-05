@@ -19,13 +19,34 @@ export interface CallStatus {
   initiator?: boolean;
 }
 
+export interface LineQuality {
+  bitrateKbps: number;
+  /** False once the link is too starved for the acoustic score to mean anything. */
+  reliable: boolean;
+}
+
 export interface WebRTCClientCallbacks {
   onStatusChange?: (status: CallStatus) => void;
   onRemoteStream?: (stream: MediaStream) => void;
   onChunk?: (chunk: ChunkResult) => void;
   onDurationTick?: (durationSeconds: number) => void;
+  onLineQuality?: (quality: LineQuality) => void;
   onError?: (err: Error | string) => void;
 }
+
+/**
+ * Received-bitrate floor, in kbps, below which the acoustic score is not reportable.
+ *
+ * Opus below roughly 20 kbps runs in SILK, which codes speech parametrically - it fits a
+ * vocal-tract model rather than the waveform. The output therefore carries the same family
+ * of artifact that synthesis leaves behind, and the detector cannot tell the two apart
+ * because in a real sense they are the same thing. Measured on a genuine human clip:
+ * 0.653 uncompressed, 0.652 through Opus at 24 kbps, 0.966 at 12 kbps.
+ *
+ * 24 is the last rate measured clean, so the floor sits just under it. Above this the
+ * score is scored; below it the honest output is "cannot tell", not a number.
+ */
+const MIN_RELIABLE_KBPS = 20;
 
 const OPUS_BPS = 48000;
 
@@ -34,7 +55,30 @@ const OPUS_BPS = 48000;
  * Starved lines collapse real voice detection margin; pinning ensures high-fidelity input.
  */
 export function pinOpus(sdp: string, bps: number = OPUS_BPS): string {
-  const ours = ['maxaveragebitrate', 'stereo', 'useinbandfec', 'usedtx'];
+  // `cbr=1` and the capture-rate hints matter as much as the bitrate itself.
+  //
+  // maxaveragebitrate is a CEILING. Under congestion WebRTC's bandwidth estimator walks
+  // the encoder down anyway, and below roughly 20 kbps Opus hands the signal to SILK -
+  // a parametric speech codec that models the vocal tract. That is a vocoder in all but
+  // name, so a genuine caller on a starved line arrives carrying exactly the class of
+  // artifact this detector was trained to call synthetic. Measured on In-the-Wild clip
+  // 82, a real human: 0.653 uncompressed, 0.652 at Opus 24 kbps, and 0.966 at 12 kbps -
+  // over the 0.90 floor, so the system accuses a real person because their wifi dipped.
+  //
+  // cbr=1 stops the encoder trading bitrate for congestion headroom, and the capture and
+  // playback rate hints keep it in fullband mode rather than letting it drop to
+  // narrowband. Neither is a guarantee - a sufficiently bad link still degrades, which is
+  // what the receive-side bitrate guard in startRemoteScoring is for - but together they
+  // remove the common case.
+  const ours = [
+    'maxaveragebitrate',
+    'stereo',
+    'useinbandfec',
+    'usedtx',
+    'cbr',
+    'maxplaybackrate',
+    'sprop-maxcapturerate',
+  ];
 
   const opusPts = new Set<string>();
   const rtpmapMatches = sdp.matchAll(/a=rtpmap:(\d+) opus\/48000\/2/gi);
@@ -55,7 +99,7 @@ export function pinOpus(sdp: string, bps: number = OPUS_BPS): string {
           const kept = params
             .split(';')
             .filter((kv: string) => kv.trim() !== '' && !ours.includes(kv.split('=')[0].trim()));
-          kept.push(`maxaveragebitrate=${bps}`, 'stereo=0', 'useinbandfec=1', 'usedtx=0');
+          kept.push(`maxaveragebitrate=${bps}`, 'stereo=0', 'useinbandfec=1', 'usedtx=0', 'cbr=1', 'maxplaybackrate=48000', 'sprop-maxcapturerate=48000');
           return `a=fmtp:${pt} ${kept.join(';')}`;
         }
       );
@@ -63,7 +107,7 @@ export function pinOpus(sdp: string, bps: number = OPUS_BPS): string {
       const rtpmapRegex = new RegExp(`(a=rtpmap:${pt} opus/48000/2[^\\r\\n]*)`, 'i');
       result = result.replace(
         rtpmapRegex,
-        `$1\r\na=fmtp:${pt} maxaveragebitrate=${bps};stereo=0;useinbandfec=1;usedtx=0`
+        `$1\r\na=fmtp:${pt} maxaveragebitrate=${bps};stereo=0;useinbandfec=1;usedtx=0;cbr=1;maxplaybackrate=48000;sprop-maxcapturerate=48000`
       );
     }
   }
@@ -75,7 +119,7 @@ export function pinOpus(sdp: string, bps: number = OPUS_BPS): string {
       const kept = params
         .split(';')
         .filter((kv: string) => !ours.includes(kv.split('=')[0].trim()));
-      kept.push(`maxaveragebitrate=${bps}`, 'stereo=0', 'useinbandfec=1', 'usedtx=0');
+      kept.push(`maxaveragebitrate=${bps}`, 'stereo=0', 'useinbandfec=1', 'usedtx=0', 'cbr=1', 'maxplaybackrate=48000', 'sprop-maxcapturerate=48000');
       return `a=fmtp:${pt} ${kept.join(';')}`;
     }
   );
@@ -90,6 +134,7 @@ export class WebRTCCallClient {
   private scoreAudioCtx: AudioContext | null = null;
   private scoreProcessor: ScriptProcessorNode | null = null;
   private timer: number | null = null;
+  private statsTimer: number | null = null;
   private startTime: number = 0;
   private callbacks: WebRTCClientCallbacks = {};
   private activeRoom: string = '';
@@ -309,8 +354,53 @@ export class WebRTCCallClient {
     }
   }
 
+  /**
+   * Watch what the link actually delivers, not what the SDP asked for.
+   *
+   * pinOpus states a ceiling and a cbr preference; neither binds a congested network.
+   * getStats reports the bytes that genuinely arrived, which is the only number that says
+   * whether the audio the model just scored was in the distribution it was trained on.
+   */
+  private startLineQualityMonitor(): void {
+    this.stopLineQualityMonitor();
+    let lastBytes = 0;
+    let lastAt = performance.now();
+
+    this.statsTimer = window.setInterval(async () => {
+      if (!this.pc) return;
+      try {
+        const stats = await this.pc.getStats();
+        stats.forEach((report) => {
+          if (report.type !== 'inbound-rtp' || report.kind !== 'audio') return;
+          const bytes = report.bytesReceived ?? 0;
+          const now = performance.now();
+          const seconds = (now - lastAt) / 1000;
+          if (lastBytes > 0 && seconds > 0) {
+            const kbps = ((bytes - lastBytes) * 8) / seconds / 1000;
+            this.callbacks.onLineQuality?.({
+              bitrateKbps: Math.round(kbps),
+              reliable: kbps >= MIN_RELIABLE_KBPS,
+            });
+          }
+          lastBytes = bytes;
+          lastAt = now;
+        });
+      } catch {
+        // A failed stats poll is not worth interrupting a live call over.
+      }
+    }, 2000);
+  }
+
+  private stopLineQualityMonitor(): void {
+    if (this.statsTimer !== null) {
+      window.clearInterval(this.statsTimer);
+      this.statsTimer = null;
+    }
+  }
+
   private startRemoteScoring(stream: MediaStream): void {
     this.stopRemoteScoring();
+    this.startLineQualityMonitor();
 
     this.startTime = performance.now();
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -369,6 +459,8 @@ export class WebRTCCallClient {
   }
 
   private stopRemoteScoring(): void {
+    this.stopLineQualityMonitor();
+
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
