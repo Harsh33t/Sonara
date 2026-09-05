@@ -61,7 +61,7 @@ Either way **it belongs in the eval report**, because it is a good finding rathe
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
 
-### The false positive is fixed — but by the augmentation recipe, not by wideband
+### Wideband training cuts cross-dataset EER from 25.44% to 15.44%
 
 `configs/train_wideband.yaml`, best dev EER **0.49% at epoch 4**, early stopped at 11.
 Calibrator fitted the same way `chunk_clean` was (validation split, clean condition, 4,000
@@ -127,11 +127,38 @@ wideband part is paid for with three extra clone misses. `train_wideband.yaml` i
 positive on genuine Opus audio and a mild negative on clone recall, not the fix it looked
 like before the control existed.
 
-**Recommendation: serve `codec_narrowband_control`.** It removes the false positive, keeps
-clone recall at the old model's level, has the best in-domain EER, and needs no wideband
-pool. Choose `codec_wideband` only if maximum headroom on genuine Opus audio is worth
-losing borderline clones - and note it is the *clone* side that is the product's reason to
-exist.
+**That recommendation was wrong, and the proper eval overturned it.** On In-the-Wild -
+31,779 clips, a corpus none of these models trained on, which is the number CLAUDE.md says
+to quote:
+
+| model | EER | 95% CI | min-tDCF |
+|---|---|---|---|
+| codec_augmented (old) | 25.44% | [24.91-25.84] | 0.7166 |
+| codec_narrowband_control | 24.32% | [23.85-24.79] | 0.6621 |
+| **codec_wideband** | **15.44%** | **[15.01-15.82]** | **0.4177** |
+
+The control barely moves. **The wideband model drops ten points and its interval does not
+approach either of the others.** So the augmentation recipe was not the story after all -
+the wideband presets are, and the 18-clip local comparison that suggested otherwise was
+simply too small to see it.
+
+Checked for leakage before believing it, per CLAUDE.md: the corpora share **zero** speakers
+and **zero** paths. It is also mechanistically sensible - In-the-Wild is real-world
+recording (YouTube, podcasts) that has been through consumer and wideband codecs, so a
+model trained on wideband Opus and AMR-WB is closer to that domain than one trained on
+narrowband telephony. 15.44% sits well inside CLAUDE.md's honest 12-25% band, and beats the
+previously documented *fused* four-signal figure of 23.03% using the artifact model alone.
+
+**Recommendation: serve `codec_wideband`** with `chunk_clean_wideband`. It removes the
+false positive, and it generalises far better than anything else here.
+
+**The reversal is the lesson worth keeping.** This conclusion flipped twice in one night:
+the 18-clip live comparison said wideband won, the control arm on those same 18 clips said
+the augmentation recipe won, and 31,779 held-out clips said wideband by ten points. The
+local set is useful for catching a false positive on a specific voice and useless for
+ranking models. The clone-recall cost measured on it - 11 misses against 8 - is 39
+clip-conditions and should not be weighed against a result with non-overlapping confidence
+intervals on a corpus 1,700 times larger.
 
 **Sample size caveat, which applies to all of the above.** Five genuine clips and thirteen
 clones. A difference of one to three misses is inside noise on a set this small, and none
