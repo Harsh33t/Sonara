@@ -209,3 +209,51 @@ def test_the_final_flush_still_counts():
     before = s.aggregator.updates
     s.flush()
     assert s.aggregator.updates > before
+
+
+# -- the served checkpoint must be the one that was actually measured best ---------------
+
+
+def test_serving_defaults_name_the_best_measured_model():
+    """Two people trained models in parallel; the losing one merges without a conflict.
+
+    `app.py` holds DEFAULT_CHECKPOINT and DEFAULT_CALIBRATOR as plain strings, and at least
+    one branch sets them to a different pair. Git resolves that silently - same file, no
+    overlapping edit, no conflict marker - so `main` can end up serving a different model
+    than the one the evaluation chose, with nothing to notice it.
+
+    Measured on In-the-Wild, 31,779 clips, a corpus none of these trained on:
+
+        codec_wideband            15.44%  [15.01-15.82]   <- served
+        codec_narrowband_control  24.32%  [23.85-24.79]
+        codec_augmented           25.44%  [24.91-25.84]
+        codec_all                 27.27%  [26.76-27.70]
+        modern_phone              29.79%  [29.29-30.24]
+
+    modern_phone has the *best* in-domain dev EER of all of them, 0.202% against
+    codec_wideband's 0.4853%, and the worst cross-dataset EER. Dev EER ranked these models
+    close to backwards, so it must not be the thing anyone selects on.
+
+    If a better model is measured, change this test in the same commit that changes the
+    default - deliberately, with a number behind it.
+    """
+    from kavach.serving.app import DEFAULT_CALIBRATOR, DEFAULT_CHECKPOINT
+
+    assert DEFAULT_CHECKPOINT == "models_store/codec_wideband/best.pt", (
+        f"serving {DEFAULT_CHECKPOINT}, but codec_wideband measured 15.44% on In-the-Wild "
+        "and is the only arm inside CLAUDE.md's 12-25% band"
+    )
+    assert DEFAULT_CALIBRATOR == "chunk_clean_wideband", (
+        f"serving calibrator {DEFAULT_CALIBRATOR}, which was not fitted for this "
+        "checkpoint - a mismatched calibrator gives a mis-scaled probability"
+    )
+
+
+def test_the_served_checkpoint_is_in_the_repo():
+    """A default naming a file only one machine has starts every clone in an error state."""
+    from kavach.serving.app import DEFAULT_CHECKPOINT
+    from kavach.utils.paths import project_root
+
+    assert (project_root() / DEFAULT_CHECKPOINT).exists(), (
+        f"{DEFAULT_CHECKPOINT} is not present; it must be committed, not left on one laptop"
+    )
