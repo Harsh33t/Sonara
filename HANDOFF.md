@@ -61,6 +61,35 @@ Either way **it belongs in the eval report**, because it is a good finding rathe
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
 
+### Head to head: every model that exists, on the same 31,779 clips
+
+Two people trained in parallel. `modern_phone` is Harsheet's, trained on his machine to 60
+epochs (best at 40) and published to HuggingFace `Harsh33t/Sunniva-kavach` rather than
+committed; it was pulled from there and evaluated here on identical data.
+
+| model | In-the-Wild EER | 95% CI | dev EER |
+|---|---|---|---|
+| **codec_wideband** | **15.44%** | [15.01-15.82] | 0.4853% |
+| codec_narrowband_control | 24.32% | [23.85-24.79] | 0.3019% |
+| codec_augmented | 25.44% | [24.91-25.84] | 0.3297% |
+| codec_all | 27.27% | [26.76-27.70] | 0.8150% |
+| modern_phone (Harsheet) | 29.79% | [29.29-30.24] | **0.2020%** |
+
+**Read that last column against the second.** `modern_phone` has the best in-domain dev EER
+of anything here and the worst cross-dataset EER. `codec_narrowband_control` is second-best
+in-domain and second-worst out of domain. `codec_wideband` is *fourth* in-domain and first
+by nine points where it counts. Dev EER ranked these five almost exactly backwards.
+
+That is not bad luck, it is the expected shape: `modern_phone` ran 60 epochs against
+codec_wideband's 12, and more epochs on one corpus buys in-domain fit at the cost of
+everything else. **Nobody should select a checkpoint on dev EER in this project**, and the
+next person to train something needs to read this before quoting a number.
+
+`tests/test_serving.py` now asserts the serving default is `codec_wideband` +
+`chunk_clean_wideband`, because the alternative merges without a conflict: the defaults are
+plain strings in one file, and a branch setting them elsewhere produces no marker. The test
+is the only thing that will notice.
+
 ### The all-codecs arm confirms it is wideband Opus, not codec variety
 
 `codec_all` (preset_family `all`, pool_size 16, adding MP3/AAC/Ogg) finished 40 epochs,
