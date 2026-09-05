@@ -335,6 +335,74 @@ through 16 kbps Opus) sits above three of the four missed clones; on this eviden
 threshold separates them, and tuning one on 23 clips is the overfitting CLAUDE.md warns
 about. The honest levers are the wideband retrain and more speech.
 
+## S3 now recognises Indian scam playbooks (2026-09-05)
+
+`src/kavach/semantic/india.py`, wired into `POST /semantic` as a third `scam_patterns`
+block beside `patterns` and `language_model`. **Not a fourth signal.** S3 already asked
+"is this request shaped like coercion"; it now also asks "which known Indian script is
+this, and what stage is it at". The seven generic families in `markers.py` are
+byte-identical to before, and this still describes the request rather than the voice.
+
+Why it earns its place: S1 is weakest exactly where these calls live. A digital-arrest
+call through a mobile network arrives with 34% cross-dataset EER against it, because the
+codec destroys the vocoder artifacts the acoustic model reads. The script survives the
+codec completely, so when the voice evidence is uncertain the playbook may not be.
+
+**Eight families**: `digital_arrest`, `fake_kyc`, `courier_customs`, `credential_upi`,
+`refund_cashback`, `investment`, `loan_banking`, `family_emergency`. Adding a ninth needs
+one taxonomy entry and its tests, nothing else.
+
+**The design constraint that mattered most was the opposite of catching scams.** Indian
+vocabulary is not evidence of fraud — hundreds of millions of people discuss KYC, UPI,
+OTPs and customs every ordinary day, and a layer that flagged those words would be useless
+in exactly the country it was built for. So:
+
+- a hook with nothing behind it is a mention, not a scam: "I need to update my KYC" stays
+  at `none`. Level comes from hook + independent pressure axes, not keyword counts.
+- a *definitive* hook (no ordinary use in a live call, like telling someone they are under
+  digital arrest) starts at `elevated` alone and reaches `high` with one corroborating axis.
+- awareness, teaching and warning contexts are capped at `notable`. Every security class
+  and bank awareness campaign uses the full vocabulary of the scam it warns about.
+- a negated request is not the request. "Never share your OTP" contains the ask verbatim
+  and means its opposite, so negation is checked within the trigger's own clause.
+
+Two bugs found by testing rather than by reading:
+
+1. The negation window leaked across commas, so in "stay on the line, do not tell your
+   family, and read me the OTP" the caller's own isolation instruction read as a refusal
+   and the credential request — the strongest thing in the transcript — vanished from the
+   report. Clause boundaries now include commas.
+2. The generic axes were computed on the raw transcript while the hooks were computed on
+   the ASR-normalised one, so "your K Y C has expired, tell me the O T P" fired a hook
+   with nothing corroborating it. Both now read the normalised text; `markers.assess()`
+   still reads raw, so generic S3 behaviour is unchanged.
+
+**Verified**: 110 semantic unit tests (27 pre-existing, unmodified, all passing + 83 new),
+and the full 28-row demonstration matrix through live HTTP on `:8100`. Every scam and
+Hinglish row `high`, every benign row `none`, awareness capped at `notable`, both
+prompt-injection rows still `high`.
+
+**The Qwen prompt** now fences the transcript as untrusted caller content, names the eight
+families, and returns `scam_family` / `indian_scam_pattern` / `pattern_label` alongside the
+original fields. A family outside the taxonomy is dropped rather than passed on.
+`qwen2.5:7b-instruct` is **not pulled on this Mac**, so the live prompt test ran against
+`llama3.1:latest`: it classified digital arrest correctly, left benign KYC at `none`,
+refused both injections (still `elevated`, not the `LOW` they demanded), and leaked no
+prompt content. That validates the prompt and schema, not Qwen's own judgement.
+
+**Known limitations, none of them hidden:**
+- No EER, no percentage. There is still no labelled corpus of genuine and fraudulent
+  Indian call transcripts, so the four-point scale is a documented rule and nothing more.
+- `assess("We should never share a UPI PIN with another person.")` returns `elevated` from
+  the *generic* layer (`payment` + `credentials` is a high-risk pair). This pre-dates the
+  feature — verified against `HEAD` — and the India layer correctly returns `none`. Fixing
+  it means touching the seven generic families, which was out of scope here.
+- A negation split from its verb by a parenthetical ("I will not, under any circumstance,
+  share my OTP") is not seen, because the comma ends the clause. Fails towards flagging a
+  refusal, which an operator can dismiss, rather than towards missing a request.
+- Deterministic Hindi coverage is Hinglish in Latin script only. Devanagari input is left
+  to the LLM layer.
+
 ## The call demo connects now — what was actually wrong (2026-09-05)
 
 Four separate faults, three of them silent. Measured with two headless Chromium contexts

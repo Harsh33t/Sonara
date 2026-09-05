@@ -1094,6 +1094,17 @@ Two caveats to carry into any number produced from these clips:
       maps spoken homophones, so 20 s of unrelated prose measured on Avi's voice
       normalised to "24" purely from *for* and *to*. Matching is now free-start/free-end
       approximate substring, with tests that it still rejects a wrong answer.
+- [x] **8b — India-specific scam intelligence in S3 — BUILT.** `src/kavach/semantic/india.py`,
+      83 new tests. Eight Indian playbooks (digital arrest, fake KYC, courier/customs,
+      OTP/UPI credential extraction, refund/cashback, investment, loan advance-fee,
+      family emergency) in English and Hinglish, reported as `scam_patterns` on
+      `POST /semantic`. **Not a fourth signal** — it is S3 given local vocabulary, and it
+      still describes the request rather than the voice. A hook fires only with independent
+      corroboration, and awareness/refusal contexts are capped, because the failure that
+      would make this useless in India is flagging the ordinary words of Indian banking.
+      No EER and no percentage: there is still no labelled corpus of genuine and fraudulent
+      Indian transcripts. The generic seven families are byte-identical to before.
+
 - [x] **8 — Ollama semantic layer — BUILT.** `src/kavach/semantic/`, 28 tests, plus
       `POST /semantic` taking a transcript or audio. **The one signal a telephony codec
       cannot degrade**: compression destroys the vocoder artifacts the detector reads and

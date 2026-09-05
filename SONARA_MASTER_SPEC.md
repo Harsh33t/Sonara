@@ -120,7 +120,8 @@ Incoming Stream ──► [S1: Acoustic Artifacts] ──► P(Artifact | Wavefo
        - *Financial Redirection*: *"Wire to Rahul Sharma"*, *"₹50,000"*, *"IFSC code"*.
        - *Credential Extraction*: *"Read back the OTP"*, *"Password verification"*.
      - **Local LLM Intent Reasoner**: Fast local Qwen2.5 7B / Llama-3 8B evaluating psychological coercion nuance.
-  3. **Ethical Isolation**: S3 strictly describes the *request*, never the *voice*. A legitimate caller in a genuine family emergency will produce urgent language; thus, S3 escalates the requirement for identity verification without falsely declaring the caller's physical voice to be synthetic.
+  3. **India-Specific Scam Taxonomy**: A third deterministic pass over eight recognised Indian playbooks — `digital_arrest`, `fake_kyc`, `courier_customs`, `credential_upi`, `refund_cashback`, `investment`, `loan_banking`, `family_emergency` — in English and Hinglish. A playbook hook scores nothing on its own; it fires only alongside independent pressure axes (threat, isolation, remote access, verification pretext, local urgency, payment mechanics, plus the seven generic families). Awareness, teaching and refusal contexts are capped, because a bank's own "never share your OTP" advice contains the request verbatim and means its opposite. Reported as `scam_patterns` beside the existing `patterns` and `language_model` blocks; there is no probability, for the same reason the rest of S3 has none.
+  4. **Ethical Isolation**: S3 strictly describes the *request*, never the *voice*. A legitimate caller in a genuine family emergency will produce urgent language; thus, S3 escalates the requirement for identity verification without falsely declaring the caller's physical voice to be synthetic.
 
 ---
 
