@@ -4,6 +4,7 @@ export type CallStatusType =
   | 'idle'
   | 'requesting_permission'
   | 'connecting'
+  | 'waiting'
   | 'negotiating'
   | 'live'
   | 'peer_left'
@@ -125,6 +126,19 @@ export function pinOpus(sdp: string, bps: number = OPUS_BPS): string {
   );
 }
 
+/**
+ * How long a negotiation may sit unconnected before it is restarted rather than waited on.
+ *
+ * A candidate pair that has not completed in this long is not slow, it is wrong - the
+ * usual cause is a candidate that went missing while a socket was still opening, and no
+ * amount of further waiting produces one. Restarting ICE regathers from scratch, which
+ * costs a second; waiting costs the rest of the call.
+ */
+const ICE_RESTART_AFTER_MS = 8000;
+
+/** When to stop calling it "connecting" and say plainly that it is not going to connect. */
+const CONNECT_GIVE_UP_MS = 20000;
+
 export class WebRTCCallClient {
   private pc: RTCPeerConnection | null = null;
   private sigWs: WebSocket | null = null;
@@ -135,11 +149,19 @@ export class WebRTCCallClient {
   private scoreProcessor: ScriptProcessorNode | null = null;
   private timer: number | null = null;
   private statsTimer: number | null = null;
+  private restartTimer: number | null = null;
+  private giveUpTimer: number | null = null;
   private startTime: number = 0;
   private callbacks: WebRTCClientCallbacks = {};
   private activeRoom: string = '';
   private isConnecting: boolean = false;
   private pendingCandidates: RTCIceCandidateInit[] = [];
+  /** Signalling produced before the socket finished opening, replayed in order once it has. */
+  private outbox: string[] = [];
+  /** Resolves when the microphone tracks are on the peer connection. Only media waits on it. */
+  private micReady: Promise<void> | null = null;
+  private isInitiator: boolean = false;
+  private hasRestarted: boolean = false;
 
   constructor(callbacks: WebRTCClientCallbacks) {
     this.callbacks = callbacks;
@@ -158,15 +180,36 @@ export class WebRTCCallClient {
   }
 
   public async join(room: string): Promise<void> {
+    // A retry must not leave the previous attempt's socket sitting in the room. The
+    // server counts it, and two of those make the room permanently full.
+    this.teardown();
+
     const cleanRoom = (room || 'sonara').trim();
     this.activeRoom = cleanRoom;
     this.isConnecting = true;
 
+    this.pc = this.createPeerConnection();
+
+    // The room and the microphone are opened together, deliberately.
+    //
+    // Serialising them puts the entire permission dialog on the critical path: until
+    // somebody reads a browser prompt and clicks Allow, this peer is not in the room at
+    // all, so the second device connects to an empty room and both screens sit on
+    // "connecting". Signalling needs no microphone - only the offer and the answer do,
+    // and those await `micReady` below. So the room is hosted in milliseconds and the
+    // microphone catches up on its own time.
+    this.micReady = this.openMicrophone();
+    this.openSignalling(cleanRoom);
+
     this.callbacks.onStatusChange?.({
       type: 'requesting_permission',
-      message: 'Requesting microphone access...',
+      message: 'Opening room and requesting microphone...',
     });
 
+    await this.micReady;
+  }
+
+  private async openMicrophone(): Promise<void> {
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -184,40 +227,51 @@ export class WebRTCCallClient {
         message: 'Microphone blocked — needs HTTPS and microphone permission',
       });
       this.callbacks.onError?.(msg);
+      this.teardown();
       throw new Error(msg);
     }
 
-    this.callbacks.onStatusChange?.({
-      type: 'connecting',
-      message: 'Connecting to signalling room...',
-    });
+    this.attachLocalTracks();
+  }
 
-    this.pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:stun.cloudflare.com:3478' },
-      ],
-    });
-
-    this.localStream.getTracks().forEach((track) => {
-      if (this.pc && this.localStream) {
+  private attachLocalTracks(): void {
+    if (!this.pc || !this.localStream) return;
+    const attached = new Set(this.pc.getSenders().map((s) => s.track));
+    for (const track of this.localStream.getTracks()) {
+      if (!attached.has(track)) {
         this.pc.addTrack(track, this.localStream);
       }
+    }
+  }
+
+  private createPeerConnection(): RTCPeerConnection {
+    const pc = new RTCPeerConnection({
+      // Two reachable STUN servers resolve a NAT mapping exactly as well as five do. A
+      // list of five is five transactions that must all be answered or time out before
+      // gathering completes, and on a network that silently drops STUN - university
+      // wifi, most corporate networks - that timeout is the connect delay.
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+      ],
+      // Start gathering when the connection is built rather than at setLocalDescription,
+      // so the reflexive addresses are usually already in hand by the time there is an
+      // offer to put them in.
+      iceCandidatePoolSize: 2,
+      // One transport for everything: fewer candidates to gather, fewer pairs to check.
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
     });
 
-    this.pc.oniceconnectionstatechange = () => {
-      if (!this.pc) return;
-      const iceState = this.pc.iceConnectionState;
+    pc.oniceconnectionstatechange = () => {
+      if (!this.pc || this.pc !== pc) return;
+      const iceState = pc.iceConnectionState;
 
       if (iceState === 'failed') {
-        this.callbacks.onStatusChange?.({
-          type: 'failed',
-          message: 'Peer-to-peer blocked — try using a personal hotspot instead of shared Wi-Fi',
-          iceState,
-        });
+        this.attemptIceRestart('link failed');
       } else if (iceState === 'connected' || iceState === 'completed') {
+        this.clearConnectTimers();
+        this.hasRestarted = false;
         this.callbacks.onStatusChange?.({
           type: 'live',
           message: 'Call live — peer connected',
@@ -232,19 +286,19 @@ export class WebRTCCallClient {
       } else {
         this.callbacks.onStatusChange?.({
           type: 'connecting',
-          message: `ICE state: ${iceState}`,
+          message: `Negotiating media path (${iceState})...`,
           iceState,
         });
       }
     };
 
-    this.pc.onicecandidate = (event) => {
-      if (event.candidate && this.sigWs && this.sigWs.readyState === WebSocket.OPEN) {
-        this.sigWs.send(JSON.stringify({ type: 'ice', candidate: event.candidate }));
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        this.sendSignal({ type: 'ice', candidate: event.candidate });
       }
     };
 
-    this.pc.ontrack = (event) => {
+    pc.ontrack = (event) => {
       const stream = event.streams[0];
       this.remoteStream = stream;
       this.callbacks.onRemoteStream?.(stream);
@@ -255,96 +309,170 @@ export class WebRTCCallClient {
       this.startRemoteScoring(stream);
     };
 
+    return pc;
+  }
+
+  /**
+   * Send signalling, or hold it until there is a socket to send it on.
+   *
+   * Dropping an ICE candidate because the socket opened a few milliseconds later strands
+   * the connection on whichever pairs did get across. That usually still works on a LAN
+   * and fails everywhere else, which is the worst possible way for a bug to behave.
+   */
+  private sendSignal(payload: unknown): void {
+    const text = JSON.stringify(payload);
+    if (this.sigWs && this.sigWs.readyState === WebSocket.OPEN) {
+      this.sigWs.send(text);
+      return;
+    }
+    if (this.sigWs && this.sigWs.readyState === WebSocket.CONNECTING) {
+      this.outbox.push(text);
+    }
+  }
+
+  private openSignalling(room: string): void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/rtc/${encodeURIComponent(cleanRoom)}`;
+    const wsUrl = `${protocol}//${window.location.host}/rtc/${encodeURIComponent(room)}`;
+    const ws = new WebSocket(wsUrl);
+    this.sigWs = ws;
 
-    this.sigWs = new WebSocket(wsUrl);
-
-    this.sigWs.onmessage = async (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-
-        if (msg.type === 'full') {
-          this.callbacks.onStatusChange?.({
-            type: 'error',
-            message: msg.detail || `Room "${cleanRoom}" already has two peers`,
-          });
-          this.hangup();
-          return;
-        }
-
-        if (msg.type === 'joined' && msg.initiator) {
-          await this.makeOffer();
-        }
-
-        if (msg.type === 'peer-joined') {
-          this.callbacks.onStatusChange?.({
-            type: 'negotiating',
-            message: 'Peer joined, negotiating session...',
-            peerCount: 2,
-          });
-        }
-
-        if (msg.type === 'peer-left') {
-          this.callbacks.onStatusChange?.({
-            type: 'peer_left',
-            message: 'The other party hung up',
-            peerCount: 1,
-          });
-          this.stopRemoteScoring();
-        }
-
-        if (msg.type === 'offer') {
-          if (!this.pc) return;
-          await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-          await this.drainPendingCandidates();
-          const answer = await this.pc.createAnswer();
-          answer.sdp = pinOpus(answer.sdp || '', OPUS_BPS);
-          await this.pc.setLocalDescription(answer);
-          if (this.sigWs && this.sigWs.readyState === WebSocket.OPEN) {
-            this.sigWs.send(JSON.stringify({ type: 'answer', sdp: this.pc.localDescription }));
-          }
-        }
-
-        if (msg.type === 'answer') {
-          if (!this.pc) return;
-          await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-          await this.drainPendingCandidates();
-        }
-
-        if (msg.type === 'ice') {
-          if (!this.pc || !msg.candidate) return;
-          if (!this.pc.remoteDescription) {
-            this.pendingCandidates.push(msg.candidate);
-          } else {
-            try {
-              await this.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-            } catch {
-              // Ignore duplicate/unmatched candidates
-            }
-          }
-        }
-      } catch (err) {
-        console.error('Signalling parse error:', err);
+    ws.onopen = () => {
+      const queued = this.outbox;
+      this.outbox = [];
+      for (const text of queued) {
+        ws.send(text);
       }
     };
 
-    this.sigWs.onerror = () => {
+    ws.onmessage = (event) => {
+      void this.handleSignal(event.data, room);
+    };
+
+    ws.onerror = () => {
+      if (!this.isConnecting) return;
       this.callbacks.onStatusChange?.({
         type: 'error',
-        message: 'Signalling failed — check backend server connection',
+        message: 'Signalling failed — the Sonara server is not reachable from this page',
       });
       this.callbacks.onError?.('Signalling WebSocket connection failed');
     };
 
-    this.sigWs.onclose = () => {
-      if (this.isConnecting) {
-        this.callbacks.onStatusChange?.({
-          type: 'ended',
-          message: 'Signalling connection closed',
-        });
-      }
+    ws.onclose = () => {
+      if (!this.isConnecting) return;
+      this.callbacks.onStatusChange?.(
+        this.isLive
+          ? { type: 'ended', message: 'Signalling connection closed' }
+          : { type: 'error', message: 'Signalling closed before the call connected — check the server' }
+      );
     };
+  }
+
+  private async handleSignal(raw: string, room: string): Promise<void> {
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(raw);
+    } catch (err) {
+      console.error('Signalling parse error:', err);
+      return;
+    }
+
+    switch (msg.type) {
+      case 'full':
+      case 'error': {
+        // Reported, then torn down quietly. Calling the public hangup here would
+        // immediately overwrite this message with "call ended", which is how the room
+        // being full used to look identical to hanging up.
+        this.callbacks.onStatusChange?.({
+          type: 'error',
+          message: (msg.detail as string) || `Room "${room}" is not available`,
+        });
+        this.teardown();
+        return;
+      }
+
+      case 'joined': {
+        if (msg.initiator) {
+          this.isInitiator = true;
+          await this.makeOffer();
+        } else {
+          // The room exists and this peer is in it. Saying so is the difference between
+          // a host who knows to share the link and a host who thinks it is still loading.
+          this.callbacks.onStatusChange?.({
+            type: 'waiting',
+            message: `Room "${room}" is live — waiting for the other device to join`,
+            peerCount: 1,
+          });
+        }
+        return;
+      }
+
+      case 'peer-joined': {
+        this.callbacks.onStatusChange?.({
+          type: 'negotiating',
+          message: 'Peer joined, negotiating session...',
+          peerCount: 2,
+        });
+        this.armConnectTimers();
+        return;
+      }
+
+      case 'peer-left': {
+        this.callbacks.onStatusChange?.({
+          type: 'peer_left',
+          message: `The other party hung up — room "${room}" is open again`,
+          peerCount: 1,
+        });
+        // A used peer connection cannot cleanly take a fresh offer from a different
+        // device, so the next caller gets a new one. The room and the microphone stay.
+        this.resetPeerConnection();
+        return;
+      }
+
+      case 'restart': {
+        // The answering side cannot regather on its own; it asks the offerer to.
+        if (this.isInitiator) {
+          this.hasRestarted = false;
+          this.attemptIceRestart('peer asked to retry');
+        }
+        return;
+      }
+
+      case 'offer': {
+        if (!this.pc) return;
+        await this.micReady?.catch(() => undefined);
+        if (!this.pc) return;
+        await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp as RTCSessionDescriptionInit));
+        await this.drainPendingCandidates();
+        const answer = await this.pc.createAnswer();
+        answer.sdp = pinOpus(answer.sdp || '', OPUS_BPS);
+        await this.pc.setLocalDescription(answer);
+        this.sendSignal({ type: 'answer', sdp: this.pc.localDescription });
+        this.armConnectTimers();
+        return;
+      }
+
+      case 'answer': {
+        if (!this.pc) return;
+        await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp as RTCSessionDescriptionInit));
+        await this.drainPendingCandidates();
+        return;
+      }
+
+      case 'ice': {
+        if (!this.pc || !msg.candidate) return;
+        const candidate = msg.candidate as RTCIceCandidateInit;
+        if (!this.pc.remoteDescription) {
+          this.pendingCandidates.push(candidate);
+        } else {
+          try {
+            await this.pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch {
+            // Ignore duplicate/unmatched candidates
+          }
+        }
+        return;
+      }
+    }
   }
 
   private async drainPendingCandidates(): Promise<void> {
@@ -361,18 +489,103 @@ export class WebRTCCallClient {
     }
   }
 
-  private async makeOffer(): Promise<void> {
+  private async makeOffer(options: RTCOfferOptions = {}): Promise<void> {
     if (!this.pc) return;
     try {
-      const offer = await this.pc.createOffer();
+      // The offer must carry the microphone track, so this is where the permission
+      // dialog is finally waited on - after the room was already joined, not before.
+      await this.micReady?.catch(() => undefined);
+      if (!this.pc || !this.localStream) return;
+
+      const offer = await this.pc.createOffer(options);
       offer.sdp = pinOpus(offer.sdp || '', OPUS_BPS);
       await this.pc.setLocalDescription(offer);
-      if (this.sigWs && this.sigWs.readyState === WebSocket.OPEN) {
-        this.sigWs.send(JSON.stringify({ type: 'offer', sdp: this.pc.localDescription }));
-      }
+      this.sendSignal({ type: 'offer', sdp: this.pc.localDescription });
+      this.armConnectTimers();
     } catch (err) {
       console.error('Failed to create offer:', err);
     }
+  }
+
+  /**
+   * A stalled negotiation is regathered once, then called what it is.
+   *
+   * Silence is the failure mode worth designing against here: without this the page says
+   * "connecting" for as long as anyone is willing to look at it, whether the answer
+   * arrives in two seconds or never.
+   */
+  private armConnectTimers(): void {
+    this.clearConnectTimers();
+    this.restartTimer = window.setTimeout(() => {
+      this.attemptIceRestart('negotiation stalled');
+    }, ICE_RESTART_AFTER_MS);
+    this.giveUpTimer = window.setTimeout(() => {
+      if (this.isLive || !this.isConnecting) return;
+      this.callbacks.onStatusChange?.({
+        type: 'failed',
+        message: 'Could not connect — put both devices on the same Wi-Fi, or share a personal hotspot',
+        iceState: this.pc?.iceConnectionState,
+      });
+    }, CONNECT_GIVE_UP_MS);
+  }
+
+  private clearConnectTimers(): void {
+    if (this.restartTimer !== null) {
+      window.clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+    if (this.giveUpTimer !== null) {
+      window.clearTimeout(this.giveUpTimer);
+      this.giveUpTimer = null;
+    }
+  }
+
+  private attemptIceRestart(reason: string): void {
+    if (!this.pc || this.isLive || this.hasRestarted || !this.isConnecting) return;
+
+    // Only a settled connection can be restarted. Mid-negotiation - an offer sent and no
+    // answer back yet - a restart offer is built against transceivers the other side has
+    // not agreed to, and Chromium rejects it outright: "the order of m-lines in
+    // subsequent offer doesn't match". That leaves the call with a failed restart on top
+    // of a negotiation that was merely slow, which is strictly worse than waiting. So
+    // when it is not stable, give it the same window again instead.
+    if (this.pc.signalingState !== 'stable' || !this.pc.remoteDescription) {
+      this.restartTimer = window.setTimeout(() => {
+        this.attemptIceRestart(reason);
+      }, ICE_RESTART_AFTER_MS);
+      return;
+    }
+
+    this.hasRestarted = true;
+
+    this.callbacks.onStatusChange?.({
+      type: 'connecting',
+      message: `Retrying connection (${reason})...`,
+      iceState: this.pc.iceConnectionState,
+    });
+
+    if (this.isInitiator) {
+      this.pc.restartIce?.();
+      void this.makeOffer({ iceRestart: true });
+    } else {
+      this.sendSignal({ type: 'restart' });
+    }
+  }
+
+  private resetPeerConnection(): void {
+    this.stopRemoteScoring();
+    this.clearConnectTimers();
+    this.pendingCandidates = [];
+    this.hasRestarted = false;
+    this.isInitiator = false;
+    this.remoteStream = null;
+
+    if (this.pc) {
+      this.pc.close();
+      this.pc = null;
+    }
+    this.pc = this.createPeerConnection();
+    this.attachLocalTracks();
   }
 
   /**
@@ -508,9 +721,15 @@ export class WebRTCCallClient {
     }
   }
 
-  public hangup(): void {
+  /** Release everything without announcing anything. Callers decide what to report. */
+  private teardown(): void {
     this.isConnecting = false;
     this.pendingCandidates = [];
+    this.outbox = [];
+    this.isInitiator = false;
+    this.hasRestarted = false;
+    this.micReady = null;
+    this.clearConnectTimers();
     this.stopRemoteScoring();
 
     if (this.pc) {
@@ -519,6 +738,10 @@ export class WebRTCCallClient {
     }
 
     if (this.sigWs) {
+      this.sigWs.onopen = null;
+      this.sigWs.onmessage = null;
+      this.sigWs.onerror = null;
+      this.sigWs.onclose = null;
       this.sigWs.close();
       this.sigWs = null;
     }
@@ -529,7 +752,10 @@ export class WebRTCCallClient {
     }
 
     this.remoteStream = null;
+  }
 
+  public hangup(): void {
+    this.teardown();
     this.callbacks.onStatusChange?.({
       type: 'idle',
       message: 'Call ended — disconnected',
