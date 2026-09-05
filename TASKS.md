@@ -63,6 +63,37 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
       Expect a slow first epoch: the cache is keyed by pool fingerprint and must rebuild.
 - [ ] Put it in the eval report. It is a good finding, not an embarrassment.
 
+### 0. Runbook for the wideband experiment (in flight, 2026-09-04 night)
+
+Order matters, and two steps have traps that will quietly corrupt the baseline.
+
+1. **`codec_wideband` training** — running. `configs/train_wideband.yaml`,
+   `--cache-dir data/cache/degraded_wideband`. Best so far epoch 4, val EER 0.49%.
+2. **Control arm** — `configs/train_narrowband_control.yaml`,
+   `--cache-dir data/cache/degraded_narrowband_v2`. Required: `codec_augmented` predates
+   fd37e40's augmentation change and cannot be the control.
+3. **Calibrator for each new checkpoint.** A raw logit is not a probability; a new head
+   needs its own mapping. Match how `chunk_clean` was fitted so the comparison is fair —
+   `--split validation --condition clean`, window 4.0, hop 1.0, 4000 utterances:
+
+   ```
+   uv run python scripts/fit_chunk_calibrator.py        --checkpoint models_store/codec_wideband/best.pt        --condition clean --split validation        --out models_store/calibrators/chunk_clean_wideband.joblib
+   ```
+
+   **`--out` is not optional.** Without it the script writes `chunk_{condition}.joblib`,
+   which for `clean` overwrites `chunk_clean.joblib` — the calibrator serving uses and
+   every baseline number in HANDOFF was measured against. Losing it silently re-bases the
+   whole comparison.
+4. **Live matrix** — the decisive test for the false positive, and it needs no eval cache.
+   Serve with `KAVACH_CHECKPOINT` / `KAVACH_CALIBRATOR` pointing at the new pair and
+   compare against: genuine worst 0.309 / 0.404 / **0.749** and clone median 0.859 / 0.934
+   / 0.955 across no codec, Opus 32k, Opus 16k. The 0.749 crossing 0.70 is the target.
+5. **Full matrix** — `scripts/evaluate.py` across all three checkpoints. Needs a fresh
+   `--cache-root`; every existing eval cache is stale and the harness hard-errors.
+
+Never run steps 2-5 beside step 1. A multi-worker cache job next to a training job is what
+killed an earlier run — host RAM exhaustion that surfaced as a CUDA OOM.
+
 ### 1a. Building the frontend is now a required step
 
 - [x] `tsc -b` failed on `LiveProtectionPage`, so `vite build` never ran and `/call` silently
