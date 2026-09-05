@@ -105,7 +105,10 @@ export class AudioStreamClient {
     };
 
     source.connect(this.processor);
-    this.processor.connect(this.audioCtx.destination);
+    const mute = this.audioCtx.createGain();
+    mute.gain.value = 0;
+    this.processor.connect(mute);
+    mute.connect(this.audioCtx.destination);
   }
 
   public stop(): void {
