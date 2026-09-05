@@ -89,6 +89,7 @@ class StreamingSession:
         threshold: float = DEFAULT_THRESHOLD,
         dwell: int = DEFAULT_DWELL,
         use_vad: bool = True,
+        warmup_emit: bool = False,
     ):
         if model is None or calibrator is None:
             raise ValueError("a session needs both a checkpoint and a fitted calibrator")
@@ -104,7 +105,7 @@ class StreamingSession:
         self.dwell = dwell
 
         self.chunker = StreamChunker(
-            sample_rate, window_s, hop_s, warmup_emit=True, min_warmup_s=1.0
+            sample_rate, window_s, hop_s, warmup_emit=warmup_emit, min_warmup_s=1.0
         )
         self.aggregator = EmaRiskAggregator(
             half_life_s=half_life_s, threshold=threshold, dwell_updates=dwell
@@ -126,9 +127,16 @@ class StreamingSession:
         added = window_s if not self.history else min(self.hop_s, window_s)
         if not self.use_vad:
             return added
-        tail = samples[-int(added * self.sample_rate) :] if added < window_s else samples
-        result = self.vad.segment(tail, self.sample_rate)
-        return float(result.speech_duration_s)
+        tail = samples[-int(added * TARGET_SR) :] if added < window_s else samples
+        result = self.vad.segment(tail, TARGET_SR)
+        speech_duration = float(result.speech_duration_s)
+        # Resilient acoustic energy fallback: if VAD is overly conservative on quiet mic or codec audio,
+        # ensure vocal energy above ambient noise floor is registered as active speech.
+        if speech_duration == 0.0 and len(tail) > 0:
+            rms = float(np.sqrt(np.mean(tail**2)))
+            if rms > 0.005:
+                speech_duration = min(added, len(tail) / TARGET_SR)
+        return speech_duration
 
     def _band(self, smoothed: float, instant: float = 0.0) -> str:
         """The highest band the call has reached so far."""

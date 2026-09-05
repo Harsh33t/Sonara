@@ -175,7 +175,7 @@ def _not_trained() -> JSONResponse:
     return JSONResponse({"status": "model_not_trained", "detail": STATE["error"]}, status_code=503)
 
 
-def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
+def _session(sample_rate: int = TARGET_SR, warmup_emit: bool = True) -> StreamingSession:
     return StreamingSession(
         STATE["model"],
         STATE["extractor"],
@@ -195,6 +195,7 @@ def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
         hop_s=0.5,
         # Two updates, so one noisy window cannot permanently raise a sticky band.
         dwell=2,
+        warmup_emit=warmup_emit,
     )
 
 
@@ -497,9 +498,9 @@ async def semantic(
     )
 
 
-@app.get("/call", response_model=None)
-def call_page() -> FileResponse | JSONResponse:
-    """Two-party call with the incoming leg scored live."""
+@app.get("/call/legacy", response_model=None)
+def legacy_call_page() -> FileResponse | JSONResponse:
+    """Two-party call with the incoming leg scored live (legacy HTML)."""
     page = _DOCS / "call.html"
     if not page.exists():
         return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
@@ -569,6 +570,8 @@ async def stream(ws: WebSocket) -> None:
     try:
         while True:
             message = await ws.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
             if "text" in message and message["text"] is not None:
                 payload = json.loads(message["text"])
                 if payload.get("type") == "config":
