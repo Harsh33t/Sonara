@@ -318,15 +318,6 @@ const NeuralWaveCanvas: React.FC<{ isPlaying: boolean }> = ({ isPlaying }) => {
 export const LandingHeroPage: React.FC = () => {
   const navigate = useNavigate();
   const [isPlayingDemo, setIsPlayingDemo] = useState(true);
-  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
-
-  const handleCockpitMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    setMousePosition({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    });
-  };
 
   return (
     <div className="relative mx-auto flex flex-col items-center justify-center select-none overflow-hidden pb-24">
@@ -422,7 +413,11 @@ export const LandingHeroPage: React.FC = () => {
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, delay: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          onMouseMove={handleCockpitMouseMove}
+          onPointerMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            e.currentTarget.style.setProperty('--spot-x', `${(e.clientX - rect.left).toFixed(1)}px`);
+            e.currentTarget.style.setProperty('--spot-y', `${(e.clientY - rect.top).toFixed(1)}px`);
+          }}
           className="relative z-10 mt-6 w-full max-w-4xl glass-chassis-3d rounded-3xl p-6 sm:p-7 border border-white/20 dark:border-white/15 bg-white/60 dark:bg-[#070A12]/75 shadow-[0_30px_90px_-15px_rgba(0,102,204,0.35),0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_2px_rgba(255,255,255,0.25)] backdrop-blur-3xl overflow-hidden cursor-pointer group hover:border-white/30 transition-all duration-300"
           onClick={() => {
             sound.playHapticTick();
@@ -430,11 +425,11 @@ export const LandingHeroPage: React.FC = () => {
           }}
           title="Click to launch Live Protection Console"
         >
-          {/* Dynamic Specular Mouse Spotlight Reflection */}
+          {/* Dynamic Specular Mouse Spotlight Reflection (CSS custom property, 0 React re-renders) */}
           <div
             className="pointer-events-none absolute -inset-px rounded-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"
             style={{
-              background: `radial-gradient(650px circle at ${mousePosition.x}px ${mousePosition.y}px, rgba(56, 139, 253, 0.18), transparent 45%)`,
+              background: 'radial-gradient(650px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(56, 139, 253, 0.18), transparent 45%)',
             }}
           />
 

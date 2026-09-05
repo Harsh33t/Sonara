@@ -1,14 +1,32 @@
+import React, { lazy, Suspense } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
-import { LandingHeroPage } from '../pages/LandingHeroPage';
-import { LiveProtectionPage } from '../pages/LiveProtectionPage';
-import { CallHistoryPage } from '../pages/CallHistoryPage';
-import { EvidenceReportPage } from '../pages/EvidenceReportPage';
-import { OperatorConsolePage } from '../pages/OperatorConsolePage';
-import { PresentationConsolePage } from '../pages/PresentationConsolePage';
-import { SettingsPage } from '../pages/SettingsPage';
-import { CallDemoPage } from '../pages/CallDemoPage';
-import { NotFoundPage } from '../pages/NotFoundPage';
+
+const PageFallback: React.FC = () => (
+  <div className="flex items-center justify-center min-h-[55vh] w-full animate-in fade-in duration-200">
+    <div className="flex flex-col items-center gap-3">
+      <div className="w-7 h-7 rounded-full border-2 border-[var(--accent-blue)] border-t-transparent animate-spin" />
+      <span className="text-[11px] font-mono text-[var(--text-muted)] tracking-wider uppercase">Loading Workspace…</span>
+    </div>
+  </div>
+);
+
+const withSuspense = (LazyComponent: React.LazyExoticComponent<React.ComponentType<any>>) => (
+  <Suspense fallback={<PageFallback />}>
+    <LazyComponent />
+  </Suspense>
+);
+
+// Route-level dynamic code splitting for optimal bundle size and fast initial load
+const LandingHeroPage = lazy(() => import('../pages/LandingHeroPage').then((m) => ({ default: m.LandingHeroPage })));
+const LiveProtectionPage = lazy(() => import('../pages/LiveProtectionPage').then((m) => ({ default: m.LiveProtectionPage })));
+const CallDemoPage = lazy(() => import('../pages/CallDemoPage').then((m) => ({ default: m.CallDemoPage })));
+const OperatorConsolePage = lazy(() => import('../pages/OperatorConsolePage').then((m) => ({ default: m.OperatorConsolePage })));
+const PresentationConsolePage = lazy(() => import('../pages/PresentationConsolePage').then((m) => ({ default: m.PresentationConsolePage })));
+const CallHistoryPage = lazy(() => import('../pages/CallHistoryPage').then((m) => ({ default: m.CallHistoryPage })));
+const EvidenceReportPage = lazy(() => import('../pages/EvidenceReportPage').then((m) => ({ default: m.EvidenceReportPage })));
+const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const NotFoundPage = lazy(() => import('../pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 export const router = createBrowserRouter([
   {
@@ -17,58 +35,51 @@ export const router = createBrowserRouter([
     children: [
       {
         index: true,
-        element: <LandingHeroPage />,
+        element: withSuspense(LandingHeroPage),
       },
       {
         path: 'home',
-        element: <LandingHeroPage />,
+        element: withSuspense(LandingHeroPage),
       },
       {
         path: 'live',
-        element: <LiveProtectionPage />,
+        element: withSuspense(LiveProtectionPage),
       },
       {
         path: 'call',
-        element: <CallDemoPage />,
+        element: withSuspense(CallDemoPage),
       },
       {
         path: 'ops',
-        element: <OperatorConsolePage />,
+        element: withSuspense(OperatorConsolePage),
       },
       {
         path: 'operator',
-        element: <OperatorConsolePage />,
+        element: withSuspense(OperatorConsolePage),
       },
       {
         path: 'evidence',
-        element: <PresentationConsolePage />,
+        element: withSuspense(PresentationConsolePage),
       },
       {
         path: 'console',
-        element: <PresentationConsolePage />,
+        element: withSuspense(PresentationConsolePage),
       },
       {
         path: 'history',
-        element: <CallHistoryPage />,
+        element: withSuspense(CallHistoryPage),
       },
       {
         path: 'report/:id',
-        element: <EvidenceReportPage />,
+        element: withSuspense(EvidenceReportPage),
       },
       {
         path: 'settings',
-        element: <SettingsPage />,
-      },
-      {
-        path: 'navbar-demo',
-        lazy: async () => {
-          const Comp = (await import('../components/resizable-navbar-demo')).default;
-          return { element: <Comp /> };
-        },
+        element: withSuspense(SettingsPage),
       },
       {
         path: '*',
-        element: <NotFoundPage />,
+        element: withSuspense(NotFoundPage),
       },
     ],
   },

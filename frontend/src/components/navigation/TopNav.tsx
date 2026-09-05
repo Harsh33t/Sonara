@@ -19,11 +19,8 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
   const { scrollY } = useScroll();
 
   useMotionValueEvent(scrollY, 'change', (latest) => {
-    if (latest > 50) {
-      setIsScrolled(true);
-    } else {
-      setIsScrolled(false);
-    }
+    const scrolled = latest > 50;
+    setIsScrolled((prev) => (prev !== scrolled ? scrolled : prev));
   });
 
   const navLinks = [
