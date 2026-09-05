@@ -168,7 +168,11 @@ CODECS: dict[str, CodecSpec] = {
         suffix=".ogg",
         sample_rate=16000,
         default_bitrate=96000,
-        bitrates=(48000, 64000, 96000, 128000),
+        # 128 kbps is omitted deliberately: libvorbis refuses to open an encoder at that
+        # rate for 16 kHz mono ("encoder setup failed"), and every codec here runs at
+        # TARGET_SR mono. Leaving it listed crashed a training run partway through an
+        # epoch, because sample_config draws uniformly from this tuple.
+        bitrates=(48000, 64000, 96000),
         frame_ms=20.0,
         note="Open source web and streaming voice audio.",
     ),

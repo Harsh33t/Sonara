@@ -57,15 +57,24 @@ STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": No
 # meant the server came up with an error state for everyone else. Both are overridable
 # with KAVACH_CHECKPOINT / KAVACH_CALIBRATOR.
 #
-# `chunk_clean` rather than one of the fused calibrators on purpose. Fitting artifact and
-# prosody together on held-out speakers moved EER not at all - 0.15% either way - and the
-# prosody coefficient changed sign between two fits on the same corpus (+0.274 with clean
-# and handset conditions, -0.296 once wideband Opus was added) while artifact stayed near
-# +5.5. A term worth a twentieth of the decision whose direction is not stable across
-# fits is fitting noise, and it made ECE slightly worse. Serving the simpler calibrator is
-# the measured choice, not a fallback.
-DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
-DEFAULT_CALIBRATOR = "chunk_clean"
+# `codec_wideband` because it is the only arm that generalises. On In-the-Wild - 31,779
+# clips, a corpus none of these models trained on - it reaches 15.44% EER [15.01-15.82]
+# against codec_augmented's 25.44% [24.91-25.84] and codec_narrowband_control's 24.32%
+# [23.85-24.79]. Non-overlapping intervals, and the corpora share zero speakers and zero
+# paths. It also removes the false positive a genuine caller triggered on a starved line,
+# 0.749 -> 0.574 against a 0.70 threshold.
+#
+# `chunk_clean_wideband` is its matching calibrator, fitted exactly as `chunk_clean` was
+# for codec_augmented - validation split, clean condition, 11,067 windows - so the two are
+# comparable. A checkpoint served with another model's calibrator is a mis-scaled number.
+#
+# Not one of the fused calibrators, on purpose: fitting artifact and prosody together on
+# held-out speakers moved EER not at all - 0.15% either way - and the prosody coefficient
+# changed sign between two fits on the same corpus (+0.274, then -0.296) while artifact
+# stayed near +5.5. A term worth a twentieth of the decision whose direction is unstable
+# is fitting noise, and it made ECE slightly worse.
+DEFAULT_CHECKPOINT = "models_store/codec_wideband/best.pt"
+DEFAULT_CALIBRATOR = "chunk_clean_wideband"
 
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)

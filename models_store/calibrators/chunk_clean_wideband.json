@@ -1,0 +1,26 @@
+{
+  "signals": [
+    "artifact"
+  ],
+  "fitted_on": "",
+  "n_fit": 11067,
+  "coefficients": {
+    "artifact": 4.649624513685788,
+    "artifact_present": 0.007522995348687049
+  },
+  "intercept": -7.14218979877026,
+  "presence_rates": {
+    "artifact": 1.0
+  },
+  "presence_signals": [
+    "artifact"
+  ],
+  "standardisation": {
+    "artifact": [
+      -6.953058461070847,
+      6.464767298203339
+    ]
+  },
+  "fitted_prior": 0.5,
+  "notes": ""
+}
