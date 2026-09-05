@@ -151,6 +151,9 @@ def speech_onset(
     return float(result.speech[0].start_s)
 
 
+_CACHED_WHISPER = None
+
+
 def transcribe(
     audio: np.ndarray,
     sample_rate: int = TARGET_SR,
@@ -163,15 +166,25 @@ def transcribe(
     translated into English text, which then matches both generic coercion markers and
     India scam playbook rules. English and Hinglish speech are accurately preserved.
     """
-    if model is None:
-        import torch
-        from faster_whisper import WhisperModel
+    global _CACHED_WHISPER
+    arr = np.asarray(audio, dtype=np.float32)
+    if arr.size == 0:
+        return ""
+    if sample_rate != TARGET_SR:
+        from kavach.audio.io import resample
+        arr = resample(arr, sample_rate, TARGET_SR)
 
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        compute_type = "float16" if device == "cuda" else "int8"
-        model = WhisperModel("base", device=device, compute_type=compute_type)
+    if model is None:
+        if _CACHED_WHISPER is None:
+            import torch
+            from faster_whisper import WhisperModel
+
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            compute_type = "float16" if device == "cuda" else "int8"
+            _CACHED_WHISPER = WhisperModel("base", device=device, compute_type=compute_type)
+        model = _CACHED_WHISPER
     segments, _ = model.transcribe(
-        np.asarray(audio, dtype=np.float32),
+        arr,
         task=task,
         beam_size=1,
     )

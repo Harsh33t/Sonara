@@ -30,6 +30,7 @@ export const LiveProtectionPage: React.FC = () => {
 
   // Interactive controls
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
+  const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [challengeModalOpen, setChallengeModalOpen] = useState<boolean>(false);
   const [callElapsedSeconds, setCallElapsedSeconds] = useState<number>(0);
@@ -129,6 +130,7 @@ export const LiveProtectionPage: React.FC = () => {
   const handleResetSession = useCallback((notify = true) => {
     streamClientRef.current?.stop();
     setIsMicActive(false);
+    setIsTranscribing(false);
     setHistory([]);
     setCurrentChunk(null);
     setSessionSummary(null);
@@ -144,10 +146,11 @@ export const LiveProtectionPage: React.FC = () => {
   // Microphone toggle handler
   const handleToggleMicrophone = async () => {
     if (isMicActive) {
+      setIsTranscribing(true);
       streamClientRef.current?.stop();
       setIsMicActive(false);
       sound.playHapticTick();
-      showToast('Microphone stream ended', 'info');
+      showToast('Transcribing audio stream...', 'info');
       return;
     }
 
@@ -161,6 +164,7 @@ export const LiveProtectionPage: React.FC = () => {
 
     const client = new AudioStreamClient({
       onReady: () => {
+        setIsTranscribing(false);
         setIsMicActive(true);
         sound.playAuthenticChime();
         showToast('Live microphone stream connected', 'success');
@@ -181,20 +185,27 @@ export const LiveProtectionPage: React.FC = () => {
       // state that the file-upload path and periodic (Option B) timer write to, so the
       // SemanticAnalysisCard renders identically regardless of which path produced it.
       onSemantic: (result) => {
+        setIsTranscribing(false);
         setSemanticData(result);
+        if (result.transcript) {
+          showToast(`Transcript ready: "${result.transcript.slice(0, 35)}..."`, 'info');
+        }
         if (result.level && result.level !== 'none') {
-          showToast(`Semantic analysis: ${result.level} request risk`, 'warn');
+          sound.playRiskPulse();
+          showToast(`Scam Alert: ${result.level.toUpperCase()} request risk detected`, 'warn');
         } else if (result.level === 'none') {
-          showToast('Semantic analysis complete — no coercive patterns detected', 'info');
+          showToast('Speech assessed — no coercive scam patterns detected', 'info');
         }
       },
       onError: (err: unknown) => {
+        setIsTranscribing(false);
         const msg = err instanceof Error ? err.message : String(err);
         showToast(`Stream error: ${msg}`, 'error');
         setIsMicActive(false);
       },
       onClose: () => {
         setIsMicActive(false);
+        setTimeout(() => setIsTranscribing(false), 3000);
       },
     });
 
@@ -529,6 +540,7 @@ export const LiveProtectionPage: React.FC = () => {
           onAnalysisResult={(res) => setSemanticData(res)}
           externalResult={semanticData}
           liveSession={isMicActive}
+          isTranscribing={isTranscribing}
         />
         <DecisionActionsBar
           currentBand={currentBand}

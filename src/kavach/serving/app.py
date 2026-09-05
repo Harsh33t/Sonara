@@ -803,9 +803,11 @@ async def stream(ws: WebSocket) -> None:
 
     session = _session()
     source_rate = TARGET_SR
-    # Buffer for end-of-stream ASR + India scam-script analysis (Option A).
+    # Buffer for live and end-of-stream ASR + India scam-script analysis.
     # Frames are cheap to accumulate: 1 minute of 16 kHz float32 is 3.84 MB.
     pcm_buffer: list[np.ndarray] = []
+    last_periodic_samples = 0
+    pending_semantic_task: asyncio.Task | None = None
     await ws.send_json({"status": "ready", **STATE.get("meta", {})})
 
     try:
@@ -828,30 +830,40 @@ async def stream(ws: WebSocket) -> None:
                         source_rate = TARGET_SR
                     session = _session(sample_rate=source_rate)
                     pcm_buffer.clear()
+                    last_periodic_samples = 0
                     await ws.send_json({"status": "configured", "sample_rate": source_rate})
                 elif payload.get("type") == "end":
                     tail = session.flush()
                     if tail is not None:
-                        await ws.send_json({"status": "chunk", **vars(tail)})
+                        try:
+                            await ws.send_json({"status": "chunk", **vars(tail)})
+                        except Exception:
+                            pass
                     summary = session.summary()
-                    await ws.send_json(
-                        {
-                            "status": "summary",
-                            **{k: v for k, v in vars(summary).items() if k != "history"},
-                        }
-                    )
-                    # -- Option A: end-of-stream India scam-script analysis ---------
-                    # Run only when there is enough audio for ASR to produce something
-                    # meaningful. faster-whisper is already loaded for challenge/verify;
-                    # its lazy import means nothing happens on short or silent sessions.
-                    if pcm_buffer and sum(f.size for f in pcm_buffer) >= source_rate * 3:
+                    try:
+                        await ws.send_json(
+                            {
+                                "status": "summary",
+                                **{k: v for k, v in vars(summary).items() if k != "history"},
+                            }
+                        )
+                    except Exception:
+                        pass
+
+                    # Cancel any in-flight live task
+                    if pending_semantic_task and not pending_semantic_task.done():
+                        pending_semantic_task.cancel()
+
+                    # -- Option A: end-of-stream comprehensive India scam analysis --
+                    total_samples = sum(f.size for f in pcm_buffer) if pcm_buffer else 0
+                    if total_samples >= int(source_rate * 0.8):
                         try:
                             full_audio = np.concatenate(pcm_buffer)
                             loop = asyncio.get_running_loop()
                             transcript_text = await loop.run_in_executor(
                                 None, transcribe, full_audio, source_rate
                             )
-                            if transcript_text:
+                            if transcript_text and transcript_text.strip():
                                 markers = assess_markers(transcript_text)
                                 scam = assess_scam_patterns(transcript_text)
                                 opinion = analyse_semantics(transcript_text)
@@ -867,9 +879,44 @@ async def stream(ws: WebSocket) -> None:
                                     "scam_patterns": scam.as_dict(),
                                     "language_model": opinion.as_dict(),
                                 })
-                        except Exception:  # noqa: BLE001
+                            else:
+                                await ws.send_json({
+                                    "status": "semantic",
+                                    "transcript": "",
+                                    "level": "none",
+                                    "provenance": "no_speech_detected",
+                                    "patterns": {"level": "none", "families": [], "markers": []},
+                                    "scam_patterns": {"level": "none", "matches": [], "primary_family": None, "pattern_label": None, "axes": []},
+                                    "language_model": {"level": "none", "rationale": "No intelligible speech detected in session", "indicators": []},
+                                })
+                        except Exception as exc:  # noqa: BLE001
                             logger.exception("End-of-stream semantic analysis error")
-                    # -- end Option A -----------------------------------------------
+                            try:
+                                await ws.send_json({
+                                    "status": "semantic",
+                                    "transcript": "",
+                                    "level": "none",
+                                    "provenance": "analysis_error",
+                                    "patterns": {"level": "none", "families": [], "markers": []},
+                                    "scam_patterns": {"level": "none", "matches": [], "primary_family": None, "pattern_label": None, "axes": []},
+                                    "language_model": {"level": "none", "rationale": f"Semantic analysis error: {str(exc)[:60]}", "indicators": []},
+                                })
+                            except Exception:
+                                pass
+                    else:
+                        try:
+                            await ws.send_json({
+                                "status": "semantic",
+                                "transcript": "",
+                                "level": "none",
+                                "provenance": "audio_too_short",
+                                "patterns": {"level": "none", "families": [], "markers": []},
+                                "scam_patterns": {"level": "none", "matches": [], "primary_family": None, "pattern_label": None, "axes": []},
+                                "language_model": {"level": "none", "rationale": "Audio session too short for analysis", "indicators": []},
+                            })
+                        except Exception:
+                            pass
+                    await asyncio.sleep(0.4)
                     break
                 continue
 
@@ -884,8 +931,54 @@ async def stream(ws: WebSocket) -> None:
                 continue
             pcm = np.clip(pcm, -10.0, 10.0)
             pcm_buffer.append(pcm)
+
+            # Live mid-stream evaluation every ~6 seconds of audio
+            total_samples = sum(f.size for f in pcm_buffer)
+            periodic_stride = int(source_rate * 6)
+            if (
+                total_samples - last_periodic_samples >= periodic_stride
+                and (pending_semantic_task is None or pending_semantic_task.done())
+            ):
+                last_periodic_samples = total_samples
+                max_rolling = int(source_rate * 15)  # 15s context
+                recent_chunks: list[np.ndarray] = []
+                acc = 0
+                for c in reversed(pcm_buffer):
+                    recent_chunks.append(c)
+                    acc += c.size
+                    if acc >= max_rolling:
+                        break
+                recent_chunks.reverse()
+                rolling_audio = np.concatenate(recent_chunks)
+
+                async def _live_semantic_eval(audio_buf: np.ndarray, sr: int) -> None:
+                    try:
+                        loop = asyncio.get_running_loop()
+                        txt = await loop.run_in_executor(None, transcribe, audio_buf, sr)
+                        if txt and len(txt.strip()) > 1:
+                            mk = assess_markers(txt)
+                            sc = assess_scam_patterns(txt)
+                            op = analyse_semantics(txt)
+                            lvl, prov = combine_semantics(mk.level, op, sc.level)
+                            await ws.send_json({
+                                "status": "semantic",
+                                "transcript": txt,
+                                "level": lvl,
+                                "provenance": prov,
+                                "patterns": mk.as_dict(),
+                                "scam_patterns": sc.as_dict(),
+                                "language_model": op.as_dict(),
+                            })
+                    except Exception:
+                        pass
+
+                pending_semantic_task = asyncio.create_task(_live_semantic_eval(rolling_audio, source_rate))
+
             for result in session.push(pcm):
-                await ws.send_json({"status": "chunk", **vars(result)})
+                try:
+                    await ws.send_json({"status": "chunk", **vars(result)})
+                except Exception:
+                    break
     except WebSocketDisconnect:
         return
     except Exception:

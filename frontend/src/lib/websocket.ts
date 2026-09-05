@@ -226,14 +226,27 @@ export class AudioStreamClient {
         }
       }
 
-      // Give the server a short window to push the semantic message back.
-      // After that, close regardless.
+      let closeTimeout: number | undefined;
+
       const closeSocket = () => {
+        if (closeTimeout) clearTimeout(closeTimeout);
         socket.onerror = null;
         socket.onclose = null;
         socket.onmessage = null;
         try {
           socket.close();
+        } catch {}
+      };
+
+      // Ensure that when the semantic message arrives, we process it and then close cleanly
+      const origOnMessage = socket.onmessage;
+      socket.onmessage = (event) => {
+        origOnMessage?.call(socket, event);
+        try {
+          const parsed = JSON.parse(event.data);
+          if (parsed.status === 'semantic') {
+            setTimeout(closeSocket, 400);
+          }
         } catch {}
       };
 
@@ -244,8 +257,8 @@ export class AudioStreamClient {
         closeSocket();
       };
 
-      // Fallback: close after 8 s in case ASR takes time on a long call.
-      setTimeout(closeSocket, 8000);
+      // Fallback: close after 10 s in case ASR takes time on a long call.
+      closeTimeout = window.setTimeout(closeSocket, 10000);
     }
   }
 }

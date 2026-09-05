@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { api } from '../../lib/api';
 import { GlassButton } from '../buttons/GlassButton';
 import { SignalBadge } from '../feedback/SignalBadge';
 import { SemanticResponse } from '../../types/sonara';
-import { FileText, Search, AlertCircle, CheckCircle2, ShieldAlert, BookOpen, Mic } from 'lucide-react';
+import { FileText, Search, AlertCircle, CheckCircle2, ShieldAlert, BookOpen, Mic, Loader2 } from 'lucide-react';
 import { useApp } from '../../app/providers';
 
 /**
@@ -33,6 +33,8 @@ export interface SemanticAnalysisCardProps {
   externalResult?: SemanticResponse | null;
   /** True while the mic stream is active — shows a live-pending indicator. */
   liveSession?: boolean;
+  /** True after microphone stops while Whisper ASR processes speech */
+  isTranscribing?: boolean;
   className?: string;
 }
 
@@ -40,12 +42,20 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
   onAnalysisResult,
   externalResult,
   liveSession = false,
+  isTranscribing = false,
   className = '',
 }) => {
   const { showToast } = useApp();
   const [transcript, setTranscript] = useState('');
   const [loading, setLoading] = useState(false);
   const [internalResult, setInternalResult] = useState<SemanticResponse | null>(null);
+
+  // Sync transcript input whenever an external speech transcript is pushed
+  useEffect(() => {
+    if (externalResult?.transcript) {
+      setTranscript(externalResult.transcript);
+    }
+  }, [externalResult]);
 
   // External result (from WebSocket Option A or periodic Option B) takes precedence over
   // anything typed manually so the card always shows the most recent live data.
@@ -90,29 +100,47 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {liveSession && !result && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] font-mono">
-              <Mic className="w-3 h-3 animate-pulse text-[var(--signal-coral)]" />
-              Transcribing on stop
+          {isTranscribing ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--accent-blue)] font-mono bg-[var(--accent-blue-subtle)] px-2.5 py-1 rounded-full border border-[var(--border-hairline)] animate-pulse">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-blue)]" />
+              Transcribing &amp; assessing speech...
             </span>
-          )}
+          ) : liveSession ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--signal-coral)] font-mono bg-[var(--badge-coral-bg)]/20 px-2.5 py-1 rounded-full border border-[var(--badge-coral-border)]">
+              <Mic className="w-3.5 h-3.5 animate-pulse text-[var(--signal-coral)]" />
+              Live listening (auto-evaluating)
+            </span>
+          ) : null}
           {result && <SignalBadge type="semantic" value={result.level} />}
         </div>
       </div>
 
       {/* Input */}
       <div className="space-y-2">
-        <label htmlFor="transcript-input" className="block text-xs font-mono text-[var(--text-muted)] uppercase tracking-wider">
-          Caller Spoken Words / Transcript
-        </label>
+        <div className="flex items-center justify-between">
+          <label htmlFor="transcript-input" className="block text-xs font-mono text-[var(--text-muted)] uppercase tracking-wider">
+            Caller Spoken Words / Transcript
+          </label>
+          {isTranscribing && (
+            <span className="text-xs font-mono text-[var(--accent-blue)] flex items-center gap-1">
+              <Loader2 className="w-3 h-3 animate-spin" /> Processing audio...
+            </span>
+          )}
+        </div>
 
         <textarea
           id="transcript-input"
           value={transcript}
           onChange={(e) => setTranscript(e.target.value)}
-          placeholder="Paste or type caller words (e.g. 'I need you to process this 50,000 transfer immediately, do not hang up or call my supervisor')..."
+          placeholder={
+            isTranscribing
+              ? 'Transcribing audio from microphone stream...'
+              : "Paste or type caller words (e.g. 'I need you to process this 50,000 transfer immediately, do not hang up or call my supervisor')..."
+          }
           rows={3}
-          className="w-full bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-2xl p-4 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none focus:border-[var(--accent-blue)] transition-colors resize-y min-h-[90px]"
+          className={`w-full bg-[var(--bg-surface-subtle)] border rounded-2xl p-4 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none focus:border-[var(--accent-blue)] transition-colors resize-y min-h-[90px] ${
+            isTranscribing ? 'border-[var(--accent-blue)]/60 animate-pulse' : 'border-[var(--border-hairline)]'
+          }`}
         />
       </div>
 
@@ -154,6 +182,21 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Safe Transcript State */}
+          {result.level === 'none' && result.transcript && (
+            <div className="rounded-xl border border-[var(--badge-green-border)] bg-[var(--badge-green-bg)]/30 p-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[var(--signal-green)]" />
+                <span className="text-xs font-semibold text-[var(--signal-green)] uppercase tracking-wide font-mono">
+                  Intent Assessed as Legitimate
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                No urgency, secrecy, coercive authority, or known Indian scam playbooks (Digital Arrest, Fake KYC, Customs, UPI) detected in spoken speech.
+              </p>
+            </div>
+          )}
 
           {/* India-specific scam-script intelligence. Request risk only - the voice is
               scored separately by S1 and this panel never speaks to it. */}
