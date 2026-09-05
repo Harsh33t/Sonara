@@ -47,7 +47,14 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
       `build_augmentation_pool` → `DatasetConfig` → `TrainConfig`; the default is
       byte-identical (pool fingerprints unchanged for all three seeds), so no cache or
       checkpoint is invalidated.
-- [!] **Run the retrain — needs Avi's go-ahead.** ~1 h of GPU:
+- [~] **Retrain RUNNING (2026-09-04).** `codec_wideband`, epoch 0 val EER 3.06%, cache
+      built, 2.21 GB VRAM. Control arm `codec_narrowband_control` queued after it — the
+      existing `codec_augmented` checkpoint predates fd37e40's augmentation change and
+      cannot be the control.
+- [ ] **Rebuild the eval caches before `scripts/evaluate.py`** — all three are stale
+      against current fingerprints and the harness hard-errors rather than rebuilding.
+      Use a fresh `--cache-root`.
+- [x] ~~Run the retrain — needs Avi's go-ahead.~~ Given 2026-09-04. ~1 h of GPU:
       `uv run python -u scripts/train.py --config configs/train_wideband.yaml`
       (`-u`, or block buffering makes a healthy run look hung — trap 3). It differs from
       `train_codec.yaml` in `preset_family` alone, so `codec_wideband` versus

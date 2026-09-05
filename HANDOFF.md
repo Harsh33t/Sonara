@@ -61,6 +61,31 @@ Either way **it belongs in the eval report**, because it is a good finding rathe
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
 
+### Every degradation cache in the repo is stale, and one checkpoint is unreproducible
+
+Found while setting up the wideband retrain, 2026-09-04. `fd37e40` added random handset-EQ,
+AGC and noise-suppression draws to `sample_config`. Those draws are part of every
+`DegradationConfig`, so they changed the composition **and** the fingerprint of every pool
+built after that commit.
+
+| cache | marker | what the code produces now |
+|---|---|---|
+| `data/cache/degraded` | `5a3a9367d1ad85ca` | `3b3f2d4a5ec75a73` |
+| `degraded_eval_seed20260827` | `0de98d7218410efa` | `f35d85903bc6a3b2` |
+| `degraded_eval_seed4242` | `e53ebcc1a5110fc8` | `7b708f27ef746c17` |
+
+`verify_cache_pool` treats a mismatch as a hard error, by design - variant indices are not
+comparable between pools. So **`scripts/evaluate.py` will refuse every codec condition**
+until those caches are rebuilt or a fresh `--cache-root` is used. This is not a fault in the
+check; the check is doing its job.
+
+The consequence that matters: **`models_store/codec_augmented/best.pt` - the production
+checkpoint - was trained on augmentation the current code no longer produces.** Its numbers
+stand, but they cannot be reproduced by rerunning `train_codec.yaml` today, and it cannot
+serve as the control for any new experiment. That is why
+`configs/train_narrowband_control.yaml` exists: identical to `train_wideband.yaml` except
+`preset_family`, so the two runs differ in exactly one thing.
+
 ### Integrating the contributors' work, 2026-09-04
 
 Pulled 13 commits (Harsheet, chittransh, Avi). The wideband work from PR #24 is in `main`
