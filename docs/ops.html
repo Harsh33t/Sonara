@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kavach Operator</title>
+<title>Sonara Operator</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -128,7 +128,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><h1>Kavach</h1><span class="tag">Operator console</span></div>
+    <div class="brand"><h1>Sonara</h1><span class="tag">Operator console</span></div>
     <div class="tallies" id="tallies"></div>
   </header>
 
@@ -164,7 +164,7 @@
           </div>
           <div class="rec" id="rec">
             <div class="head" id="recHead">No call selected</div>
-            <p id="recBody">Pick a call on the left to see what Kavach recommends.</p>
+            <p id="recBody">Pick a call on the left to see what Sonara recommends.</p>
           </div>
         </div>
         <div class="actions">
@@ -175,7 +175,7 @@
         <div class="whyno">
           <b>There is no reject button, and that is deliberate.</b> Cross-dataset error on
           telephony is 34.12%, so a confident automatic block would be wrong often &mdash;
-          and being wrong means refusing a real person over their own voice. Kavach hands a
+          and being wrong means refusing a real person over their own voice. Sonara hands a
           recommendation to a human who can still say yes.
         </div>
       </div>
@@ -313,7 +313,7 @@ $("verify").addEventListener("click", () => {
 });
 $("proceed").addEventListener("click", () => {
   $("flash").hidden = false;
-  $("flash").textContent = "Transfer approved by the operator. Kavach records that its "
+  $("flash").textContent = "Transfer approved by the operator. Sonara records that its "
     + "recommendation was overridden, which is the outcome that matters most for "
     + "measuring whether the recommendation was any good.";
 });

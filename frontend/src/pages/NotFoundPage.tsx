@@ -17,7 +17,7 @@ export const NotFoundPage: React.FC = () => {
           This protection route does not exist
         </h2>
         <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-          The page you requested is not part of the Kavach workspace.
+          The page you requested is not part of the Sonara workspace.
         </p>
       </div>
 

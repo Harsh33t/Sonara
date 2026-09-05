@@ -23,7 +23,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error('Kavach UI Error Boundary caught an error:', error, errorInfo);
+    console.error('Sonara UI Error Boundary caught an error:', error, errorInfo);
   }
 
   render() {

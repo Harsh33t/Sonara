@@ -150,11 +150,11 @@ html.dark {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 html.dark .card-apple {
-  background-color: rgba(11, 11, 15, 0.82);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background-color: rgba(11, 11, 15, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 html.dark .card-apple:hover {
   border-color: rgba(255, 255, 255, 0.16);
@@ -168,17 +168,17 @@ html.dark .card-apple:hover {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 html.dark .card-apple-elevated {
-  background-color: rgba(14, 14, 20, 0.88);
-  backdrop-filter: blur(30px);
-  -webkit-backdrop-filter: blur(30px);
+  background-color: rgba(14, 14, 20, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .frosted-nav {
   background: var(--nav-frosted-bg);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(150%) blur(16px);
+  -webkit-backdrop-filter: saturate(150%) blur(16px);
   border-bottom: 1px solid var(--nav-frosted-border);
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }

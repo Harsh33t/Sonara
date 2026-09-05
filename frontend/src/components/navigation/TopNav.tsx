@@ -29,6 +29,8 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
   const navLinks = [
     { to: '/live', label: 'Live Protection' },
     { to: '/call', label: 'Call Defense' },
+    { to: '/ops', label: 'Operator' },
+    { to: '/evidence', label: 'Evidence' },
     { to: '/history', label: 'Call History' },
     { to: '/settings', label: 'Settings' },
   ];
@@ -58,12 +60,12 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform flex-shrink-0 drop-shadow-sm">
               <img
                 src={logoImage}
-                alt="Kavach"
+                alt="Sonara"
                 className="w-full h-full object-contain"
               />
             </div>
             <span className="font-display font-semibold text-[17px] tracking-tight text-[var(--text-primary)]">
-              Kavach
+              Sonara
             </span>
           </NavLink>
         </div>

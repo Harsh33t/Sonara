@@ -13,7 +13,7 @@ export const EngineBanner: React.FC = () => {
       >
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-amber-caution animate-pulse" aria-hidden="true" />
-          <span>Connecting to Kavach engine...</span>
+          <span>Connecting to Sonara engine...</span>
         </div>
       </div>
     );

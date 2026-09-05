@@ -1,4 +1,4 @@
-import { ChunkResult } from '../types/kavach';
+import { ChunkResult } from '../types/sonara';
 
 export type CallStatusType =
   | 'idle'
@@ -112,7 +112,7 @@ export class WebRTCCallClient {
   }
 
   public async join(room: string): Promise<void> {
-    const cleanRoom = (room || 'kavach').trim();
+    const cleanRoom = (room || 'sonara').trim();
     this.activeRoom = cleanRoom;
     this.isConnecting = true;
 

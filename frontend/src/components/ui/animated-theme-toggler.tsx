@@ -229,7 +229,7 @@ export const AnimatedThemeToggler = ({
         onThemeChange?.(newTheme ? "dark" : "light")
       } else {
         setInternalIsDark(newTheme)
-        localStorage.setItem("kavach-theme", newTheme ? "dark" : "light")
+        localStorage.setItem("sonara-theme", newTheme ? "dark" : "light")
       }
     }
 

@@ -1,4 +1,4 @@
-<title>Kavach Console</title>
+<title>Sonara Console</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -208,7 +208,7 @@
 
   <header class="masthead">
     <div class="brand">
-      <h1>Kavach</h1>
+      <h1>Sonara</h1>
       <span class="tag">Synthetic-voice detection &middot; SIH PS 26104</span>
     </div>
     <div class="meta">
@@ -221,7 +221,7 @@
   <p class="lede">
     Most deepfake-audio detectors report over 98% accuracy on clean studio audio and
     collapse to 65&ndash;75% on real telephony, because 8&nbsp;kHz codec compression destroys the
-    high-frequency vocoder artifacts they depend on. <strong>Kavach trains and evaluates
+    high-frequency vocoder artifacts they depend on. <strong>Sonara trains and evaluates
     through the codec chain</strong>, and reports cross-dataset numbers on a corpus it never
     trained on. Every figure on this page is measured, including the ones that miss target.
   </p>
@@ -408,7 +408,7 @@
         <li>
           <b>On an 8&nbsp;kHz phone call against an unseen corpus, this is a weak detector.</b>
           34.12% EER is meaningfully better than a coin flip and nowhere near deployable
-          confidence. Kavach is a wideband detector that degrades honestly on telephony.
+          confidence. Sonara is a wideband detector that degrades honestly on telephony.
         </li>
         <li>
           <b>Time-to-detection misses its target.</b> At 90% confidence: 4.77&nbsp;s on
@@ -459,7 +459,7 @@
     <h2>Recommend verification, never reject</h2>
     <p class="sub" style="max-width:76ch">
       At 34.12% EER a confident automatic block would be wrong often, and being wrong means
-      refusing someone's grandmother because of her accent. Kavach raises a recommendation
+      refusing someone's grandmother because of her accent. Sonara raises a recommendation
       to a human and never blocks a caller. The system also stores features and scores
       only &mdash; never raw call audio.
     </p>
@@ -548,7 +548,7 @@ function render(channel) {
   const real = series.find((s) => !isClone(s.file));
   const caught = clone.band !== "NO ACTION";
   els.readout.innerHTML = channel === "clean"
-    ? `The clone peaks at <b>${clone.peak.toFixed(3)}</b> and is flagged for verification; the genuine caller stays at <b>${real.peak.toFixed(3)}</b> and is left alone. This is the condition Kavach meets its cross-dataset target in.`
+    ? `The clone peaks at <b>${clone.peak.toFixed(3)}</b> and is flagged for verification; the genuine caller stays at <b>${real.peak.toFixed(3)}</b> and is left alone. This is the condition Sonara meets its cross-dataset target in.`
     : `Through an unseen 8&nbsp;kHz channel the clone still separates visibly &mdash; <b>${clone.peak.toFixed(3)}</b> against <b>${real.peak.toFixed(3)}</b> &mdash; but never sustains the threshold, so it is <b style="color:var(--critical)">missed</b>. The codec has erased most of what the detector reads. That is the 34.12% cell, and it is the honest one for a phone demo.`;
   if (!caught && channel === "clean") els.readout.innerHTML += " ";
 

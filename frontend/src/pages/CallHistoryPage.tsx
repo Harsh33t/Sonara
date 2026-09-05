@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { SignalBadge } from '../components/feedback/SignalBadge';
 import { formatProbability, formatSeconds, formatTimestamp, formatDate } from '../lib/formatters';
-import { CallListResponse } from '../types/kavach';
+import { CallListResponse } from '../types/sonara';
 import { Search, RefreshCw, ChevronRight, PhoneCall } from 'lucide-react';
 import { GlassButton } from '../components/buttons/GlassButton';
 

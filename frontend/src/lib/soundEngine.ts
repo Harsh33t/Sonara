@@ -1,5 +1,5 @@
 /**
- * Algorithmic Web Audio Sound Engine for Kavach
+ * Algorithmic Web Audio Sound Engine for Sonara
  * Synthesizes ultra-clean, crystalline tactile acoustic feedback
  * without requiring external MP3/WAV assets.
  */
@@ -10,7 +10,7 @@ class SoundEngine {
 
   constructor() {
     // Read preference from localStorage
-    const saved = localStorage.getItem('kavach-sound-enabled');
+    const saved = localStorage.getItem('sonara-sound-enabled') ?? localStorage.getItem('kavach-sound-enabled');
     if (saved !== null) {
       this.enabled = saved === 'true';
     }
@@ -36,7 +36,7 @@ class SoundEngine {
 
   public setEnabled(val: boolean) {
     this.enabled = val;
-    localStorage.setItem('kavach-sound-enabled', String(val));
+    localStorage.setItem('sonara-sound-enabled', String(val));
   }
 
   public isEnabled(): boolean {

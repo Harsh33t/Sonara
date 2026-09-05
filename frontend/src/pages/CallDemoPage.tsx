@@ -14,7 +14,7 @@ import {
   Radio,
 } from 'lucide-react';
 import { WebRTCCallClient, CallStatus } from '../lib/webrtc';
-import { ChunkResult } from '../types/kavach';
+import { ChunkResult } from '../types/sonara';
 import { api } from '../lib/api';
 import { sound } from '../lib/soundEngine';
 import { formatProbability, formatSeconds } from '../lib/formatters';
@@ -25,7 +25,7 @@ import { SpectralWaterfall } from '../components/audio/SpectralWaterfall';
 
 export const CallDemoPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const initialRoom = searchParams.get('room') || 'kavach';
+  const initialRoom = searchParams.get('room') || 'sonara';
 
   const [room, setRoom] = useState<string>(initialRoom);
   const [networkAddresses, setNetworkAddresses] = useState<string[]>([]);
@@ -91,7 +91,7 @@ export const CallDemoPage: React.FC = () => {
 
   const currentPort = isStandardPort ? '' : `:${window.location.port}`;
   const effectiveHost = selectedAddress || window.location.hostname;
-  const joinUrl = `${window.location.protocol}//${effectiveHost}${currentPort}/call?room=${encodeURIComponent(room.trim() || 'kavach')}`;
+  const joinUrl = `${window.location.protocol}//${effectiveHost}${currentPort}/call?room=${encodeURIComponent(room.trim() || 'sonara')}`;
 
   const copyJoinUrl = useCallback(() => {
     navigator.clipboard.writeText(joinUrl).then(() => {
@@ -273,7 +273,7 @@ export const CallDemoPage: React.FC = () => {
 
           <div className="mt-4 text-sm text-[var(--text-secondary)] leading-relaxed space-y-2">
             <p>
-              Kavach has scored sustained high synthetic markers on the incoming line (peak{' '}
+              Sonara has scored sustained high synthetic markers on the incoming line (peak{' '}
               <strong className="text-[var(--text-primary)] font-mono">{formatProbability(peakScore ?? 0)}</strong>{' '}
               over {callDuration}s). <strong>Treat this call as unverified.</strong>
             </p>
@@ -291,7 +291,7 @@ export const CallDemoPage: React.FC = () => {
           </div>
 
           <div className="mt-4 pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] flex items-center justify-between">
-            <span>Kavach advises human verification &middot; Never terminates calls automatically.</span>
+            <span>Sonara advises human verification &middot; Never terminates calls automatically.</span>
           </div>
         </div>
       )}
@@ -523,7 +523,7 @@ export const CallDemoPage: React.FC = () => {
             <Info className="w-3.5 h-3.5 text-[var(--accent-blue)]" /> Technical Posture &amp; Channel Notes:
           </div>
           <p>
-            Scoring evaluates the <strong>incoming caller&apos;s audio leg</strong> peer-to-peer. The Kavach server acts solely as an encrypted WebRTC signalling relay and <strong>never captures or stores raw caller voice data</strong>.
+            Scoring evaluates the <strong>incoming caller&apos;s audio leg</strong> peer-to-peer. The Sonara server acts solely as an encrypted WebRTC signalling relay and <strong>never captures or stores raw caller voice data</strong>.
           </p>
           <p>
             The SDP configuration pins Opus wideband transmission (<code className="font-mono text-[var(--accent-blue)]">maxaveragebitrate=48000, usedtx=0</code>) to prevent codec starve artifacts that could induce false alerts on authentic speech.

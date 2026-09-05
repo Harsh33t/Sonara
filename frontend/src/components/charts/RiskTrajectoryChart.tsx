@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ChunkResult } from '../../types/kavach';
+import { ChunkResult } from '../../types/sonara';
 import { formatProbability, formatSeconds } from '../../lib/formatters';
 
 export interface RiskTrajectoryChartProps {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { RiskBand, ChallengeVerdict, SemanticLevel } from '../../types/kavach';
+import { RiskBand, ChallengeVerdict, SemanticLevel } from '../../types/sonara';
 
 export interface SignalBadgeProps {
   type: 'band' | 'challenge' | 'semantic';

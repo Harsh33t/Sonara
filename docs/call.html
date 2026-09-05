@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kavach Call</title>
+<title>Sonara Call</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -115,7 +115,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><h1>Kavach</h1><span class="tag">Live call</span></div>
+    <div class="brand"><h1>Sonara</h1><span class="tag">Live call</span></div>
     <div id="state"><span class="dot"></span>not connected</div>
   </header>
 
@@ -154,7 +154,7 @@
   </div>
 
   <div class="setup">
-    <input type="text" id="room" placeholder="room name" value="kavach">
+    <input type="text" id="room" placeholder="room name" value="sonara">
     <button class="act" id="join">Join call</button>
     <button class="act hang" id="hang" disabled>Hang up</button>
     <button class="act ghost" id="testTone" title="Check the alert sound works before you rely on it">Test alert</button>
@@ -178,7 +178,7 @@
     <div class="note">
       Scoring the <b>incoming</b> leg — whether you are real was never the question. Audio
       is peer to peer; the server relays connection setup and never receives the media.
-      This is a <b>wideband VoIP leg, not an 8 kHz phone line</b>, and Kavach has a known
+      This is a <b>wideband VoIP leg, not an 8 kHz phone line</b>, and Sonara has a known
       false-positive regime on low-bitrate wideband Opus. It recommends verification and
       never blocks a caller.
     </div>
@@ -256,17 +256,17 @@ function raiseAlert(band, peak, seconds) {
     ? "This voice may not be a real person"
     : "Something about this voice is unusual";
   $("abody").innerHTML = level === 2
-    ? `Kavach has been listening to the incoming audio and it sustained a high
+    ? `Sonara has been listening to the incoming audio and it sustained a high
        synthetic-voice score &mdash; peak <b>${peak.toFixed(2)}</b> after
        <b>${seconds}s</b> of speech. <b>Treat this call as unverified.</b>`
     : `The incoming audio scored above the normal range &mdash; peak
        <b>${peak.toFixed(2)}</b> after <b>${seconds}s</b>. It is not conclusive, and it is
        worth checking who you are speaking to.`;
   $("afoot").textContent = level === 2
-    ? "Kavach can be wrong. Cross-dataset error is 34% on a phone line, and low-bitrate "
+    ? "Sonara can be wrong. Cross-dataset error is 34% on a phone line, and low-bitrate "
     + "wideband Opus is a known false-positive regime. This is a prompt to verify, not an "
     + "accusation — a real person can fail it."
-    : "Kavach can be wrong, and often is at this level. Verify rather than conclude.";
+    : "Sonara can be wrong, and often is at this level. Verify rather than conclude.";
   chime();
 }
 
@@ -321,7 +321,7 @@ $("testTone").addEventListener("click", () => {
 });
 
 $("join").addEventListener("click", async () => {
-  const room = ($("room").value || "kavach").trim();
+  const room = ($("room").value || "sonara").trim();
   try {
     local = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount:1, echoCancellation:true, noiseSuppression:false, autoGainControl:false },

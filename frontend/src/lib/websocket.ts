@@ -1,4 +1,4 @@
-import { ChunkResult, SessionSummary } from '../types/kavach';
+import { ChunkResult, SessionSummary } from '../types/sonara';
 
 export interface StreamCallbacks {
   onReady?: (meta: Record<string, unknown>) => void;

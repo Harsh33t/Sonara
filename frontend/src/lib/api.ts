@@ -6,7 +6,7 @@ import {
   ChallengeVerifyResponse,
   HealthResponse,
   SemanticResponse,
-} from '../types/kavach';
+} from '../types/sonara';
 
 export class ApiError extends Error {
   status?: number;

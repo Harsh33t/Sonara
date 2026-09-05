@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../../lib/api';
 import { GlassButton } from '../buttons/GlassButton';
 import { SignalBadge } from '../feedback/SignalBadge';
-import { SemanticResponse } from '../../types/kavach';
+import { SemanticResponse } from '../../types/sonara';
 import { FileText, Search, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../app/providers';
 

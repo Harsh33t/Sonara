@@ -4,7 +4,7 @@ import { encodeWavBlob } from '../../lib/audio';
 import { GlassButton } from '../buttons/GlassButton';
 import { SignalBadge } from '../feedback/SignalBadge';
 import { formatProbability, formatSeconds } from '../../lib/formatters';
-import { ChallengeIssueResponse, ChallengeVerifyResponse } from '../../types/kavach';
+import { ChallengeIssueResponse, ChallengeVerifyResponse } from '../../types/sonara';
 import { KeyRound, Volume2, Square, X, AlertTriangle, ShieldCheck, ShieldAlert, Clock } from 'lucide-react';
 import { useApp } from '../../app/providers';
 import { sound } from '../../lib/soundEngine';

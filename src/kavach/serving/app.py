@@ -100,8 +100,8 @@ ROOMS: dict[str, list] = {}
 # Calls the console remembers. Features and scores only - see store.py for what
 # is deliberately dropped and why.
 STORE = CallStore(
-    Path(os.environ.get("KAVACH_DB", str(project_root() / "data" / "calls.db"))),
-    keep_transcripts=os.environ.get("KAVACH_KEEP_TRANSCRIPTS", "") == "1",
+    Path(os.environ.get("SONARA_DB") or os.environ.get("KAVACH_DB", str(project_root() / "data" / "calls.db"))),
+    keep_transcripts=(os.environ.get("SONARA_KEEP_TRANSCRIPTS") or os.environ.get("KAVACH_KEEP_TRANSCRIPTS", "")) == "1",
 )
 
 
@@ -111,7 +111,8 @@ def _load() -> None:
     from kavach.signals.scorer import SignalScorer
     from kavach.training.loop import load_checkpoint
 
-    checkpoint = Path(os.environ.get("KAVACH_CHECKPOINT", DEFAULT_CHECKPOINT))
+    checkpoint_env = os.environ.get("SONARA_CHECKPOINT") or os.environ.get("KAVACH_CHECKPOINT", DEFAULT_CHECKPOINT)
+    checkpoint = Path(checkpoint_env)
     if not checkpoint.is_absolute():
         checkpoint = project_root() / checkpoint
     if not checkpoint.exists():
@@ -119,7 +120,7 @@ def _load() -> None:
         if fallback.exists():
             checkpoint = fallback
 
-    name = os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
+    name = os.environ.get("SONARA_CALIBRATOR") or os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
     calibrator_path = models_dir() / "calibrators" / f"{name}.joblib"
     if not calibrator_path.exists():
         for fallback_name in ("chunk_clean", "chunk_codec_unseen", "chunk_fused_telephony"):
@@ -164,7 +165,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Kavach", lifespan=lifespan)
+app = FastAPI(title="Sonara", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -180,9 +181,14 @@ _FRONTEND_DIST = project_root() / "frontend" / "dist"
 if (_FRONTEND_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="react-assets")
 
+@app.get("/sonara-logo.png")
 @app.get("/kavach-logo.png")
-def kavach_logo() -> FileResponse:
-    logo_file = _FRONTEND_DIST / "kavach-logo.png"
+def sonara_logo() -> FileResponse:
+    logo_file = _FRONTEND_DIST / "sonara-logo.png"
+    if not logo_file.exists():
+        logo_file = _FRONTEND_DIST / "kavach-logo.png"
+    if not logo_file.exists():
+        logo_file = project_root() / "frontend" / "public" / "sonara-logo.png"
     if not logo_file.exists():
         logo_file = project_root() / "frontend" / "public" / "kavach-logo.png"
     if not logo_file.exists():
@@ -350,7 +356,40 @@ def network() -> dict:
 @app.get("/ops", response_model=None)
 def operator_console() -> FileResponse | JSONResponse:
     """The operator console: recent calls, every signal beside the others, the decision."""
+    return _spa_response()
+
+
+@app.get("/operator", response_model=None)
+def operator_page() -> FileResponse | JSONResponse:
+    """Direct link to operator console in the SPA."""
+    return _spa_response()
+
+
+@app.get("/evidence", response_model=None)
+def evidence_console() -> FileResponse | JSONResponse:
+    """The presentation evidence console: telemetry, robustness matrices, benchmark trajectories."""
+    return _spa_response()
+
+
+@app.get("/console", response_model=None)
+def console_page() -> FileResponse | JSONResponse:
+    """Direct link to presentation evidence console in the SPA."""
+    return _spa_response()
+
+
+@app.get("/ops/legacy", response_model=None)
+def legacy_operator_console() -> FileResponse | JSONResponse:
+    """Legacy HTML operator console."""
     page = _DOCS / "ops.html"
+    if not page.exists():
+        return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
+    return FileResponse(page)
+
+
+@app.get("/console/legacy", response_model=None)
+def legacy_presentation_console() -> FileResponse | JSONResponse:
+    """Legacy HTML presentation console."""
+    page = _DOCS / "console.html"
     if not page.exists():
         return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
     return FileResponse(page)

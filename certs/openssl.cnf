@@ -17,6 +17,4 @@ extendedKeyUsage = serverAuth
 DNS.1 = localhost
 DNS.2 = kavach.local
 IP.1 = 127.0.0.1
-IP.2 = 192.168.2.2
-IP.3 = 192.168.56.1
-IP.4 = 10.117.204.183
+IP.2 = 10.163.108.31

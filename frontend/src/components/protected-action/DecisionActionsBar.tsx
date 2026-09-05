@@ -2,7 +2,7 @@ import React from 'react';
 import { GlassButton } from '../buttons/GlassButton';
 import { ShieldCheck, PauseCircle, PhoneCall, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../app/providers';
-import { RiskBand } from '../../types/kavach';
+import { RiskBand } from '../../types/sonara';
 
 export interface DecisionActionsBarProps {
   currentBand?: RiskBand;

@@ -48,7 +48,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onNavClick }) => {
           </div>
           <div>
             <div className="font-display font-semibold text-base tracking-tight text-text-primary flex items-center gap-2">
-              <span>Kavach</span>
+              <span>Sonara</span>
               <span
                 className={`w-2 h-2 rounded-full ${
                   isReady ? 'bg-success-green shadow-[0_0_8px_rgba(107,196,141,0.6)]' : 'bg-coral-urgent'

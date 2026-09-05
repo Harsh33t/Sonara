@@ -3,6 +3,8 @@ import { AppShell } from '../components/layout/AppShell';
 import { LiveProtectionPage } from '../pages/LiveProtectionPage';
 import { CallHistoryPage } from '../pages/CallHistoryPage';
 import { EvidenceReportPage } from '../pages/EvidenceReportPage';
+import { OperatorConsolePage } from '../pages/OperatorConsolePage';
+import { PresentationConsolePage } from '../pages/PresentationConsolePage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { CallDemoPage } from '../pages/CallDemoPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -23,6 +25,22 @@ export const router = createBrowserRouter([
       {
         path: 'call',
         element: <CallDemoPage />,
+      },
+      {
+        path: 'ops',
+        element: <OperatorConsolePage />,
+      },
+      {
+        path: 'operator',
+        element: <OperatorConsolePage />,
+      },
+      {
+        path: 'evidence',
+        element: <PresentationConsolePage />,
+      },
+      {
+        path: 'console',
+        element: <PresentationConsolePage />,
       },
       {
         path: 'history',

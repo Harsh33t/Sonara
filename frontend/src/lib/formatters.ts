@@ -1,4 +1,4 @@
-import { ChallengeVerdict, RiskBand, SemanticLevel } from '../types/kavach';
+import { ChallengeVerdict, RiskBand, SemanticLevel } from '../types/sonara';
 
 export function formatProbability(val: number | null | undefined): string {
   if (val === null || val === undefined || isNaN(val)) return '—';

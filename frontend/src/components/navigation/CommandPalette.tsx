@@ -16,6 +16,8 @@ import {
   FileText,
   X,
   Command,
+  Headphones,
+  Activity,
 } from 'lucide-react';
 
 export interface CommandPaletteProps {
@@ -111,6 +113,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Mic className="w-4 h-4 text-[var(--text-muted)]" />,
         perform: () => {
           navigate('/live');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-ops',
+        title: 'Go to Operator Console & Audit Queue',
+        category: 'Navigation',
+        shortcut: 'O',
+        icon: <Headphones className="w-4 h-4 text-[var(--text-muted)]" />,
+        perform: () => {
+          navigate('/ops');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-evidence',
+        title: 'Go to Presentation & Telephony Evidence Console',
+        category: 'Navigation',
+        shortcut: 'E',
+        icon: <Activity className="w-4 h-4 text-[var(--text-muted)]" />,
+        perform: () => {
+          navigate('/evidence');
           onClose();
         },
       },
@@ -315,7 +339,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           </div>
           <div className="flex items-center gap-1.5">
             <Command className="w-3 h-3" />
-            <span>Kavach Command Hub</span>
+            <span>Sonara Command Hub</span>
           </div>
         </div>
       </div>

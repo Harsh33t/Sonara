@@ -169,7 +169,7 @@ export const SettingsPage: React.FC = () => {
               <h4 className="text-sm font-semibold text-[var(--text-primary)]">Probability Calibration Principle</h4>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                 Probabilities are calibrated in-domain (ECE 0.028 on fitting split). On held-out telephony audio, scores
-                yield an honest 12.12% EER across unseen codecs. Kavach recommends human operator verification and never autonomously rejects callers.
+                yield an honest 12.12% EER across unseen codecs. Sonara recommends human operator verification and never autonomously rejects callers.
               </p>
             </div>
           </div>

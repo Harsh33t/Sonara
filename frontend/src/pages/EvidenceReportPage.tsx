@@ -6,7 +6,7 @@ import { GlassButton } from '../components/buttons/GlassButton';
 import { WaveformHeatmapScrubber } from '../components/audio/WaveformHeatmapScrubber';
 import { BiometricRadar } from '../components/signals/BiometricRadar';
 import { formatProbability, formatSeconds, formatTimestamp, formatDate } from '../lib/formatters';
-import { CallDetailReport } from '../types/kavach';
+import { CallDetailReport } from '../types/sonara';
 import { ArrowLeft, Printer, Mic, Fingerprint, ShieldAlert, Download, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../app/providers';
 import { sound } from '../lib/soundEngine';
@@ -186,7 +186,7 @@ export const EvidenceReportPage: React.FC = () => {
     sound.playHapticTick();
     const payload = JSON.stringify(
       {
-        kavach_audit_attestation: {
+        sonara_audit_attestation: {
           version: '1.0.0',
           session_id: report.id,
           timestamp: new Date().toISOString(),
@@ -205,7 +205,7 @@ export const EvidenceReportPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `kavach-audit-${report.id}.json`;
+    a.download = `sonara-audit-${report.id}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Cryptographic audit attestation downloaded.', 'success');

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Mic, Fingerprint, ShieldAlert } from 'lucide-react';
 import { formatProbability, formatSeconds } from '../../lib/formatters';
-import { ChunkResult, SemanticResponse } from '../../types/kavach';
+import { ChunkResult, SemanticResponse } from '../../types/sonara';
 import { BorderGlow } from '../ui/BorderGlow';
 
 export interface SignalOverviewGridProps {

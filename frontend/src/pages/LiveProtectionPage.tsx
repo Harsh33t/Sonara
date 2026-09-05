@@ -14,7 +14,7 @@ import { ActiveChallengeModal } from '../components/verification/ActiveChallenge
 import { DecisionActionsBar } from '../components/protected-action/DecisionActionsBar';
 import { formatProbability, formatSeconds } from '../lib/formatters';
 import { sound } from '../lib/soundEngine';
-import { ChunkResult, ProtectionState, RiskBand, SemanticResponse, SessionSummary } from '../types/kavach';
+import { ChunkResult, ProtectionState, RiskBand, SemanticResponse, SessionSummary } from '../types/sonara';
 import { useNavigate } from 'react-router-dom';
 import { Mic, MicOff, UploadCloud, RotateCcw, ChevronDown, ChevronUp, Lock, ShieldCheck, Cpu, Activity, PhoneCall } from 'lucide-react';
 import { BorderGlow } from '../components/ui/BorderGlow';
@@ -250,7 +250,7 @@ export const LiveProtectionPage: React.FC = () => {
                 {!hasActiveSession ? (
                   'Voice evidence, identity checks, and request risk in one view. Evaluates live audio for generative vocoders and real-time voice cloning.'
                 ) : protectionState === 'not_enough_evidence' ? (
-                  'Keep the caller speaking naturally. Kavach needs additional speech windows before it can assess the call.'
+                  'Keep the caller speaking naturally. Sonara needs additional speech windows before it can assess the call.'
                 ) : protectionState === 'recommend_verification' ? (
                   'The voice signal remained elevated across consecutive speech windows. Verify caller identity before releasing funds or credentials.'
                 ) : protectionState === 'elevated' ? (

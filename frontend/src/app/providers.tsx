@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { HealthResponse, ToastItem } from '../types/kavach';
+import { HealthResponse, ToastItem } from '../types/sonara';
 import { api } from '../lib/api';
 import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 
@@ -29,7 +29,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Theme state: defaults to dark (OLED black), reads from localStorage
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     try {
-      const saved = localStorage.getItem('kavach-theme');
+      const saved = localStorage.getItem('sonara-theme') || localStorage.getItem('kavach-theme');
       if (saved === 'dark' || saved === 'light') return saved;
       return 'dark';
     } catch {
@@ -40,7 +40,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode);
     try {
-      localStorage.setItem('kavach-theme', mode);
+      localStorage.setItem('sonara-theme', mode);
       if (mode === 'dark') {
         document.documentElement.classList.add('dark');
       } else {
