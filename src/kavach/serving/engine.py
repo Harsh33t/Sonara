@@ -198,7 +198,10 @@ class StreamingSession:
             .unsqueeze(0)
             .to(device)
         )
-        features = self.extractor(waveform).float()
+        # The extractor and the head are configured separately and can land on different
+        # devices - a CPU-loaded checkpoint beside a CUDA front-end raises deep inside the
+        # first Linear, where the message names neither. One move makes the pairing safe.
+        features = self.extractor(waveform).float().to(device)
         with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
             logit = float(self.model.score(features).float().cpu().numpy()[0])
 

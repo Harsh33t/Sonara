@@ -27,6 +27,7 @@ from kavach.data.dataset import DatasetConfig, SpoofDataset, collate
 from kavach.eval.metrics import compute_eer, summarise
 from kavach.features.ssl import FrozenSslExtractor, SslConfig
 from kavach.models.aasist import AASIST, AasistConfig
+from kavach.utils.paths import resolve_device
 
 
 @dataclass
@@ -186,12 +187,12 @@ class Trainer:
         manifest: Manifest,
         out_dir: Path,
         cache_dir: Path | None = None,
-        device: str = "cuda",
+        device: str | None = None,
     ):
         self.config = config
         self.out_dir = Path(out_dir)
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        self.device = torch.device(device)
+        self.device = torch.device(resolve_device(device))
 
         torch.manual_seed(config.seed)
         np.random.seed(config.seed)
@@ -485,8 +486,9 @@ class Trainer:
             )
 
 
-def load_checkpoint(path: str | Path, device: str = "cuda") -> tuple[AASIST, dict]:
-    """Rebuild a trained head from a checkpoint."""
+def load_checkpoint(path: str | Path, device: str | None = None) -> tuple[AASIST, dict]:
+    """Rebuild a trained head from a checkpoint, on whatever device this machine has."""
+    device = resolve_device(device)
     payload = torch.load(path, map_location=device, weights_only=False)
     model = AASIST(AasistConfig(**payload["aasist_config"]))
     model.load_state_dict(payload["model"])

@@ -1,0 +1,12 @@
+{
+  "checkpoint": "models_store/codec_wideband/best.pt",
+  "split": "validation",
+  "condition": "clean",
+  "window_s": 4.0,
+  "hop_s": 1.0,
+  "n_windows": 11067,
+  "n_utterances": 4000,
+  "chunk_eer": 0.0069704108920757585,
+  "ece_in_domain": 0.010389432781952387,
+  "note": "Fitted on a split that is never evaluated. In-domain ECE is reported here; measured cross-dataset ECE on In-the-Wild is 0.26, so a probability shown for out-of-domain audio is a ranking with a number attached, not a frequency. Say so wherever it is displayed."
+}
