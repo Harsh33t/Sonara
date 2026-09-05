@@ -77,6 +77,10 @@ STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": No
 # changed sign between two fits on the same corpus (+0.274, then -0.296) while artifact
 # stayed near +5.5. A term worth a twentieth of the decision whose direction is unstable
 # is fitting noise, and it made ECE slightly worse.
+import re
+import time
+from typing import Any
+
 DEFAULT_CHECKPOINT = "models_store/codec_wideband/best.pt"
 DEFAULT_CALIBRATOR = "chunk_clean_wideband"
 
@@ -86,15 +90,44 @@ _CHALLENGE_FORM = Form(...)
 _TEXT_FORM = Form(default="")
 _OPTIONAL_UPLOAD = File(default=None)
 
-# Issued challenges, held only until answered. The expected answer must not travel to
-# the client, or an attacker reads it off the wire and the whole mechanism is theatre.
-# TODO: expire stale challenges (TTL / background cleanup for uncompleted challenges)
-CHALLENGES: dict[str, object] = {}
+# Maximum upload thresholds to defend against resource exhaustion & memory DOS
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+MAX_AUDIO_DURATION_S = 300.0  # 5 minutes
+SUPPORTED_AUDIO_EXTENSIONS = {".wav", ".ogg", ".mp3", ".m4a", ".flac", ".aac"}
 
-# Signalling rooms for the WebRTC demo. The server relays offers, answers and ICE
-# candidates and nothing else - the audio itself goes peer to peer and never reaches
-# this process, which is both faster and the only version consistent with a system
-# whose storage rule is features and scores, never raw call audio.
+class StoredChallenge:
+    """Wrapper around Challenge providing TTL and issuance timestamp while delegating attributes."""
+
+    def __init__(self, challenge: Any, issued_at: float | None = None):
+        self._challenge = challenge
+        self.issued_at = issued_at if issued_at is not None else time.time()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._challenge, name)
+
+    @property
+    def challenge(self) -> Any:
+        return self._challenge
+
+
+# Issued challenges, held strictly with TTL expiration (default 90s)
+CHALLENGE_TTL_S = 90.0
+MAX_ACTIVE_CHALLENGES = 100
+CHALLENGES: dict[str, StoredChallenge] = {}
+
+
+def _prune_challenges() -> None:
+    """Evict expired challenge tokens from memory."""
+    now = time.time()
+    stale = [k for k, v in list(CHALLENGES.items()) if now - getattr(v, "issued_at", 0) > CHALLENGE_TTL_S]
+    for k in stale:
+        CHALLENGES.pop(k, None)
+
+
+# Signalling rooms for the WebRTC demo with bounded cardinality & strict name regex.
+ROOM_NAME_REGEX = re.compile(r"^[a-zA-Z0-9_\-]{3,32}$")
+MAX_ACTIVE_ROOMS = 50
+MAX_SIGNALING_MSG_LEN = 65536  # 64 KB
 ROOMS: dict[str, list] = {}
 
 # Calls the console remembers. Features and scores only - see store.py for what
@@ -115,27 +148,16 @@ def _load() -> None:
     checkpoint = Path(checkpoint_env)
     if not checkpoint.is_absolute():
         checkpoint = project_root() / checkpoint
-    if not checkpoint.exists():
-        fallback = project_root() / "models_store" / "codec_augmented" / "best.pt"
-        if fallback.exists():
-            checkpoint = fallback
 
     name = os.environ.get("SONARA_CALIBRATOR") or os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
     calibrator_path = models_dir() / "calibrators" / f"{name}.joblib"
-    if not calibrator_path.exists():
-        for fallback_name in ("chunk_clean", "chunk_codec_unseen", "chunk_fused_telephony"):
-            candidate = models_dir() / "calibrators" / f"{fallback_name}.joblib"
-            if candidate.exists():
-                calibrator_path = candidate
-                break
 
     try:
         if not checkpoint.exists():
-            raise FileNotFoundError(f"checkpoint not found: {checkpoint}")
+            raise FileNotFoundError(f"Checkpoint not found at: {checkpoint}")
         if not calibrator_path.exists():
             raise FileNotFoundError(
-                f"calibrator not found: {calibrator_path}. Fit one with "
-                f"scripts/fit_chunk_calibrator.py"
+                f"Calibrator not found at: {calibrator_path}. Expected matching calibrator for model."
             )
         model, payload = load_checkpoint(checkpoint)
         STATE["model"] = model
@@ -154,22 +176,30 @@ def _load() -> None:
             "dev_eer": round(float(payload["val_eer"]), 6),
             "calibrator": calibrator_path.stem,
             "prosody_fusion": STATE["prosody_scorer"] is not None,
+            "is_fallback": False,
         }
     except Exception as exc:  # noqa: BLE001 - recorded and surfaced by /health
+        logger.exception("Failed to load model artifacts")
         STATE["error"] = str(exc)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _load()
+    # Prune old database records on startup to enforce retention policy
+    try:
+        STORE.prune(max_age_days=7, max_records=1000)
+    except Exception:
+        logger.exception("Initial store prune error")
     yield
 
 
 app = FastAPI(title="Sonara", lifespan=lifespan)
 
+# Allow localhost and RFC-1918 LAN origins for multi-device mobile demonstration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -177,6 +207,7 @@ app.add_middleware(
 
 _DOCS = project_root() / "docs"
 _FRONTEND_DIST = project_root() / "frontend" / "dist"
+
 
 if (_FRONTEND_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="react-assets")
@@ -310,6 +341,16 @@ def call_report(call_id: str) -> JSONResponse:
     return JSONResponse({"status": "ok", **record.as_dict()})
 
 
+@app.delete("/call/{call_id}")
+def delete_call(call_id: str) -> JSONResponse:
+    """Delete a single call record by ID."""
+    deleted = STORE.delete(call_id)
+    if not deleted:
+        return JSONResponse({"status": "unknown_call", "detail": call_id}, 404)
+    return JSONResponse({"status": "ok", "deleted": call_id})
+
+
+
 def _lan_addresses() -> list[str]:
     """Addresses another device on the same network could actually reach us on.
 
@@ -397,18 +438,39 @@ def legacy_presentation_console() -> FileResponse | JSONResponse:
 
 @app.post("/analyze")
 async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
-    """Score an uploaded clip end to end. Audio is decoded in memory and discarded."""
+    """Score an uploaded clip end to end with hard size and duration limits."""
     if STATE["model"] is None:
         return _not_trained()
 
-    raw = await file.read()
-    try:
-        audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
-    except Exception as exc:  # noqa: BLE001 - a bad upload is a user error, not a crash
+    ext = Path(file.filename or "").suffix.lower()
+    if ext and ext not in SUPPORTED_AUDIO_EXTENSIONS:
         return JSONResponse(
-            {"status": "unreadable_audio", "detail": f"could not decode {file.filename!r}: {exc}"},
+            {"status": "invalid_audio_type", "detail": f"Unsupported format: {ext}. Expected WAV, OGG, MP3, M4A, or FLAC"},
             status_code=400,
         )
+
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        return JSONResponse(
+            {"status": "payload_too_large", "detail": f"Audio file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)}MB limit"},
+            status_code=413,
+        )
+
+    try:
+        audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
+    except Exception as exc:  # noqa: BLE001 - bad upload is a user error
+        return JSONResponse(
+            {"status": "unreadable_audio", "detail": f"Could not decode {file.filename!r}: {exc}"},
+            status_code=400,
+        )
+
+    duration = audio.size / rate
+    if duration > MAX_AUDIO_DURATION_S:
+        return JSONResponse(
+            {"status": "audio_too_long", "detail": f"Audio duration {duration:.1f}s exceeds maximum limit of {MAX_AUDIO_DURATION_S:.0f}s"},
+            status_code=400,
+        )
+
     if audio.size < int(1.0 * rate):
         return JSONResponse(
             {
@@ -426,7 +488,7 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
         return JSONResponse(
             {
                 "status": "insufficient_audio",
-                "detail": "no analysis window completed; the clip is shorter than 4s",
+                "detail": "No analysis window completed; the clip is shorter than 4s",
             },
             status_code=400,
         )
@@ -454,18 +516,21 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
 
 @app.post("/challenge")
 def issue_challenge(kind: str = "digits", length: int | None = None) -> JSONResponse:
-    """Mint a challenge and keep the answer server-side.
+    """Mint a challenge and keep the answer server-side with bounded TTL expiration."""
+    _prune_challenges()
+    if len(CHALLENGES) >= MAX_ACTIVE_CHALLENGES:
+        return JSONResponse(
+            {"status": "rate_limited", "detail": "Too many pending challenges in queue. Please retry shortly."},
+            429,
+        )
 
-    The response carries the prompt and an id, never `expected`. An attacker who can read
-    the expected answer can synthesise it, which would leave the mechanism looking like a
-    check while testing nothing.
-    """
     try:
         challenge = new_challenge(kind, length)
     except ValueError as exc:
         return JSONResponse({"status": "bad_challenge", "detail": str(exc)}, 400)
-    token = secrets.token_urlsafe(12)
-    CHALLENGES[token] = challenge
+
+    token = secrets.token_urlsafe(16)
+    CHALLENGES[token] = StoredChallenge(challenge)
     return JSONResponse(
         {
             "status": "ok",
@@ -473,34 +538,44 @@ def issue_challenge(kind: str = "digits", length: int | None = None) -> JSONResp
             "kind": challenge.kind,
             "prompt": challenge.prompt,
             "spoken_length": challenge.spoken_length,
+            "expires_in_s": CHALLENGE_TTL_S,
         }
     )
 
 
 @app.post("/challenge/verify")
 async def verify_response(
-    challenge_id: str = _CHALLENGE_FORM, file: UploadFile = _UPLOAD
+    challenge_id: str = _CHALLENGE_FORM,
+    call_id: str | None = Form(default=None),
+    file: UploadFile = _UPLOAD,
 ) -> JSONResponse:
-    """Score a recorded answer. The recording must start when the prompt finished.
-
-    A challenge is consumed whether it passes or fails: replaying a recording of a correct
-    answer against the same challenge is precisely the attack this defends against.
-    """
-    challenge = CHALLENGES.pop(challenge_id, None)
-    if challenge is None:
+    """Score a recorded answer. Validates audio before burning challenge to prevent transient loss."""
+    _prune_challenges()
+    record = CHALLENGES.get(challenge_id)
+    if record is None:
         return JSONResponse(
-            {"status": "unknown_challenge", "detail": "expired, already answered, or never issued"},
+            {"status": "unknown_challenge", "detail": "Challenge expired, already answered, or never issued"},
             404,
         )
 
-    raw = await file.read()
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        return JSONResponse(
+            {"status": "payload_too_large", "detail": f"Verification audio exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)}MB limit"},
+            status_code=413,
+        )
+
     try:
         audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
-    except Exception as exc:  # noqa: BLE001 - a bad upload is a user error
+    except Exception as exc:  # noqa: BLE001 - bad upload is a user error; do not consume token
         return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
 
-    # The passive detector still runs on the answer, because it is the only one of the
-    # three measurements that speaks to real-time voice conversion.
+    # Audio decoded successfully: consume challenge token to prevent replay attacks
+    CHALLENGES.pop(challenge_id, None)
+    challenge = getattr(record, "challenge", record)
+    server_latency_s = round(time.time() - getattr(record, "issued_at", time.time()), 3)
+
+    # The passive detector still runs on the answer
     passive = None
     if STATE["model"] is not None:
         session = _session()
@@ -510,26 +585,37 @@ async def verify_response(
         passive = summary.peak if summary.windows else None
 
     result = verify_challenge(challenge, audio, rate, passive_risk=passive)
-    return JSONResponse({"status": "ok", **result.as_dict()})
+    res_dict = result.as_dict()
+    # Redact raw secret answer from API response to prevent disclosure in logs/evidence
+    res_dict["expected"] = "••••••••"
+    res_dict["roundtrip_latency_s"] = server_latency_s
+
+    # Fuse with persistent call record if call_id was provided
+    if call_id:
+        STORE.update_multisignal(
+            call_id,
+            challenge_verdict=result.verdict,
+            challenge_detail=res_dict,
+        )
+
+    return JSONResponse({"status": "ok", **res_dict})
 
 
 @app.post("/semantic")
 async def semantic(
-    transcript: str = _TEXT_FORM, file: UploadFile | None = _OPTIONAL_UPLOAD
+    transcript: str = _TEXT_FORM,
+    call_id: str | None = Form(default=None),
+    file: UploadFile | None = _OPTIONAL_UPLOAD,
 ) -> JSONResponse:
-    """Score what the caller is asking for, from a transcript or from audio.
-
-    The one signal a telephony codec cannot degrade: compression destroys the vocoder
-    artifacts the detector reads and leaves meaning entirely intact. Give it text, or give
-    it audio and it will transcribe first.
-
-    It describes the request, never the voice. A genuine caller in a real emergency
-    produces this language, so the result raises the value of verifying who is calling
-    rather than suggesting anyone is synthetic.
-    """
+    """Score request intent & social engineering pressure. Fuses into call record if call_id supplied."""
     text = (transcript or "").strip()
     if not text and file is not None:
-        raw = await file.read()
+        raw = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(raw) > MAX_UPLOAD_BYTES:
+            return JSONResponse(
+                {"status": "payload_too_large", "detail": "Audio file exceeds upload limit"},
+                status_code=413,
+            )
         try:
             audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
         except Exception as exc:  # noqa: BLE001
@@ -539,7 +625,7 @@ async def semantic(
         return JSONResponse(
             {
                 "status": "no_transcript",
-                "detail": "provide `transcript` text or an audio file to transcribe",
+                "detail": "Provide `transcript` text or an audio file to transcribe",
             },
             400,
         )
@@ -547,16 +633,25 @@ async def semantic(
     markers = assess_markers(text)
     opinion = analyse_semantics(text)
     level, provenance = combine_semantics(markers.level, opinion)
-    return JSONResponse(
-        {
-            "status": "ok",
-            "transcript": text,
-            "level": level,
-            "provenance": provenance,
-            "patterns": markers.as_dict(),
-            "language_model": opinion.as_dict(),
-        }
-    )
+    payload = {
+        "status": "ok",
+        "transcript": text,
+        "level": level,
+        "provenance": provenance,
+        "patterns": markers.as_dict(),
+        "language_model": opinion.as_dict(),
+    }
+
+    # Fuse with persistent call record if call_id provided
+    if call_id:
+        STORE.update_multisignal(
+            call_id,
+            semantic_level=level,
+            semantic_detail={"patterns": markers.as_dict(), "language_model": opinion.as_dict()},
+        )
+
+    return JSONResponse(payload)
+
 
 
 @app.get("/call/legacy", response_model=None)
@@ -570,16 +665,27 @@ def legacy_call_page() -> FileResponse | JSONResponse:
 
 @app.websocket("/rtc/{room}")
 async def signalling(ws: WebSocket, room: str) -> None:
-    """Relay WebRTC signalling between the two peers in a room.
+    """Relay WebRTC signalling between two peers with room validation and schema checks."""
+    if not ROOM_NAME_REGEX.match(room):
+        await ws.accept()
+        await ws.send_json(
+            {"type": "error", "detail": "Invalid room name: must be 3-32 alphanumeric characters, dashes or underscores"}
+        )
+        await ws.close(code=1008)
+        return
 
-    Deliberately dumb: whatever one peer sends, the other receives. The server never
-    inspects an SDP and never sees a media packet. The second peer to arrive is told to
-    make the offer, because someone has to and the alternative is both sides waiting.
-    """
+    if room not in ROOMS and len(ROOMS) >= MAX_ACTIVE_ROOMS:
+        await ws.accept()
+        await ws.send_json(
+            {"type": "error", "detail": "Maximum active room capacity reached. Please try again shortly."}
+        )
+        await ws.close(code=1008)
+        return
+
     await ws.accept()
     peers = ROOMS.setdefault(room, [])
     if len(peers) >= 2:
-        await ws.send_json({"type": "full", "detail": f"room {room!r} already has two peers"})
+        await ws.send_json({"type": "full", "detail": f"Room {room!r} already has two peers"})
         await ws.close()
         return
 
@@ -593,6 +699,16 @@ async def signalling(ws: WebSocket, room: str) -> None:
     try:
         while True:
             message = await ws.receive_text()
+            if len(message) > MAX_SIGNALING_MSG_LEN:
+                continue
+            # Validate JSON schema
+            try:
+                parsed = json.loads(message)
+                if not isinstance(parsed, dict) or parsed.get("type") not in {"offer", "answer", "ice", "bye"}:
+                    continue
+            except Exception:
+                continue
+
             for other in peers:
                 if other is not ws:
                     await other.send_text(message)
@@ -602,8 +718,6 @@ async def signalling(ws: WebSocket, room: str) -> None:
         if ws in peers:
             peers.remove(ws)
         for other in peers:
-            # The survivor is told the call ended. If it has gone too, there is nothing
-            # to notify and nothing to log - a hung-up call is the normal case here.
             with contextlib.suppress(Exception):
                 await other.send_json({"type": "peer-left"})
         if not peers:
@@ -612,12 +726,7 @@ async def signalling(ws: WebSocket, room: str) -> None:
 
 @app.websocket("/stream")
 async def stream(ws: WebSocket) -> None:
-    """Live scoring. Send float32 PCM frames as binary; receive one JSON per window.
-
-    The client states its capture rate once, as JSON, before any audio. Browsers capture
-    at 44.1 or 48 kHz and the model is a 16 kHz model, so resampling happens here rather
-    than trusting the page to have done it.
-    """
+    """Live scoring with payload alignment, frame size validation, and sanitized errors."""
     await ws.accept()
     if STATE["model"] is None:
         await ws.send_json({"status": "model_not_trained", "detail": STATE["error"]})
@@ -634,9 +743,18 @@ async def stream(ws: WebSocket) -> None:
             if message.get("type") == "websocket.disconnect":
                 break
             if "text" in message and message["text"] is not None:
-                payload = json.loads(message["text"])
+                try:
+                    payload = json.loads(message["text"])
+                except Exception:
+                    continue
+
                 if payload.get("type") == "config":
-                    source_rate = int(payload.get("sample_rate", TARGET_SR))
+                    raw_rate = payload.get("sample_rate", TARGET_SR)
+                    try:
+                        parsed_rate = int(raw_rate)
+                        source_rate = parsed_rate if 8000 <= parsed_rate <= 192000 else TARGET_SR
+                    except (ValueError, TypeError):
+                        source_rate = TARGET_SR
                     session = _session(sample_rate=source_rate)
                     await ws.send_json({"status": "configured", "sample_rate": source_rate})
                 elif payload.get("type") == "end":
@@ -656,15 +774,22 @@ async def stream(ws: WebSocket) -> None:
             data = message.get("bytes")
             if not data:
                 continue
+            # Enforce 4-byte float32 alignment and max 1-second frame cap
+            if len(data) % 4 != 0 or len(data) > (source_rate * 4):
+                continue
             pcm = np.frombuffer(data, dtype=np.float32)
+            if not np.isfinite(pcm).all():
+                continue
+            pcm = np.clip(pcm, -10.0, 10.0)
             for result in session.push(pcm):
                 await ws.send_json({"status": "chunk", **vars(result)})
     except WebSocketDisconnect:
         return
-    except Exception as exc:
-        logger.exception("WebSocket stream error")
+    except Exception:
+        logger.exception("WebSocket audio stream error")
         try:
-            await ws.send_json({"status": "error", "detail": str(exc)})
+            # Sanitized error response - no raw exception trace leakage
+            await ws.send_json({"status": "error", "detail": "Audio stream processing error"})
         except Exception:  # noqa: BLE001, S110
             pass
     finally:
@@ -672,3 +797,4 @@ async def stream(ws: WebSocket) -> None:
             await ws.close()
         except Exception:  # noqa: BLE001, S110
             pass
+

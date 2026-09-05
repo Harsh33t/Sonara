@@ -2,6 +2,8 @@ import { ChallengeVerdict, RiskBand, SemanticLevel } from '../types/sonara';
 
 export function formatProbability(val: number | null | undefined): string {
   if (val === null || val === undefined || isNaN(val)) return '—';
+  if (val === 0) return '0.0%';
+  if (val > 0 && val < 0.001) return '< 0.1%';
   return (val * 100).toFixed(1) + '%';
 }
 

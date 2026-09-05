@@ -14,6 +14,7 @@ export class AudioStreamClient {
   private mediaStream: MediaStream | null = null;
   private processor: ScriptProcessorNode | null = null;
   private callbacks: StreamCallbacks = {};
+  private analyser: AnalyserNode | null = null;
   private isStreaming = false;
   private isStopping = false;
 
@@ -23,6 +24,10 @@ export class AudioStreamClient {
 
   public get active(): boolean {
     return this.isStreaming;
+  }
+
+  public getAnalyser(): AnalyserNode | null {
+    return this.analyser;
   }
 
   public async start(): Promise<void> {
@@ -95,6 +100,11 @@ export class AudioStreamClient {
     if (!this.audioCtx || !this.mediaStream) return;
 
     const source = this.audioCtx.createMediaStreamSource(this.mediaStream);
+    this.analyser = this.audioCtx.createAnalyser();
+    this.analyser.fftSize = 128;
+    this.analyser.smoothingTimeConstant = 0.75;
+    source.connect(this.analyser);
+
     this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
 
     this.processor.onaudioprocess = (event) => {
@@ -116,6 +126,13 @@ export class AudioStreamClient {
 
     this.isStopping = true;
     this.isStreaming = false;
+
+    if (this.analyser) {
+      try {
+        this.analyser.disconnect();
+      } catch {}
+      this.analyser = null;
+    }
 
     if (this.processor) {
       try {

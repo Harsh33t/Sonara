@@ -194,7 +194,7 @@ Inference VRAM:         2.21 GB (Model weights + KV Cache)
 Trainable Parameters:   430,000 (AASIST Head only, Backbone Frozen)
 Window Duration:        4.0 seconds (Hop: 0.5 seconds)
 Temporal Aggregator:    Exponential Moving Average (EMA, Half-life 1.5s)
-Automated Tests:        427 passing (Serving, chunking, codecs, calibrations)
+Automated Tests:        443 passing (Serving, chunking, codecs, calibrations)
 ```
 
 ---

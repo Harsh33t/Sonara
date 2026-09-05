@@ -315,6 +315,13 @@ export const CallDemoPage: React.FC = () => {
               Scan the QR code or tap the URL on your mobile browser. Pick the address that shares the same network (e.g. your mobile hotspot or Wi-Fi subnet).
             </p>
 
+            <div className="p-3 rounded-xl bg-amber-500/[0.08] border border-amber-500/[0.2] text-xs text-[var(--signal-amber)] leading-relaxed space-y-1">
+              <span className="font-semibold block">📱 Mobile Browser Setup Note:</span>
+              <span>
+                Because Sonara operates on a local self-signed TLS certificate during evaluation, tap <em>&ldquo;Advanced&rdquo;</em> &rarr; <em>&ldquo;Proceed to site&rdquo;</em> on your phone browser and grant microphone access. WebRTC audio requires HTTPS.
+              </span>
+            </div>
+
             {/* Address Selector Pills */}
             {networkAddresses.length > 0 && (
               <div className="space-y-1.5 pt-2">

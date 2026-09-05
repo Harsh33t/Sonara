@@ -72,8 +72,11 @@ class ChallengeResult:
     verdict: str
     reasons: list[str]
 
-    def as_dict(self) -> dict:
-        return asdict(self)
+    def as_dict(self, redact_secret: bool = True) -> dict:
+        d = asdict(self)
+        if redact_secret:
+            d["expected"] = "••••••••"
+        return d
 
 
 def normalise(text: str, kind: str) -> str:

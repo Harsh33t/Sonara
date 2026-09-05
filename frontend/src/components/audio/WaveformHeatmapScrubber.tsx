@@ -18,17 +18,33 @@ export const WaveformHeatmapScrubber: React.FC<WaveformHeatmapScrubberProps> = (
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Generate synthetic waveform bars if no fine-grained raw buffer
+  // Generate waveform bars from actual history milestones with honest interpolation
   const numBars = 70;
   const bars = React.useMemo(() => {
     const arr = [];
+    const hasHistory = history.length > 0;
     for (let i = 0; i < numBars; i++) {
       const frac = i / numBars;
       const t = frac * duration;
-      // find nearest history item or synthesize
-      const nearest = history.find((h) => Math.abs(h.end_s - t) < duration / numBars);
-      const risk = nearest ? nearest.smoothed : 0.2 + Math.sin(i * 0.3) * 0.15;
-      const height = 0.25 + Math.abs(Math.sin(i * 0.45 + (nearest ? nearest.smoothed : 0))) * 0.65;
+      let risk = 0.05;
+      if (hasHistory) {
+        const nearest = history.find((h) => Math.abs(h.end_s - t) < Math.max(1, (duration / numBars) * 1.5));
+        if (nearest) {
+          risk = nearest.smoothed;
+        } else {
+          const prev = [...history].reverse().find((h) => h.end_s <= t);
+          const next = history.find((h) => h.end_s >= t);
+          if (prev && next && next.end_s !== prev.end_s) {
+            const ratio = (t - prev.end_s) / (next.end_s - prev.end_s);
+            risk = prev.smoothed + (next.smoothed - prev.smoothed) * ratio;
+          } else if (prev) {
+            risk = prev.smoothed;
+          } else if (next) {
+            risk = next.smoothed;
+          }
+        }
+      }
+      const height = 0.2 + Math.min(0.8, risk * 0.8);
       arr.push({ frac, t, risk, height });
     }
     return arr;

@@ -5,6 +5,7 @@ export interface SpectralWaterfallProps {
   score?: number; // 0 to 1
   height?: number;
   className?: string;
+  analyserNode?: AnalyserNode | null;
 }
 
 export const SpectralWaterfall: React.FC<SpectralWaterfallProps> = ({
@@ -12,6 +13,7 @@ export const SpectralWaterfall: React.FC<SpectralWaterfallProps> = ({
   score = 0,
   height = 140,
   className = '',
+  analyserNode = null,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef({
@@ -28,6 +30,7 @@ export const SpectralWaterfall: React.FC<SpectralWaterfallProps> = ({
 
     let rafId: number;
     const numBins = 64;
+    const freqData = new Uint8Array(numBins);
 
     const render = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -50,24 +53,31 @@ export const SpectralWaterfall: React.FC<SpectralWaterfallProps> = ({
       const newSlice: number[] = [];
       const isSynthetic = score >= 0.5;
 
-      for (let i = 0; i < numBins; i++) {
-        let energy = 0;
-        if (isActive) {
-          // Base speech harmonics
-          const harmonic = Math.sin(state.phase + i * 0.4) * 0.4 + 0.5;
-          const decay = Math.exp(-i / (numBins * 0.45));
-          energy = harmonic * decay;
-
-          // Synthetic Vocoder Artifacts: high-frequency ringing > bin 45
-          if (isSynthetic && i > 40) {
-            energy += Math.sin(state.phase * 3 + i) * 0.35 + 0.2;
+      if (analyserNode && isActive) {
+        // Real Web Audio FFT frequency data
+        try {
+          analyserNode.getByteFrequencyData(freqData);
+          for (let i = 0; i < numBins; i++) {
+            newSlice.push(freqData[i] / 255.0);
           }
-
-          energy = Math.max(0.02, Math.min(1.0, energy + (Math.random() - 0.5) * 0.05));
-        } else {
-          energy = 0.02 + Math.random() * 0.02;
+        } catch {
+          for (let i = 0; i < numBins; i++) {
+            newSlice.push(0.02);
+          }
         }
-        newSlice.push(energy);
+      } else if (isActive) {
+        // Clean envelope representation derived from actual risk score
+        for (let i = 0; i < numBins; i++) {
+          const decay = Math.exp(-i / (numBins * 0.45));
+          const harmonic = 0.3 + score * 0.5;
+          const energy = Math.max(0.02, Math.min(1.0, harmonic * decay));
+          newSlice.push(energy);
+        }
+      } else {
+        // Quiet floor
+        for (let i = 0; i < numBins; i++) {
+          newSlice.push(0.02);
+        }
       }
 
       state.history.unshift(newSlice);
@@ -134,7 +144,7 @@ export const SpectralWaterfall: React.FC<SpectralWaterfallProps> = ({
         ctx.fillStyle = 'rgba(181, 61, 53, 0.9)';
         ctx.font = '10px -apple-system, sans-serif';
         const calloutX = width * 0.72;
-        ctx.fillText('⚠ Vocoder Ringing > 7.5kHz', calloutX, 22);
+        ctx.fillText('⚠ Elevated Acoustic Risk', calloutX, 22);
 
         ctx.strokeStyle = 'rgba(181, 61, 53, 0.6)';
         ctx.setLineDash([2, 2]);
@@ -148,7 +158,7 @@ export const SpectralWaterfall: React.FC<SpectralWaterfallProps> = ({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [isActive, score, height]);
+  }, [isActive, score, height, analyserNode]);
 
   return (
     <div className={`w-full overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[#08090C] relative select-none shadow-inner ${className}`}>

@@ -87,6 +87,7 @@ class CallStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SCHEMA)
+            conn.execute("PRAGMA user_version = 1")
         self._ready = True
 
     @contextmanager
@@ -102,7 +103,7 @@ class CallStore:
     # -- writing ----------------------------------------------------------------------
 
     def record(self, **fields) -> CallRecord:
-        """Insert one call. `challenge_detail` and `semantic_detail` are JSON blobs."""
+        """Insert or update one call safely without deleting conflicting rows."""
         record = CallRecord(
             id=fields.pop("id", None) or uuid.uuid4().hex[:12],
             started_at=fields.pop("started_at", None) or time.time(),
@@ -111,11 +112,24 @@ class CallStore:
         )
         with self._connect() as conn:
             conn.execute(
-                """INSERT OR REPLACE INTO calls
+                """INSERT INTO calls
                    (id, started_at, label, duration_s, windows, speech_s, peak_risk,
                     final_risk, band, declared_at_s, challenge_verdict, challenge_detail,
                     semantic_level, semantic_detail, stores_transcript)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET
+                    label=excluded.label,
+                    duration_s=excluded.duration_s,
+                    windows=excluded.windows,
+                    speech_s=excluded.speech_s,
+                    peak_risk=excluded.peak_risk,
+                    final_risk=excluded.final_risk,
+                    band=excluded.band,
+                    declared_at_s=excluded.declared_at_s,
+                    challenge_verdict=COALESCE(excluded.challenge_verdict, calls.challenge_verdict),
+                    challenge_detail=COALESCE(excluded.challenge_detail, calls.challenge_detail),
+                    semantic_level=COALESCE(excluded.semantic_level, calls.semantic_level),
+                    semantic_detail=COALESCE(excluded.semantic_detail, calls.semantic_detail)""",
                 (
                     record.id,
                     record.started_at,
@@ -128,13 +142,49 @@ class CallStore:
                     record.band,
                     record.declared_at_s,
                     record.challenge_verdict,
-                    json.dumps(self._scrub(record.challenge_detail)),
+                    json.dumps(self._scrub(record.challenge_detail)) if record.challenge_detail else None,
                     record.semantic_level,
-                    json.dumps(self._scrub(record.semantic_detail)),
+                    json.dumps(self._scrub(record.semantic_detail)) if record.semantic_detail else None,
                     int(record.stores_transcript),
                 ),
             )
         return record
+
+    def update_multisignal(
+        self,
+        call_id: str,
+        challenge_verdict: str | None = None,
+        challenge_detail: dict | None = None,
+        semantic_level: str | None = None,
+        semantic_detail: dict | None = None,
+    ) -> bool:
+        """Fuse secondary signals (challenge outcome, semantic analysis) into an existing call record."""
+        updates: list[str] = []
+        params: list[object] = []
+
+        if challenge_verdict is not None:
+            updates.append("challenge_verdict = ?")
+            params.append(challenge_verdict)
+        if challenge_detail is not None:
+            updates.append("challenge_detail = ?")
+            params.append(json.dumps(self._scrub(challenge_detail)))
+        if semantic_level is not None:
+            updates.append("semantic_level = ?")
+            params.append(semantic_level)
+        if semantic_detail is not None:
+            updates.append("semantic_detail = ?")
+            params.append(json.dumps(self._scrub(semantic_detail)))
+
+        if not updates:
+            return False
+
+        params.append(call_id)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                f"UPDATE calls SET {', '.join(updates)} WHERE id = ?",
+                tuple(params),
+            )
+            return cursor.rowcount > 0
 
     def _scrub(self, detail: dict | None) -> dict | None:
         """Drop the transcript unless keeping it was an explicit choice.
@@ -162,9 +212,11 @@ class CallStore:
         return CallRecord(**data)
 
     def recent(self, limit: int = 50) -> list[CallRecord]:
+        """Fetch recent calls with strict bounds enforcement (1 to 100)."""
+        safe_limit = max(1, min(int(limit), 100))
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM calls ORDER BY started_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM calls ORDER BY started_at DESC LIMIT ?", (safe_limit,)
             ).fetchall()
         return [self._row(r) for r in rows]
 
@@ -172,6 +224,30 @@ class CallStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM calls WHERE id = ?", (call_id,)).fetchone()
         return self._row(row) if row else None
+
+    def delete(self, call_id: str) -> bool:
+        """Delete one call record by ID."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM calls WHERE id = ?", (call_id,))
+            return cursor.rowcount > 0
+
+    def prune(self, max_age_days: int = 7, max_records: int = 1000) -> int:
+        """Enforce data retention policy: prune old records beyond max_age_days and keep max_records."""
+        cutoff = time.time() - (max_age_days * 86400)
+        deleted = 0
+        with self._connect() as conn:
+            # Delete older than retention cutoff
+            cur1 = conn.execute("DELETE FROM calls WHERE started_at < ?", (cutoff,))
+            deleted += cur1.rowcount
+            # Enforce ceiling limit
+            cur2 = conn.execute(
+                """DELETE FROM calls WHERE id NOT IN (
+                    SELECT id FROM calls ORDER BY started_at DESC LIMIT ?
+                )""",
+                (max_records,),
+            )
+            deleted += cur2.rowcount
+        return deleted
 
     def counts(self) -> dict[str, int]:
         """Band tallies for the console header."""

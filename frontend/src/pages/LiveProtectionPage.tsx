@@ -15,14 +15,11 @@ import { DecisionActionsBar } from '../components/protected-action/DecisionActio
 import { formatProbability, formatSeconds } from '../lib/formatters';
 import { sound } from '../lib/soundEngine';
 import { ChunkResult, ProtectionState, RiskBand, SemanticResponse, SessionSummary } from '../types/sonara';
-import { useNavigate } from 'react-router-dom';
-import { Mic, MicOff, UploadCloud, RotateCcw, ChevronDown, ChevronUp, Lock, ShieldCheck, Cpu, Activity, PhoneCall } from 'lucide-react';
+import { Mic, MicOff, UploadCloud, RotateCcw, ChevronDown, ChevronUp, Lock, ShieldCheck, Cpu, Activity } from 'lucide-react';
 import { BorderGlow } from '../components/ui/BorderGlow';
-import { TextAnimate } from '../components/ui/text-animate';
 
 export const LiveProtectionPage: React.FC = () => {
   const { health, healthLoading, showToast } = useApp();
-  const navigate = useNavigate();
 
   // Call scoring state
   const [history, setHistory] = useState<ChunkResult[]>([]);
@@ -167,12 +164,26 @@ export const LiveProtectionPage: React.FC = () => {
     showToast(`Uploading ${file.name} for analysis...`, 'info');
 
     try {
-      const res = await api.analyzeAudio(file);
+      // Evaluate acoustic spoofing features and semantic coercion patterns concurrently
+      const [audioResult, semanticResult] = await Promise.allSettled([
+        api.analyzeAudio(file),
+        api.analyzeSemantic('', file),
+      ]);
 
-      if (res.status !== 'ok') {
-        showToast(`Analysis failed: ${res.detail || res.status}`, 'error');
+      if (audioResult.status === 'rejected' || audioResult.value.status !== 'ok') {
+        const detail =
+          audioResult.status === 'fulfilled'
+            ? audioResult.value.detail || audioResult.value.status
+            : String(audioResult.reason);
+        showToast(`Acoustic analysis failed: ${detail}`, 'error');
         setIsUploading(false);
         return;
+      }
+
+      const res = audioResult.value;
+
+      if (semanticResult.status === 'fulfilled' && semanticResult.value.status === 'ok') {
+        setSemanticData(semanticResult.value);
       }
 
       if (res.history && res.history.length > 0) {
@@ -187,7 +198,7 @@ export const LiveProtectionPage: React.FC = () => {
         setSessionSummary(res.summary);
       }
 
-      showToast(`Scored ${file.name} successfully`, 'success');
+      showToast(`Scored ${file.name} across acoustic & semantic signals`, 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Upload failed';
       showToast(`Failed to score file: ${msg}`, 'error');
@@ -224,39 +235,33 @@ export const LiveProtectionPage: React.FC = () => {
             )}
 
             <div className="space-y-2.5">
-              <TextAnimate
-                as="h1"
-                animation="blurInUp"
-                by="word"
-                duration={0.35}
-                className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-[var(--text-primary)] leading-[1.12]"
-              >
+              <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--text-primary)] leading-[1.15]">
                 {!hasActiveSession
-                  ? 'Protect the next important decision.'
+                  ? 'Live Voice Protection'
                   : protectionState === 'not_enough_evidence'
-                  ? 'Not enough evidence yet.'
+                  ? 'Calibrating Audio Baseline...'
                   : protectionState === 'no_action'
-                  ? 'Speech authenticity confirmed.'
+                  ? 'Speech Authenticity Confirmed'
                   : protectionState === 'elevated'
-                  ? 'Elevated synthetic risk.'
+                  ? 'Elevated Synthetic Risk Detected'
                   : protectionState === 'recommend_verification'
-                  ? 'Verification recommended.'
+                  ? 'Identity Verification Recommended'
                   : protectionState === 'analyzing'
-                  ? 'Analyzing speech stream...'
-                  : 'Session complete.'}
-              </TextAnimate>
+                  ? 'Analyzing Speech Stream...'
+                  : 'Session Complete'}
+              </h1>
 
               <p className="text-[15px] sm:text-base text-[var(--text-secondary)] leading-relaxed max-w-xl">
                 {!hasActiveSession ? (
-                  'Voice evidence, identity checks, and request risk in one view. Evaluates live audio for generative vocoders and real-time voice cloning.'
+                  'Real-time neural clone detection and biometric verification. Stream live audio from your microphone or inspect an audio recording.'
                 ) : protectionState === 'not_enough_evidence' ? (
-                  'Keep the caller speaking naturally. Sonara needs additional speech windows before it can assess the call.'
+                  'Keep the caller speaking naturally. Sonara needs 4.0s sliding speech windows to calibrate baseline acoustic features.'
                 ) : protectionState === 'recommend_verification' ? (
                   'The voice signal remained elevated across consecutive speech windows. Verify caller identity before releasing funds or credentials.'
                 ) : protectionState === 'elevated' ? (
-                  'Acoustic markers show elevated synthetic probability. Continue monitoring and request challenge if high-value actions are requested.'
+                  'Acoustic markers show elevated synthetic probability. Continue monitoring or issue an active biometric challenge.'
                 ) : (
-                  'Calibrated probabilities remain well within bonafide baselines. No spoofing artifacts observed.'
+                  'Calibrated probabilities remain well within bonafide baselines. No synthetic speech artifacts observed.'
                 )}
               </p>
             </div>
@@ -271,7 +276,7 @@ export const LiveProtectionPage: React.FC = () => {
                     icon={<Mic className="w-4 h-4" />}
                     onClick={handleToggleMicrophone}
                   >
-                    Start live protection
+                    Start microphone
                   </GlassButton>
 
                   <label
@@ -279,7 +284,7 @@ export const LiveProtectionPage: React.FC = () => {
                     className="glass-btn-secondary inline-flex items-center justify-center gap-2 px-7 py-3.5 text-[15px] font-medium tracking-tight rounded-full cursor-pointer select-none active:scale-[0.97]"
                   >
                     <UploadCloud className="w-4 h-4 text-[var(--accent-blue)]" />
-                    <span>Analyze a recording</span>
+                    <span>Analyze audio file</span>
                     <input
                       ref={fileInputRef}
                       id="hero-file-input"
@@ -294,15 +299,6 @@ export const LiveProtectionPage: React.FC = () => {
                       }}
                     />
                   </label>
-
-                  <GlassButton
-                    variant="secondary"
-                    size="lg"
-                    icon={<PhoneCall className="w-4 h-4 text-[var(--accent-blue)]" />}
-                    onClick={() => navigate('/call')}
-                  >
-                    Phone Call Defense
-                  </GlassButton>
                 </>
               ) : (
                 <>
@@ -417,6 +413,9 @@ export const LiveProtectionPage: React.FC = () => {
           speechDuration={currentChunk?.speech_s || sessionSummary?.speech_s}
           windowCount={history.length}
           semanticData={semanticData}
+          isActive={hasActiveSession || isMicActive || isUploading || history.length > 0}
+          isMicActive={isMicActive}
+          isUploading={isUploading}
         />
       </section>
 

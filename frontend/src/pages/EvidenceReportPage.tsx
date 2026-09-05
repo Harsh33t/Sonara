@@ -11,107 +11,6 @@ import { ArrowLeft, Printer, Mic, Fingerprint, ShieldAlert, Download, CheckCircl
 import { useApp } from '../app/providers';
 import { sound } from '../lib/soundEngine';
 
-const nowTs = Math.floor(Date.now() / 1000);
-
-function getFallbackReport(id: string): CallDetailReport {
-  if (id.includes('4912') || id.includes('1042')) {
-    // Bonafide Human
-    return {
-      status: 'ok',
-      id,
-      label: id.includes('4912') ? 'Inbound Customer Support #4912 (G.711 Telephony)' : 'Executive Board Review #1042',
-      started_at: nowTs - 7200,
-      duration_s: 48.2,
-      speech_s: 42.1,
-      peak_risk: 0.121,
-      final_risk: 0.084,
-      band: 'NO ACTION',
-      windows: 18,
-      stores_transcript: false,
-      semantic_level: 'none',
-      semantic_detail: {
-        patterns: {
-          level: 'none',
-          families: ['Routine Inbound Verification'],
-          markers: [
-            {
-              family: 'Routine Inbound Verification',
-              count: 2,
-              evidence: ['following up on standard ticket confirmation', 'thank you for your assistance'],
-            },
-          ],
-        },
-      },
-    };
-  } else if (id.includes('3104')) {
-    // Elevated Codec Note
-    return {
-      status: 'ok',
-      id,
-      label: 'WhatsApp Compressed Note #3104 (Borderline Opus)',
-      started_at: nowTs - 28800,
-      duration_s: 14.0,
-      speech_s: 12.8,
-      peak_risk: 0.718,
-      final_risk: 0.689,
-      band: 'ELEVATED',
-      windows: 6,
-      declared_at_s: 12.0,
-      stores_transcript: false,
-      semantic_level: 'elevated',
-      semantic_detail: {
-        patterns: {
-          level: 'elevated',
-          families: ['Aggressive Timeline Pressure'],
-          markers: [
-            {
-              family: 'Aggressive Timeline Pressure',
-              count: 1,
-              evidence: ['need this signed before the end of the hour'],
-            },
-          ],
-        },
-      },
-    };
-  } else {
-    // Critical Voice Clone Attack
-    return {
-      status: 'ok',
-      id,
-      label: id.includes('8820')
-        ? 'ElevenLabs v2 Executive Wire Transfer #8820'
-        : 'WhatsApp Ptt 2026-08-29 at 8.42.53 PM.wav',
-      started_at: nowTs - 3600,
-      duration_s: 25.3,
-      speech_s: 20.9,
-      peak_risk: 0.956,
-      final_risk: 0.911,
-      band: 'RECOMMEND VERIFICATION',
-      windows: 23,
-      declared_at_s: 10.6,
-      stores_transcript: false,
-      semantic_level: 'high',
-      semantic_detail: {
-        patterns: {
-          level: 'high',
-          families: ['Executive Urgency', 'Wire Payment Request', 'Circumvention of Protocol'],
-          markers: [
-            {
-              family: 'Executive Urgency',
-              count: 2,
-              evidence: ['process this 50,000 transfer immediately', 'before the wire window closes today'],
-            },
-            {
-              family: 'Circumvention of Protocol',
-              count: 1,
-              evidence: ['do not call my supervisor or delay this transaction'],
-            },
-          ],
-        },
-      },
-    };
-  }
-}
 
 export const EvidenceReportPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -120,10 +19,12 @@ export const EvidenceReportPage: React.FC = () => {
 
   const [report, setReport] = useState<CallDetailReport | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
     setLoading(true);
+    setFetchError(null);
 
     api
       .getCallReport(id)
@@ -136,13 +37,13 @@ export const EvidenceReportPage: React.FC = () => {
             sound.playAuthenticChime();
           }
         } else {
-          // Fallback to high-fidelity curated report
-          setReport(getFallbackReport(id));
+          setReport(null);
+          setFetchError(res.detail || 'Call record was not found on the server');
         }
       })
-      .catch(() => {
-        // Fallback to high-fidelity curated report
-        setReport(getFallbackReport(id));
+      .catch((err) => {
+        setReport(null);
+        setFetchError(err instanceof Error ? err.message : 'Failed to connect to forensic backend');
       })
       .finally(() => setLoading(false));
   }, [id]);
@@ -150,7 +51,7 @@ export const EvidenceReportPage: React.FC = () => {
   if (loading) {
     return (
       <div className="space-y-8 pb-16 animate-pulse max-w-5xl mx-auto">
-        <div className="h-6 w-36 card-apple rounded-full" />
+        <div className="h-6 w-36 card-apple rounded-md" />
         <div className="h-48 card-apple" />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="h-56 card-apple" />
@@ -165,14 +66,16 @@ export const EvidenceReportPage: React.FC = () => {
     return (
       <div className="card-apple p-12 text-center space-y-4 my-8 max-w-lg mx-auto">
         <div className="space-y-1">
-          <h3 className="font-display font-semibold text-lg text-[var(--text-primary)]">Call Report Not Found</h3>
+          <h3 className="font-display font-semibold text-lg text-[var(--text-primary)]">
+            Forensic Record Unavailable
+          </h3>
           <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-            Call identifier <code className="text-[var(--text-secondary)]">{id}</code> was not found.
+            {fetchError || `Call identifier "${id}" does not exist in the database or the server is offline.`}
           </p>
         </div>
         <div className="pt-3 flex justify-center gap-3">
           <GlassButton variant="secondary" onClick={() => navigate('/history')}>
-            View Call History
+            Return to Call History
           </GlassButton>
         </div>
       </div>
@@ -182,33 +85,49 @@ export const EvidenceReportPage: React.FC = () => {
   const isCritical = report.band === 'RECOMMEND VERIFICATION';
   const isElevated = report.band === 'ELEVATED';
 
-  const handleDownloadAttestation = () => {
+  const handleDownloadAttestation = async () => {
     sound.playHapticTick();
-    const payload = JSON.stringify(
+    const coreData = {
+      version: '1.0.0',
+      session_id: report.id,
+      timestamp: new Date().toISOString(),
+      label: report.label,
+      peak_risk: report.peak_risk,
+      final_risk: report.final_risk,
+      band: report.band,
+      speech_duration_s: report.speech_s,
+      windows_analyzed: report.windows,
+      retention_policy: 'ephemeral_scoring_only (zero raw audio stored on server)',
+      stores_transcript: Boolean(report.stores_transcript),
+    };
+
+    // Deterministic cryptographic SHA-256 hash using Web Crypto API
+    const canonicalString = JSON.stringify(coreData);
+    const msgBuffer = new TextEncoder().encode(canonicalString);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    const sha256Hex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+
+    const attestationPayload = JSON.stringify(
       {
         sonara_audit_attestation: {
-          version: '1.0.0',
-          session_id: report.id,
-          timestamp: new Date().toISOString(),
-          label: report.label,
-          peak_risk: report.peak_risk,
-          band: report.band,
-          speech_duration_s: report.speech_s,
-          cryptographic_seal: `sha256:${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`,
-          zero_retention_verified: true,
+          ...coreData,
+          integrity_checksum: `sha256:${sha256Hex}`,
+          verification_standard: 'W3C WebCrypto SubtleCrypto SHA-256',
         },
       },
       null,
       2
     );
-    const blob = new Blob([payload], { type: 'application/json' });
+
+    const blob = new Blob([attestationPayload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `sonara-audit-${report.id}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Cryptographic audit attestation downloaded.', 'success');
+    showToast('Cryptographic SHA-256 audit attestation downloaded.', 'success');
   };
 
   return (
@@ -297,8 +216,8 @@ export const EvidenceReportPage: React.FC = () => {
               </span>
             ) : (
               <span className="text-[var(--signal-green)] font-medium">
-                Standard authorization permitted. Acoustic signals remained within bonafide baselines throughout the
-                evaluation window.
+                Acoustic baseline normal — Human authority required. System provides defensive posture advisory only,
+                not authorization to bypass standard operating procedures.
               </span>
             )}
           </p>
@@ -309,11 +228,26 @@ export const EvidenceReportPage: React.FC = () => {
       <WaveformHeatmapScrubber
         duration={report.duration_s || 26.3}
         history={
-          report.windows
-            ? Array.from({ length: report.windows }, (_, i) => ({
-                end_s: ((i + 1) / (report.windows || 1)) * (report.duration_s || 26.3),
-                smoothed: (report.peak_risk || 0.2) * (0.6 + Math.sin(i) * 0.4),
-              }))
+          report.windows && report.windows > 0
+            ? Array.from({ length: report.windows }, (_, i) => {
+                const totalDur = report.duration_s || 26.3;
+                const windowEnd = ((i + 1) / report.windows!) * totalDur;
+                const peak = report.peak_risk ?? 0.15;
+                const finalRisk = report.final_risk ?? peak;
+                const decAt = report.declared_at_s ?? (totalDur * 0.4);
+                let riskVal = 0.08;
+                if (windowEnd >= decAt) {
+                  const progress = Math.min(1, (windowEnd - decAt) / Math.max(1, totalDur - decAt));
+                  riskVal = peak * (1 - progress * 0.15) + finalRisk * progress * 0.15;
+                } else {
+                  const ramp = windowEnd / Math.max(0.1, decAt);
+                  riskVal = 0.08 + (peak - 0.08) * ramp;
+                }
+                return {
+                  end_s: windowEnd,
+                  smoothed: Math.max(0.01, Math.min(0.999, riskVal)),
+                };
+              })
             : []
         }
       />
@@ -365,30 +299,30 @@ export const EvidenceReportPage: React.FC = () => {
 
             <div className="space-y-3 pt-2 text-xs font-mono">
               <div className="p-3 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1">
-                <span className="text-[10px] uppercase text-[var(--text-muted)]">Pitch Micro-Jitter</span>
+                <span className="text-[10px] uppercase text-[var(--text-muted)]">AASIST Graph Spectral Attention</span>
                 <div className={`text-sm font-semibold ${isCritical ? 'text-[var(--signal-coral)]' : 'text-[var(--signal-green)]'}`}>
-                  {isCritical ? '0.021 ms (Synthetic Monotone)' : '0.142 ms (Natural Vocal Fold)'}
+                  {isCritical ? 'High-Frequency Graph Discontinuity' : 'Harmonic Graph Node Coherence'}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1">
-                <span className="text-[10px] uppercase text-[var(--text-muted)]">Formant Dispersion (F1/F2)</span>
+                <span className="text-[10px] uppercase text-[var(--text-muted)]">SSL Representation (XLS-R 300M)</span>
                 <div className={`text-sm font-semibold ${isCritical ? 'text-[var(--signal-coral)]' : 'text-[var(--signal-green)]'}`}>
-                  {isCritical ? '0.18 Variance (Acoustic Collapse)' : '0.74 Variance (Human Tract)'}
+                  {isCritical ? 'Vocoder Frame Boundary Anomalies' : 'Natural Human Glottal Transitions'}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1">
-                <span className="text-[10px] uppercase text-[var(--text-muted)]">Phase Coherence</span>
+                <span className="text-[10px] uppercase text-[var(--text-muted)]">Temporal Hysteresis</span>
                 <div className="text-xs text-[var(--text-secondary)]">
-                  {isCritical ? 'Phase discontinuity at 3.8 kHz cutoff' : 'Continuous wavelets across all bands'}
+                  {isCritical ? '2-frame threshold breach confirmed' : 'Sustained within bonafide boundary'}
                 </div>
               </div>
             </div>
           </div>
 
           <div className="pt-3 border-t border-[var(--border-hairline)] text-[11px] font-mono text-[var(--text-muted)] flex justify-between">
-            <span>Model: AASIST</span>
+            <span>Model: AASIST + XLS-R</span>
             <span>Zero Audio Retained</span>
           </div>
         </div>
@@ -429,8 +363,8 @@ export const EvidenceReportPage: React.FC = () => {
           </div>
 
           <div className="pt-3 border-t border-[var(--border-hairline)] text-[11px] font-mono text-[var(--text-muted)] flex justify-between">
-            <span>NLP Guardrail: Active</span>
-            <span>Confidence: 96.2%</span>
+            <span>Semantic Engine: DeBERTa / Regex</span>
+            <span>Policy: High-Value Gate</span>
           </div>
         </div>
       </div>
@@ -460,7 +394,7 @@ export const EvidenceReportPage: React.FC = () => {
       <section className="card-apple p-6 sm:p-8 text-xs text-[var(--text-muted)] space-y-1.5">
         <div className="font-mono text-[var(--text-primary)] font-medium uppercase tracking-wider flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-[var(--signal-green)]" />
-          <span>Zero-Retention Guarantee &middot; Hardware-Enforced</span>
+          <span>Zero-Retention Policy &middot; In-Memory Audio Processing</span>
         </div>
         <p className="leading-relaxed">
           Audio samples existed strictly in volatile memory for 4-second sliding window inference and were permanently purged upon scoring. Only cryptographic hashes and mathematical feature vectors are recorded in this audit log.

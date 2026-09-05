@@ -88,7 +88,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const showToast = useCallback((message: string, type: 'info' | 'success' | 'warn' | 'error' = 'info', duration: number = 3600) => {
-    const id = Math.random().toString(36).substring(2, 9);
+    const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36);
     setToasts((prev) => [...prev, { id, message, type, duration }]);
 
     if (duration > 0) {

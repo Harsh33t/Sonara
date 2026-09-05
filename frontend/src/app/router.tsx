@@ -1,5 +1,6 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
+import { LandingHeroPage } from '../pages/LandingHeroPage';
 import { LiveProtectionPage } from '../pages/LiveProtectionPage';
 import { CallHistoryPage } from '../pages/CallHistoryPage';
 import { EvidenceReportPage } from '../pages/EvidenceReportPage';
@@ -16,7 +17,7 @@ export const router = createBrowserRouter([
     children: [
       {
         index: true,
-        element: <Navigate to="/live" replace />,
+        element: <LandingHeroPage />,
       },
       {
         path: 'live',

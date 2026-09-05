@@ -55,16 +55,19 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
     lg: 'px-6 py-2.5 text-[14.5px] gap-2.5 min-h-[44px]',
   }[size];
 
-  // Proportions / Rounded corners
+  // Proportions / Rounded corners: Palantir & Apple Workstation standard (8px-10px radius)
+  const effectiveRounded =
+    rounded === 'default'
+      ? (variant === 'filter' ? 'md' : 'lg')
+      : rounded;
+
   const radiusClasses =
     variant === 'icon'
       ? 'rounded-lg w-8 h-8 p-0 flex items-center justify-center min-h-[32px]'
-      : rounded === 'full'
-      ? 'rounded-full'
-      : rounded === 'xl'
-      ? 'rounded-xl'
-      : rounded === 'md'
+      : effectiveRounded === 'md'
       ? 'rounded-md'
+      : effectiveRounded === 'xl'
+      ? 'rounded-xl'
       : 'rounded-lg';
 
   // Variant material treatments

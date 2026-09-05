@@ -94,6 +94,7 @@ export class WebRTCCallClient {
   private callbacks: WebRTCClientCallbacks = {};
   private activeRoom: string = '';
   private isConnecting: boolean = false;
+  private pendingCandidates: RTCIceCandidateInit[] = [];
 
   constructor(callbacks: WebRTCClientCallbacks) {
     this.callbacks = callbacks;
@@ -251,6 +252,7 @@ export class WebRTCCallClient {
         if (msg.type === 'offer') {
           if (!this.pc) return;
           await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await this.drainPendingCandidates();
           const answer = await this.pc.createAnswer();
           answer.sdp = pinOpus(answer.sdp || '', OPUS_BPS);
           await this.pc.setLocalDescription(answer);
@@ -262,14 +264,19 @@ export class WebRTCCallClient {
         if (msg.type === 'answer') {
           if (!this.pc) return;
           await this.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await this.drainPendingCandidates();
         }
 
         if (msg.type === 'ice') {
           if (!this.pc || !msg.candidate) return;
-          try {
-            await this.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-          } catch {
-            // Ignore duplicate/unmatched candidates
+          if (!this.pc.remoteDescription) {
+            this.pendingCandidates.push(msg.candidate);
+          } else {
+            try {
+              await this.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+            } catch {
+              // Ignore duplicate/unmatched candidates
+            }
           }
         }
       } catch (err) {
@@ -293,6 +300,20 @@ export class WebRTCCallClient {
         });
       }
     };
+  }
+
+  private async drainPendingCandidates(): Promise<void> {
+    if (!this.pc || !this.pc.remoteDescription) return;
+    while (this.pendingCandidates.length > 0) {
+      const cand = this.pendingCandidates.shift();
+      if (cand) {
+        try {
+          await this.pc.addIceCandidate(new RTCIceCandidate(cand));
+        } catch {
+          // ignore candidate error
+        }
+      }
+    }
   }
 
   private async makeOffer(): Promise<void> {
@@ -397,6 +418,7 @@ export class WebRTCCallClient {
 
   public hangup(): void {
     this.isConnecting = false;
+    this.pendingCandidates = [];
     this.stopRemoteScoring();
 
     if (this.pc) {
