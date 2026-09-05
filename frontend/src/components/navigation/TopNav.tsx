@@ -27,6 +27,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
   });
 
   const navLinks = [
+    { to: '/', label: 'Home' },
     { to: '/live', label: 'Live Protection' },
     { to: '/call', label: 'Call Defense' },
     { to: '/ops', label: 'Operator' },
@@ -56,7 +57,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
       >
         {/* Brand Identity */}
         <div className="flex items-center gap-3">
-          <NavLink to="/live" className="flex items-center gap-2.5 group">
+          <NavLink to="/" className="flex items-center gap-2.5 group">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform flex-shrink-0 drop-shadow-sm">
               <img
                 src={logoImage}

@@ -290,6 +290,7 @@ def health() -> dict:
 
 
 @app.get("/", response_model=None)
+@app.get("/home", response_model=None)
 def index() -> FileResponse | JSONResponse:
     return _spa_response()
 

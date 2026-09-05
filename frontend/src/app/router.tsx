@@ -20,6 +20,10 @@ export const router = createBrowserRouter([
         element: <LandingHeroPage />,
       },
       {
+        path: 'home',
+        element: <LandingHeroPage />,
+      },
+      {
         path: 'live',
         element: <LiveProtectionPage />,
       },
