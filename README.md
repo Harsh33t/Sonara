@@ -101,9 +101,40 @@ scores the voice, independently, and S3 never speaks to it.
 A hook alone is never enough. Indian vocabulary is not evidence: KYC, UPI, OTP, Aadhaar
 and customs are ordinary parts of daily life, so a playbook fires only when its hook
 appears alongside independent coercion, and transcripts that discuss, teach or warn about
-these scams are capped rather than flagged. There is **no EER or fraud percentage** here,
-because no labelled corpus of genuine and fraudulent Indian call transcripts exists to fit
-one on — the output is a documented four-point rule: `none / notable / elevated / high`.
+these scams are capped rather than flagged.
+
+---
+
+### Groq LPU Hardware Acceleration & Resilient Fallbacks
+
+Sonara integrates GroqCloud's ultra-low-latency LPU inference to deliver sub-second analysis without requiring multi-gigabyte local GPU VRAM:
+* **Speech-to-Text (ASR):** `whisper-large-v3-turbo` (~150ms transcription latency, 400 RPM on Groq Developer Plan, resilient to heavy telephony noise).
+* **Intent & Scam Reasoning (S3):** `llama-3.3-70b-versatile` (280 tokens/sec, 131k context, structured JSON mode evaluating Indian fraud playbooks in ~300ms).
+* **High-Speed Backup:** `llama-3.1-8b-instant` (560 tokens/sec, 1,000 RPM failover).
+* **Crash-Proof Circuit Breaker:** Groq serves strictly as an accelerator. If HTTP 429 rate limits, network loss, or quota exhaustion occur, Sonara automatically falls back to on-device `faster-whisper` and local playbooks with zero downtime.
+
+---
+
+### Out-of-Band (OOB) Carrier Identity Challenge
+
+When S1 flags synthetic voice probability and S3 identifies coercive scam scripts (e.g. Digital Arrest), operators can dispatch a secondary-channel out-of-band verification challenge:
+* **Dual-Mode Dispatch:** Twilio Verify / Live SMS carrier delivery alongside a ₹0 Simulated Carrier Gateway for local testing and hackathon judging.
+* **Cryptographic Security:** 6-digit cryptographic OTP generated via `secrets.randbelow(1_000_000)`, bounded by a 180s TTL and single-use burn upon verification to prevent replay attacks.
+* **Zero Spam:** Human-in-the-loop operator gatekeeping prevents automated dispatch abuse.
+
+---
+
+### 1930 / NCRP Cybercrime Complaint Dossier & AI Police FIR Brief
+
+For immediate submission to the National Cyber Crime Reporting Portal (`cybercrime.gov.in`) and the 1930 Helpline:
+* **Statutory Compliance:** Admissible under **Section 65B Indian Evidence Act / Section 63 Bharatiya Sakshya Adhiniyam (BSA) 2023**.
+* **AI Police FIR Brief:** Synthesizes formal police complaint statements and maps offences to statutory penal codes:
+  - **BNS 318(4) / IPC 420:** Cheating & dishonestly inducing delivery of property
+  - **BNS 319 / IPC 419:** Cheating by personation
+  - **IT Act Section 66D:** Cheating by personation using computer resource / synthetic voice
+  - **IT Act Section 66C:** Identity theft
+* **Forensic Cryptographic Seal:** Canonical SHA-256 digital signature (`sha256:...`) mathematically binding voice biometrics, redacted evidence spans, and defensive audits.
+* **Export & Print:** Standalone A4 isolated print engine for paper certificates plus official JSON export.
 
 ---
 

@@ -409,12 +409,33 @@ High-risk scores elevate the requirement for multi-factor or human-supervised ve
 
 ---
 
-## 12. AI System Prompt Context
+## 13. Cloud LPU Acceleration, OOB Verification & 1930 Cybercrime Dossier
+
+### 13.1 Groq LPU Hardware Acceleration Engine
+- **ASR Pipeline (`whisper-large-v3-turbo`)**: Sub-second speech-to-text (~150ms latency) handling mixed Hindi/English/Hinglish telephony speech with 400 RPM developer-tier throughput.
+- **Semantic Scam Reasoning (`llama-3.3-70b-versatile`)**: 280 tokens/sec, 131k context window, JSON mode evaluating Indian fraud playbooks (Digital Arrest, Fake KYC, Customs, OTP extortion) in ~300ms.
+- **Resilient Fallback Ladder**: Built-in circuit breaker monitoring HTTP 429 rate limits with 30s cooldown. Seamless failover to `llama-3.1-8b-instant`, local `faster-whisper`, and deterministic offline Indian playbooks.
+
+### 13.2 Out-of-Band (OOB) Identity Challenge Verification
+- **Dual Gateway Strategy**: Live carrier dispatch via Twilio Verify / SMS alongside an in-memory ₹0 Simulated Gateway for zero-credit offline demonstrations.
+- **Cryptographic Security**: 6-digit cryptographic token (`secrets.randbelow(1_000_000)`), 180s TTL, single-use burn upon verification to defeat replay attacks.
+- **Human-in-the-Loop Posture**: Dispatched strictly via operator intervention to prevent automated SMS flood attacks.
+
+### 13.3 1930 Cybercrime Dossier & AI Police FIR Brief
+- **Statutory Certification**: Complies with **Section 65B Indian Evidence Act / Section 63 Bharatiya Sakshya Adhiniyam (BSA) 2023**.
+- **AI Legal Complaint Narrative**: Automated police complaint statement mapping offences to Bharatiya Nyaya Sanhita (BNS 2023) Sections 318(4), 319, and IT Act Sections 66C, 66D.
+- **Forensic Seal**: Deterministic SHA-256 digital signature mathematically binding acoustic scores, PII-redacted linguistic spans, and intervention logs.
+- **Isolated A4 Print Engine**: Standalone print engine preventing navbar bleeding, with direct HTML export.
+
+---
+
+## 14. AI System Prompt Context
 
 > **Instructions for AI Assistants Reading This Document:**
 > When asked to reason about, write code for, debug, or extend **Sonara**:
 > 1. **Project Identity**: The project name is **Sonara** (formerly Kavach). Never use the legacy name in responses or new code.
-> 2. **Architecture Focus**: Remember that Sonara uses **three signals**: S1 (Acoustic Artifacts via XLS-R + AASIST), S2 (Live Challenge-Response), and S3 (Semantic Intent via Whisper + LLM).
+> 2. **Architecture Focus**: Remember that Sonara uses **three signals**: S1 (Acoustic Artifacts via XLS-R + AASIST), S2 (Live Challenge-Response), and S3 (Semantic Intent via Whisper + LLM), augmented with Groq LPU acceleration and OOB verification.
 > 3. **The Telephony Constraint**: Always consider codec degradation (8 kHz, G.711, AMR, Opus). Never assume studio 48 kHz uncompressed audio.
 > 4. **Ethical Stance**: Adhere strictly to the non-rejection guardrail—Sonara recommends verification to human operators; it never autonomously rejects callers.
 > 5. **Design System**: Frontend code must strictly match Apple Design Language tokens (frosted glass, dark canvas `#000000`, light `#F5F5F7`, SF Pro fonts, hairline borders).
+

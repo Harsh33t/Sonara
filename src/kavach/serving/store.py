@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS calls (
     challenge_detail  TEXT,
     semantic_level    TEXT,
     semantic_detail   TEXT,
+    oob_detail        TEXT,
     stores_transcript INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS calls_started_at ON calls (started_at DESC);
@@ -65,6 +66,7 @@ class CallRecord:
     challenge_detail: dict | None = None
     semantic_level: str | None = None
     semantic_detail: dict | None = None
+    oob_detail: dict | None = None
     stores_transcript: bool = False
 
     def as_dict(self) -> dict:
@@ -87,7 +89,11 @@ class CallStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SCHEMA)
-            conn.execute("PRAGMA user_version = 1")
+            try:
+                conn.execute("ALTER TABLE calls ADD COLUMN oob_detail TEXT")
+            except sqlite3.OperationalError:
+                pass
+            conn.execute("PRAGMA user_version = 2")
         self._ready = True
 
     @contextmanager
@@ -129,7 +135,8 @@ class CallStore:
                     challenge_verdict=COALESCE(excluded.challenge_verdict, calls.challenge_verdict),
                     challenge_detail=COALESCE(excluded.challenge_detail, calls.challenge_detail),
                     semantic_level=COALESCE(excluded.semantic_level, calls.semantic_level),
-                    semantic_detail=COALESCE(excluded.semantic_detail, calls.semantic_detail)""",
+                    semantic_detail=COALESCE(excluded.semantic_detail, calls.semantic_detail),
+                    oob_detail=COALESCE(excluded.oob_detail, calls.oob_detail)""",
                 (
                     record.id,
                     record.started_at,
@@ -157,8 +164,9 @@ class CallStore:
         challenge_detail: dict | None = None,
         semantic_level: str | None = None,
         semantic_detail: dict | None = None,
+        oob_detail: dict | None = None,
     ) -> bool:
-        """Fuse secondary signals (challenge outcome, semantic analysis) into an existing call record."""
+        """Fuse secondary signals (challenge outcome, semantic analysis, OOB verification) into an existing call record."""
         updates: list[str] = []
         params: list[object] = []
 
@@ -174,6 +182,9 @@ class CallStore:
         if semantic_detail is not None:
             updates.append("semantic_detail = ?")
             params.append(json.dumps(self._scrub(semantic_detail)))
+        if oob_detail is not None:
+            updates.append("oob_detail = ?")
+            params.append(json.dumps(oob_detail))
 
         if not updates:
             return False
@@ -205,7 +216,7 @@ class CallStore:
 
     def _row(self, row: sqlite3.Row) -> CallRecord:
         data = dict(row)
-        for key in ("challenge_detail", "semantic_detail"):
+        for key in ("challenge_detail", "semantic_detail", "oob_detail"):
             raw = data.get(key)
             data[key] = json.loads(raw) if raw else None
         data["stores_transcript"] = bool(data.get("stores_transcript"))

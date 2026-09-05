@@ -161,6 +161,41 @@ def analyse(
     if not transcript.strip():
         return LlmOpinion.unavailable(model, "empty transcript")
 
+    # Try Groq LPU hardware acceleration first if available and no test mock _post is passed
+    if _post is None:
+        try:
+            from kavach.utils.groq_client import is_groq_available, groq_analyse_scam
+            if is_groq_available():
+                user_prompt = TRANSCRIPT_TEMPLATE.format(transcript=transcript.strip())
+                groq_dict = groq_analyse_scam(transcript.strip(), SYSTEM_PROMPT, user_prompt)
+                if groq_dict is not None:
+                    g_level = str(groq_dict.get("level", "")).lower().strip()
+                    if g_level in {"none", "notable", "elevated", "high"}:
+                        from kavach.semantic.india import INDIA_SCAM_PATTERNS
+
+                        g_family = groq_dict.get("scam_family")
+                        g_family = str(g_family).strip().lower() if g_family else ""
+                        if g_family not in INDIA_SCAM_PATTERNS:
+                            g_family = ""
+                        g_signals = groq_dict.get("signals") or []
+                        if not isinstance(g_signals, list):
+                            g_signals = [str(g_signals)]
+                        groq_model_name = groq_dict.get("_groq_model", "llama-3.3-70b-versatile")
+                        return LlmOpinion(
+                            available=True,
+                            level=g_level,
+                            summary=str(groq_dict.get("summary", "")).strip(),
+                            signals=[str(s).strip() for s in g_signals][:6],
+                            benign_explanation=str(groq_dict.get("benign_explanation", "")).strip(),
+                            model=f"groq/{groq_model_name}",
+                            scam_family=g_family or None,
+                            indian_scam_pattern=bool(groq_dict.get("indian_scam_pattern", False)) or bool(g_family),
+                            pattern_label=str(groq_dict.get("pattern_label", "") or "").strip()[:80],
+                        )
+        except Exception:
+            # Fall through to local model if Groq throws any unhandled exception
+            pass
+
     payload = {
         "model": model,
         "system": SYSTEM_PROMPT,

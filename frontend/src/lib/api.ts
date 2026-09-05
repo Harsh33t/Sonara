@@ -5,6 +5,10 @@ import {
   ChallengeIssueResponse,
   ChallengeVerifyResponse,
   HealthResponse,
+  OOBDispatchResponse,
+  OOBVerifyResponse,
+  CybercrimeDossierResponse,
+  GroqStatusResponse,
   SemanticResponse,
 } from '../types/sonara';
 
@@ -89,6 +93,57 @@ export const api = {
     return request<SemanticResponse>('/semantic', {
       method: 'POST',
       body: formData,
+    });
+  },
+
+  async dispatchOob(params: {
+    recipient_phone?: string;
+    channel?: 'sms' | 'whatsapp';
+    call_id?: string;
+    reason?: string;
+    mode?: 'auto' | 'twilio' | 'simulated';
+  }): Promise<OOBDispatchResponse> {
+    return request<OOBDispatchResponse>('/actions/dispatch-oob', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        recipient_phone: params.recipient_phone || '+919258842110',
+        channel: params.channel || 'sms',
+        call_id: params.call_id,
+        reason: params.reason || 'Acoustic or scam-script risk elevated',
+        mode: params.mode || 'auto',
+      }),
+    });
+  },
+
+  async verifyOob(params: {
+    challenge_id: string;
+    token: string;
+    call_id?: string;
+  }): Promise<OOBVerifyResponse> {
+    return request<OOBVerifyResponse>('/actions/verify-oob', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  },
+
+  async getCybercrimeDossier(callId: string): Promise<CybercrimeDossierResponse> {
+    return request<CybercrimeDossierResponse>(`/call/${encodeURIComponent(callId)}/dossier`);
+  },
+
+  async getGroqStatus(): Promise<GroqStatusResponse> {
+    return request<GroqStatusResponse>('/actions/groq-status');
+  },
+
+  async configureGroq(
+    apiKey: string,
+    persist = true
+  ): Promise<{ status: string; configured: boolean; benchmark: any }> {
+    return request<{ status: string; configured: boolean; benchmark: any }>('/actions/configure-groq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: apiKey, persist }),
     });
   },
 

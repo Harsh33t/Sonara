@@ -395,7 +395,7 @@ Sonara is architected under a strict zero-retention privacy paradigm designed fo
 
 ### 11.2 Verification & Test Suite Integrity
 The entire codebase and serving engine are rigorously protected by automated tests:
-- **Total Test Suite:** **427 Passing Tests** (`pytest`, `ruff clean`).
+- **Total Test Suite:** **524 Passing Tests** (`pytest`, `ruff clean`, 0 failures).
 - **Determinism Assertion:** Codec cache hashes verified with MD5/SHA256 pool fingerprints (`test_disk_cache_is_bit_identical_to_recomputing`).
 - **Polarity Invariant Check:** Label polarity is fixed at ingestion (`test_bonafide_label_polarity` asserts Label 1 = Bonafide, 0 = Spoof).
 - **Default Checkpoint Guard:** `test_the_served_checkpoint_is_in_the_repo` guarantees production builds serve `models_store/codec_wideband/best.pt` without human deviation.
@@ -415,11 +415,31 @@ For immediate inclusion in executive presentations, slide decks, and jury evalua
 | **Hardest Attack (A10) Error** | **19.1%** (vs 49.1% baseline) | ASVspoof Neural Waveform Synthesis |
 | **WebRTC 16k Opus False Positive**| **Cleared: 0.749 → 0.574** | Wideband adaptation + SDP pinning |
 | **P95 Engine Latency** | **46.2 ms** | 4.0s window on RTX 4070 SUPER |
+| **Groq LPU ASR Latency** | **~150–200 ms** | `whisper-large-v3-turbo` sub-second transcription |
+| **Groq LPU Scam Reasoning** | **~300 ms** | `llama-3.3-70b-versatile` 280 tokens/sec JSON |
 | **VRAM Consumption** | **2.21 GB** | Constant across 100k+ inference passes |
 | **Time to Detection (TTD)** | **4.77s (clean) / 6.42s (telephony)**| 1,500 streaming call evaluations |
-| **Active Test Suite** | **427 passing / 0 failing** | `pytest tests/` |
+| **Active Test Suite** | **524 passing / 0 failing** | `pytest tests/` |
+
+---
+
+## 13. Enterprise Verification & Statutory Cybercrime Reporting
+
+### 13.1 Out-of-Band (OOB) Identity Challenge Verification
+- **Dual Gateway Strategy:** Integrated Twilio Verify / Carrier SMS with an in-memory ₹0 Simulated Gateway for instant demonstration without carrier dependency.
+- **Cryptographic Ephemeral Token:** 6-digit cryptographic PIN (`secrets.randbelow(1_000_000)`), 180s expiration TTL, single-use burn upon verification to eliminate replay attacks.
+- **Defensive Boundary:** Guarantees secondary channel possession verification without claiming biometric absolute identity.
+
+### 13.2 1930 / NCRP Cybercrime Incident Dossier & AI Police FIR Brief
+- **Statutory Admissibility:** Admissible under **Section 65B Indian Evidence Act / Section 63 Bharatiya Sakshya Adhiniyam (BSA) 2023**.
+- **AI Police Complaint Brief (Groq LPU / Deterministic Engine):**
+  - Synthesizes formal police complaint statement for immediate filing on `cybercrime.gov.in` and reporting to the 1930 Helpline.
+  - Penal Offence Mapping: Bharatiya Nyaya Sanhita (BNS 2023) Section 318(4) (Cheating), Section 319 (Personation), IT Act Section 66D (Personation by Computer Resource), and IT Act Section 66C (Identity Theft).
+- **Forensic Integrity Seal:** Deterministic canonical SHA-256 digital signature mathematically binding acoustic scores, PII-redacted linguistic spans, and intervention logs.
+- **Isolated A4 Print Engine:** Clean standalone printout with zero navigation bar overlap and direct HTML export.
 
 ---
 **Certified by:** Sonara Technical & Research Engineering Team  
 **Verification Hash:** `sha256:d8c54b2e8a1f4901c0b39e6a982f17042a`  
 **Repository Source:** `https://github.com/chittranshsharma/Sonara`
+

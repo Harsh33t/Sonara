@@ -4,15 +4,21 @@ import { TopNav } from '../navigation/TopNav';
 import { CommandPalette } from '../navigation/CommandPalette';
 import { GhostFibers } from '../ui/GhostFibers';
 import { useApp } from '../../app/providers';
+import { api } from '../../lib/api';
+import { OOBChallengeModal } from '../verification/OOBChallengeModal';
+import { CybercrimeDossierModal } from '../verification/CybercrimeDossierModal';
 
 export const AppShell: React.FC = () => {
-  const { theme } = useApp();
+  const { theme, showToast } = useApp();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [globalOobOpen, setGlobalOobOpen] = useState(false);
+  const [globalDossierOpen, setGlobalDossierOpen] = useState(false);
+  const [activeCallId, setActiveCallId] = useState<string>('');
 
   // Global Cmd+K / Ctrl+K keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
       }
@@ -21,6 +27,32 @@ export const AppShell: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  const handleOpenGlobalOOB = async () => {
+    try {
+      const res = await api.getCalls(1);
+      if (res.calls && res.calls.length > 0) {
+        setActiveCallId(res.calls[0].id);
+      }
+    } catch {
+      // Proceed without call_id
+    }
+    setGlobalOobOpen(true);
+  };
+
+  const handleOpenGlobalDossier = async () => {
+    try {
+      const res = await api.getCalls(1);
+      if (res.calls && res.calls.length > 0) {
+        setActiveCallId(res.calls[0].id);
+        setGlobalDossierOpen(true);
+      } else {
+        showToast('No call records in audit ledger yet to compile dossier.', 'info');
+      }
+    } catch {
+      showToast('Could not retrieve recent call records.', 'error');
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col antialiased relative overflow-x-hidden selection:bg-[var(--accent-blue)] selection:text-white">
@@ -76,7 +108,25 @@ export const AppShell: React.FC = () => {
       <CommandPalette
         isOpen={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
+        onOpenOOB={handleOpenGlobalOOB}
+        onOpenDossier={handleOpenGlobalDossier}
       />
+
+      {/* Global Out-of-Band Verification Modal */}
+      <OOBChallengeModal
+        isOpen={globalOobOpen}
+        onClose={() => setGlobalOobOpen(false)}
+        callId={activeCallId || undefined}
+      />
+
+      {/* Global 1930 NCRP Cybercrime Complaint Dossier Modal */}
+      {activeCallId && (
+        <CybercrimeDossierModal
+          isOpen={globalDossierOpen}
+          onClose={() => setGlobalDossierOpen(false)}
+          callId={activeCallId}
+        />
+      )}
 
       {/* Main Content Canvas */}
       <main className="flex-1 w-full pt-20 pb-16 px-4 sm:px-6 lg:px-8 max-w-[1440px] mx-auto relative z-10">

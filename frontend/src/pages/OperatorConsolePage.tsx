@@ -18,9 +18,15 @@ import {
   Lock,
   Radio,
   FileAudio,
+  Smartphone,
+  FileText,
+  KeyRound,
 } from 'lucide-react';
 import { useApp } from '../app/providers';
 import { sound } from '../lib/soundEngine';
+import { OOBChallengeModal } from '../components/verification/OOBChallengeModal';
+import { CybercrimeDossierModal } from '../components/verification/CybercrimeDossierModal';
+import { ActiveChallengeModal } from '../components/verification/ActiveChallengeModal';
 
 export const OperatorConsolePage: React.FC = () => {
   const { showToast } = useApp();
@@ -34,6 +40,9 @@ export const OperatorConsolePage: React.FC = () => {
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [riskFilter, setRiskFilter] = useState<'all' | 'critical' | 'elevated' | 'safe'>('all');
+  const [isOOBModalOpen, setIsOOBModalOpen] = useState<boolean>(false);
+  const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
+  const [isActiveChallengeModalOpen, setIsActiveChallengeModalOpen] = useState<boolean>(false);
 
   // Fetch recent call list & counts
   const loadCalls = useCallback(async (isInitial = false) => {
@@ -97,14 +106,6 @@ export const OperatorConsolePage: React.FC = () => {
   const handleSelectCall = (id: string) => {
     setSelectedId(id);
     sound.playHapticTick();
-  };
-
-  const handleRequestVerification = () => {
-    sound.playRiskPulse();
-    setActionNotice(
-      `Biometric challenge token dispatched to caller session "${selectedReport?.id?.slice(0, 12) || 'active'}". Monitoring latency response.`
-    );
-    showToast('Dynamic challenge-response token dispatched to active audio stream.', 'warn');
   };
 
   const handleProceedTransfer = () => {
@@ -685,6 +686,14 @@ export const OperatorConsolePage: React.FC = () => {
                           <span className="text-[var(--text-muted)]">Defense Policy:</span>
                           <span className="text-[var(--signal-coral)] font-medium">Out-of-Band Verification Required</span>
                         </div>
+                        {selectedReport?.oob_detail && (
+                          <div className="flex justify-between items-center border-t border-white/[0.08] pt-2">
+                            <span className="text-[var(--text-muted)]">OOB Challenge:</span>
+                            <span className={`font-mono font-bold text-xs ${selectedReport.oob_detail.status === 'VERIFIED' ? 'text-[var(--signal-green)]' : 'text-[var(--signal-amber)]'}`}>
+                              {String(selectedReport.oob_detail.status)} ({String(selectedReport.oob_detail.channel || 'SMS').toUpperCase()})
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -717,7 +726,7 @@ export const OperatorConsolePage: React.FC = () => {
                         <li className="flex items-start gap-2.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-coral)] mt-1.5 flex-shrink-0 shadow-[0_0_6px_var(--signal-coral)]" />
                           <span>
-                            Operator directive: <b className="text-[var(--text-primary)]">Dispatch challenge before proceeding with funds authorization.</b>
+                            Operator directive: <b className="text-[var(--text-primary)]">Dispatch out-of-band verification challenge before funds release.</b>
                           </span>
                         </li>
                       </ul>
@@ -737,21 +746,41 @@ export const OperatorConsolePage: React.FC = () => {
                   <GlassButton
                     variant="primary"
                     size="lg"
-                    onClick={handleRequestVerification}
-                    icon={<UserCheck className="w-4 h-4" />}
-                    className="px-7 py-3 text-sm font-semibold tracking-tight shadow-md cursor-pointer"
+                    onClick={() => setIsOOBModalOpen(true)}
+                    icon={<Smartphone className="w-4 h-4" />}
+                    className="px-6 py-3 text-sm font-semibold tracking-tight shadow-md cursor-pointer"
                   >
-                    {isHighRisk ? 'Dispatch Live Biometric Challenge' : 'Dispatch Diagnostic Challenge'}
+                    Dispatch OOB Verification
                   </GlassButton>
 
                   <GlassButton
                     variant="secondary"
                     size="lg"
+                    onClick={() => setIsActiveChallengeModalOpen(true)}
+                    icon={<KeyRound className="w-4 h-4" />}
+                    className="px-5 py-3 text-sm font-medium tracking-tight cursor-pointer"
+                  >
+                    Spoken Challenge
+                  </GlassButton>
+
+                  <GlassButton
+                    variant="secondary"
+                    size="lg"
+                    onClick={() => setIsDossierModalOpen(true)}
+                    icon={<FileText className="w-4 h-4" />}
+                    className="px-5 py-3 text-sm font-medium tracking-tight cursor-pointer"
+                  >
+                    Export 1930 Dossier
+                  </GlassButton>
+
+                  <GlassButton
+                    variant="utility"
+                    size="lg"
                     onClick={handleProceedTransfer}
                     icon={<ArrowUpRight className="w-4 h-4" />}
-                    className="px-6 py-3 text-sm font-medium tracking-tight cursor-pointer"
+                    className="px-5 py-3 text-sm font-medium tracking-tight cursor-pointer"
                   >
-                    {isHighRisk ? 'Authorize Transfer (Supervisor Override)' : 'Log Clearance Note'}
+                    {isHighRisk ? 'Authorize (Supervisor Override)' : 'Log Clearance'}
                   </GlassButton>
                 </div>
 
@@ -774,6 +803,43 @@ export const OperatorConsolePage: React.FC = () => {
           })()}
         </main>
       </div>
+
+      {/* Verification & Dossier Modals */}
+      {selectedReport && (
+        <>
+          <OOBChallengeModal
+            isOpen={isOOBModalOpen}
+            onClose={() => setIsOOBModalOpen(false)}
+            callId={selectedReport.id}
+            defaultReason={
+              selectedReport.semantic_detail?.scam_patterns?.pattern_label
+                ? `Indian scam detected: ${selectedReport.semantic_detail.scam_patterns.pattern_label}`
+                : 'Acoustic synthetic voice probability elevated'
+            }
+            onVerificationComplete={(res) => {
+              if (res.verified) {
+                setActionNotice(`Secondary channel identity possession confirmed for session #${selectedReport.id.slice(0, 8)}. OOB challenge verified.`);
+                loadCalls(false);
+              }
+            }}
+          />
+
+          <ActiveChallengeModal
+            isOpen={isActiveChallengeModalOpen}
+            onClose={() => setIsActiveChallengeModalOpen(false)}
+            onVerificationComplete={(res) => {
+              setActionNotice(`Active spoken challenge finished with verdict: ${res.verdict}`);
+              loadCalls(false);
+            }}
+          />
+
+          <CybercrimeDossierModal
+            isOpen={isDossierModalOpen}
+            onClose={() => setIsDossierModalOpen(false)}
+            callId={selectedReport.id}
+          />
+        </>
+      )}
     </div>
   );
 };

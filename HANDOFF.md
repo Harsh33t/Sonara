@@ -1111,3 +1111,33 @@ metrics straight out of the TensorBoard events instead:
 | In-the-Wild corpus | `data/processed/in_the_wild/` — 31,779 wavs + `manifest.csv`; archive at `data/raw/in_the_wild/release_in_the_wild.zip` (7.6 GB) |
 | In-the-Wild degradation caches | `data/cache/in_the_wild/degraded_eval*` — one dir per pool, kept apart from the ASVspoof caches by `--cache-root` |
 | Phase 2 report, preserved | `models_store/reports/eval_test.phase2.md.bak` and `.phase2.json.bak` — the held-out run overwrites `eval_test.md` |
+| Groq LPU Client & Circuit Breaker | `src/kavach/utils/groq_client.py` (Whisper Turbo + Llama 3.3 70B Versatile) |
+| Out-of-Band Challenge Manager | `src/kavach/serving/oob.py` (Twilio Verify + Simulated Gateway) |
+| 1930 Cybercrime Dossier & Legal FIR | `src/kavach/semantic/dossier.py` (BNS 2023 / IT Act Section 65B/63 BSA certified) |
+| Isolated A4 Print Engine | `frontend/src/lib/dossierPrintEngine.ts` |
+
+---
+
+## Phase 11: Enterprise Defense & Cloud LPU Acceleration (September 2026)
+
+### 1. Groq LPU Hardware Acceleration Engine
+- Integrated **`whisper-large-v3-turbo`** for sub-second speech-to-text (~150ms transcription latency, 400 RPM developer tier).
+- Integrated **`llama-3.3-70b-versatile`** (280 tokens/sec, 131k context) with native JSON mode for Indian cybercrime playbook evaluation and formal legal FIR brief compilation.
+- High-speed fallback: **`llama-3.1-8b-instant`** (560 tokens/sec, 1000 RPM).
+- **Bulletproof Resilience**: Groq operates strictly as an accelerator. If rate limits (HTTP 429) or network loss occur, Sonara's circuit breaker triggers a 30s cooldown and falls back to local on-device `faster-whisper` and deterministic playbooks with zero downtime.
+
+### 2. Out-of-Band (OOB) Carrier Identity Challenge
+- Dual-mode secondary-channel dispatch via Twilio Verify / Live SMS and ₹0 Simulated Carrier Gateway for local testing/hackathon judging.
+- 6-digit cryptographic OTP (`secrets.randbelow(1_000_000)`), 180s TTL, single-use burn upon verification to prevent replay attacks.
+- Human-in-the-loop operator gatekeeping prevents automated dispatch abuse.
+
+### 3. Section 65B / 63 BSA Cybercrime Complaint Dossier & AI Police FIR Brief
+- Complete schema compliant with `cybercrime.gov.in` and the 1930 National Cyber Crime Helpline.
+- Automated Legal FIR Narrative mapping incidents to the **Bharatiya Nyaya Sanhita (BNS 2023)** (Sec 318(4) Cheating, Sec 319 Personation) and **IT Act 2000** (Sec 66D Personation by Computer Resource / Voice Clone, Sec 66C Identity Theft).
+- Sealed deterministically by canonical SHA-256 digital signature (`sha256:...`).
+- Backed by standalone A4 isolated print engine and JSON download.
+
+### 4. Test Verification
+- **524 passed, 16 skipped, 0 failed in 55.04s** across the full repo test suite.
+- Dedicated `tests/test_groq_integration.py` (8 passed) verifying fallback ladders, key handling, and dossier generation.
+

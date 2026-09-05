@@ -48,11 +48,14 @@ from kavach.challenge.verify import verify as verify_challenge
 from kavach.fusion.calibrate import ScoreFusion
 from kavach.semantic.analyse import analyse as analyse_semantics
 from kavach.semantic.analyse import combine as combine_semantics
+from kavach.semantic.dossier import generate_1930_dossier
 from kavach.semantic.india import assess_scam_patterns
 from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import BANDS, DEPLOYMENT_PRIOR, StreamingSession
+from kavach.serving.oob import OOB_MANAGER
 from kavach.serving.store import CallStore
 from kavach.utils.paths import load_dotenv, models_dir, project_root
+from pydantic import BaseModel, Field
 
 load_dotenv()
 
@@ -312,10 +315,25 @@ def _spa_response() -> FileResponse | JSONResponse:
 @app.get("/health")
 def health() -> dict:
     ready = STATE["model"] is not None and STATE["calibrator"] is not None
+    from kavach.utils.groq_client import (
+        GROQ_ASR_MODEL,
+        GROQ_LLM_MODEL,
+        get_groq_api_key,
+        is_groq_available,
+    )
+
+    groq_ready = is_groq_available()
     return {
         "status": "ready" if ready else "model_not_trained",
         "detail": STATE["error"],
         **STATE.get("meta", {}),
+        "groq": {
+            "configured": get_groq_api_key() is not None,
+            "available": groq_ready,
+            "asr_model": GROQ_ASR_MODEL,
+            "llm_model": GROQ_LLM_MODEL,
+            "mode": "lpu_turbo" if groq_ready else "on_device_fallback",
+        },
         # The prior and the band floors belong in the same payload as the score they
         # govern. A risk of 0.72 means nothing without them, and reading it against the
         # wrong pair is how the operating point drifted from the docs in the first place.
@@ -397,6 +415,141 @@ def delete_call(call_id: str) -> JSONResponse:
     if not deleted:
         return JSONResponse({"status": "unknown_call", "detail": call_id}, 404)
     return JSONResponse({"status": "ok", "deleted": call_id})
+
+
+class OOBDispatchRequest(BaseModel):
+    recipient_phone: str = Field(default="+919258842110")
+    channel: str = Field(default="sms")
+    call_id: str | None = None
+    reason: str = Field(default="Acoustic or scam-script risk elevated")
+    mode: str = Field(default="auto")  # 'auto', 'twilio', 'simulated'
+
+
+class OOBVerifyRequest(BaseModel):
+    challenge_id: str
+    token: str
+    call_id: str | None = None
+
+
+@app.post("/actions/dispatch-oob")
+def dispatch_oob(req: OOBDispatchRequest) -> JSONResponse:
+    """Dispatch an Out-of-Band verification token to customer's registered channel (SMS/WhatsApp)."""
+    challenge = OOB_MANAGER.issue(
+        recipient_phone=req.recipient_phone,
+        channel=req.channel if req.channel in ("sms", "whatsapp") else "sms",
+        call_id=req.call_id,
+        reason=req.reason,
+        mode=req.mode,
+    )
+    if req.call_id:
+        STORE.update_multisignal(
+            req.call_id,
+            oob_detail={
+                "dispatched": True,
+                "challenge_id": challenge.id,
+                "channel": challenge.channel,
+                "recipient_masked": challenge.masked_phone,
+                "gateway": challenge.gateway,
+                "delivery_id": challenge.delivery_id,
+                "status": challenge.status,
+                "issued_at": challenge.issued_at,
+            },
+        )
+    return JSONResponse({
+        "status": "ok",
+        "challenge": challenge.as_dict(include_token=True),
+        "demo_mode": challenge.gateway == "simulated",
+        "gateway": challenge.gateway,
+        "delivery_id": challenge.delivery_id,
+        "is_live_carrier": challenge.is_live_carrier,
+    })
+
+
+@app.post("/actions/verify-oob")
+def verify_oob(req: OOBVerifyRequest) -> JSONResponse:
+    """Validate customer-provided 6-digit verification token against server-side challenge."""
+    success, message, challenge = OOB_MANAGER.verify(req.challenge_id, req.token)
+    call_id = req.call_id or (challenge.call_id if challenge else None)
+    if call_id and challenge:
+        STORE.update_multisignal(
+            call_id,
+            oob_detail={
+                "dispatched": True,
+                "challenge_id": challenge.id,
+                "channel": challenge.channel,
+                "recipient_masked": challenge.masked_phone,
+                "gateway": challenge.gateway,
+                "delivery_id": challenge.delivery_id,
+                "status": challenge.status,
+                "verified_at": challenge.verified_at,
+                "verified": success,
+            },
+        )
+    return JSONResponse({
+        "status": "ok" if success else "failed",
+        "verified": success,
+        "message": message,
+        "challenge": challenge.as_dict() if challenge else None,
+    })
+
+
+class ConfigureGroqRequest(BaseModel):
+    api_key: str
+    persist: bool = True
+
+
+@app.get("/actions/groq-status")
+def groq_status() -> JSONResponse:
+    """Return Groq LPU hardware acceleration availability, active models, and latency benchmark."""
+    from kavach.utils.groq_client import (
+        GROQ_ASR_MODEL,
+        GROQ_LLM_MODEL,
+        get_groq_api_key,
+        is_groq_available,
+        test_groq_connection,
+    )
+
+    key = get_groq_api_key()
+    bench = test_groq_connection() if key else {"status": "unconfigured", "latency_ms": None}
+    masked = f"gsk_...{key[-4:]}" if key and len(key) > 8 else (key if key else None)
+    return JSONResponse({
+        "status": "ok",
+        "configured": key is not None,
+        "available": is_groq_available(),
+        "masked_key": masked,
+        "models": {
+            "asr": GROQ_ASR_MODEL,
+            "llm": GROQ_LLM_MODEL,
+        },
+        "benchmark": bench,
+    })
+
+
+@app.post("/actions/configure-groq")
+def configure_groq(req: ConfigureGroqRequest) -> JSONResponse:
+    """Configure or update Groq API key with immediate live validation and persistence."""
+    from kavach.utils.groq_client import set_groq_api_key, test_groq_connection
+
+    set_groq_api_key(req.api_key, persist=req.persist)
+    bench = test_groq_connection() if req.api_key.strip() else {"status": "unconfigured"}
+    return JSONResponse({
+        "status": "ok" if bench.get("available") or not req.api_key.strip() else "warning",
+        "configured": bool(req.api_key.strip()),
+        "benchmark": bench,
+    })
+
+
+@app.get("/call/{call_id}/dossier")
+def call_dossier(call_id: str) -> JSONResponse:
+    """Export Section 65B Indian Evidence Act / Section 63 BSA compliant cybercrime complaint dossier."""
+    record = STORE.get(call_id)
+    if record is None:
+        return JSONResponse({"status": "unknown_call", "detail": call_id}, 404)
+    dossier_data = generate_1930_dossier(call_id, record.as_dict())
+    return JSONResponse(
+        dossier_data,
+        headers={"Content-Disposition": f'attachment; filename="1930_dossier_{call_id}.json"'},
+    )
 
 
 
@@ -686,6 +839,15 @@ async def semantic(
     scam = assess_scam_patterns(text)
     opinion = analyse_semantics(text)
     level, provenance = combine_semantics(markers.level, opinion, scam.level)
+    scam_flagged = scam.level in ("high", "elevated")
+    markers_flagged = markers.level in ("high", "critical")
+    oob_eligible = scam_flagged or markers_flagged
+    oob_reason = (
+        f"Indian scam pattern detected: {scam.pattern_label}"
+        if scam.pattern_label
+        else ("Elevated social engineering pressure" if oob_eligible else "")
+    )
+
     detail = {
         "patterns": markers.as_dict(),
         "scam_patterns": scam.as_dict(),
@@ -696,6 +858,8 @@ async def semantic(
         "transcript": text,
         "level": level,
         "provenance": provenance,
+        "oob_eligible": oob_eligible,
+        "oob_reason": oob_reason,
         **detail,
     }
 
@@ -870,11 +1034,15 @@ async def stream(ws: WebSocket) -> None:
                                 level, provenance = combine_semantics(
                                     markers.level, opinion, scam.level
                                 )
+                                scam_flagged = scam.level in ("high", "elevated")
+                                markers_flagged = markers.level in ("high", "critical")
                                 await ws.send_json({
                                     "status": "semantic",
                                     "transcript": transcript_text,
                                     "level": level,
                                     "provenance": provenance,
+                                    "oob_eligible": scam_flagged or markers_flagged,
+                                    "oob_reason": scam.pattern_label or "",
                                     "patterns": markers.as_dict(),
                                     "scam_patterns": scam.as_dict(),
                                     "language_model": opinion.as_dict(),
@@ -885,6 +1053,8 @@ async def stream(ws: WebSocket) -> None:
                                     "transcript": "",
                                     "level": "none",
                                     "provenance": "no_speech_detected",
+                                    "oob_eligible": False,
+                                    "oob_reason": "",
                                     "patterns": {"level": "none", "families": [], "markers": []},
                                     "scam_patterns": {"level": "none", "matches": [], "primary_family": None, "pattern_label": None, "axes": []},
                                     "language_model": {"level": "none", "rationale": "No intelligible speech detected in session", "indicators": []},
@@ -897,6 +1067,8 @@ async def stream(ws: WebSocket) -> None:
                                     "transcript": "",
                                     "level": "none",
                                     "provenance": "analysis_error",
+                                    "oob_eligible": False,
+                                    "oob_reason": "",
                                     "patterns": {"level": "none", "families": [], "markers": []},
                                     "scam_patterns": {"level": "none", "matches": [], "primary_family": None, "pattern_label": None, "axes": []},
                                     "language_model": {"level": "none", "rationale": f"Semantic analysis error: {str(exc)[:60]}", "indicators": []},
@@ -910,6 +1082,8 @@ async def stream(ws: WebSocket) -> None:
                                 "transcript": "",
                                 "level": "none",
                                 "provenance": "audio_too_short",
+                                "oob_eligible": False,
+                                "oob_reason": "",
                                 "patterns": {"level": "none", "families": [], "markers": []},
                                 "scam_patterns": {"level": "none", "matches": [], "primary_family": None, "pattern_label": None, "axes": []},
                                 "language_model": {"level": "none", "rationale": "Audio session too short for analysis", "indicators": []},
@@ -960,11 +1134,15 @@ async def stream(ws: WebSocket) -> None:
                             sc = assess_scam_patterns(txt)
                             op = analyse_semantics(txt)
                             lvl, prov = combine_semantics(mk.level, op, sc.level)
+                            sc_flag = sc.level in ("high", "elevated")
+                            mk_flag = mk.level in ("high", "critical")
                             await ws.send_json({
                                 "status": "semantic",
                                 "transcript": txt,
                                 "level": lvl,
                                 "provenance": prov,
+                                "oob_eligible": sc_flag or mk_flag,
+                                "oob_reason": sc.pattern_label or "",
                                 "patterns": mk.as_dict(),
                                 "scam_patterns": sc.as_dict(),
                                 "language_model": op.as_dict(),

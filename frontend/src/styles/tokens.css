@@ -571,3 +571,46 @@ html[data-magicui-theme-vt="active"]::view-transition-group(root) {
   animation-duration: var(--magicui-theme-toggle-vt-duration, 450ms);
 }
 
+/* ─── Clean Print Rules (High-Contrast White Paper Export) ─────────────── */
+@media print {
+  /* Hide interactive web chrome */
+  nav,
+  header,
+  aside,
+  footer,
+  button,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #root {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  /* Make dark cards print cleanly with thin borders on white paper */
+  .card-apple,
+  .card-apple-elevated {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 15mm;
+  }
+}
+

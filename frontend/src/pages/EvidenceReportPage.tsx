@@ -7,10 +7,11 @@ import { WaveformHeatmapScrubber } from '../components/audio/WaveformHeatmapScru
 import { BiometricRadar } from '../components/signals/BiometricRadar';
 import { formatProbability, formatSeconds, formatTimestamp, formatDate } from '../lib/formatters';
 import { CallDetailReport } from '../types/sonara';
-import { ArrowLeft, Printer, Mic, Fingerprint, ShieldAlert, Download, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Printer, Mic, Fingerprint, ShieldAlert, Download, CheckCircle2, FileText, Smartphone } from 'lucide-react';
 import { useApp } from '../app/providers';
 import { sound } from '../lib/soundEngine';
-
+import { OOBChallengeModal } from '../components/verification/OOBChallengeModal';
+import { CybercrimeDossierModal } from '../components/verification/CybercrimeDossierModal';
 
 export const EvidenceReportPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +21,8 @@ export const EvidenceReportPage: React.FC = () => {
   const [report, setReport] = useState<CallDetailReport | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [isOobModalOpen, setIsOobModalOpen] = useState<boolean>(false);
+  const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (!id) return;
@@ -142,22 +145,38 @@ export const EvidenceReportPage: React.FC = () => {
           <span>Back to call history</span>
         </Link>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <GlassButton
+            variant="primary"
+            size="sm"
+            icon={<FileText className="w-3.5 h-3.5" />}
+            onClick={() => setIsDossierModalOpen(true)}
+          >
+            1930 Cybercrime Dossier
+          </GlassButton>
+          <GlassButton
+            variant="secondary"
+            size="sm"
+            icon={<Smartphone className="w-3.5 h-3.5" />}
+            onClick={() => setIsOobModalOpen(true)}
+          >
+            Dispatch OOB
+          </GlassButton>
           <GlassButton
             variant="secondary"
             size="sm"
             icon={<Download className="w-3.5 h-3.5" />}
             onClick={handleDownloadAttestation}
           >
-            Export Signed Attestation
+            Signed Attestation
           </GlassButton>
           <GlassButton
             variant="utility"
             size="sm"
             icon={<Printer className="w-3.5 h-3.5" />}
-            onClick={() => window.print()}
+            onClick={() => setIsDossierModalOpen(true)}
           >
-            Print report
+            Print Certificate
           </GlassButton>
         </div>
       </div>
@@ -404,16 +423,27 @@ export const EvidenceReportPage: React.FC = () => {
       {/* ─── Operator Actions ─────────────────────────────────────────── */}
       <section className="flex flex-wrap items-center gap-3">
         <GlassButton
-          variant="secondary"
+          variant="primary"
+          icon={<Smartphone className="w-4 h-4" />}
           onClick={() => {
             sound.playHapticTick();
-            showToast('Verification challenge dispatched via out-of-band SMS.', 'info');
+            setIsOobModalOpen(true);
           }}
         >
           Dispatch Out-of-Band Challenge
         </GlassButton>
         <GlassButton
-          variant="primary"
+          variant="secondary"
+          icon={<FileText className="w-4 h-4" />}
+          onClick={() => {
+            sound.playHapticTick();
+            setIsDossierModalOpen(true);
+          }}
+        >
+          Export 1930 Cybercrime Dossier
+        </GlassButton>
+        <GlassButton
+          variant="utility"
           onClick={() => {
             sound.playAuthenticChime();
             showToast('Authorization marked as manually verified by officer.', 'success');
@@ -422,6 +452,33 @@ export const EvidenceReportPage: React.FC = () => {
           Approve Protected Decision
         </GlassButton>
       </section>
+
+      {/* Verification & Dossier Modals */}
+      {report && (
+        <>
+          <OOBChallengeModal
+            isOpen={isOobModalOpen}
+            onClose={() => setIsOobModalOpen(false)}
+            callId={report.id}
+            defaultReason={
+              report.semantic_detail?.scam_patterns?.pattern_label
+                ? `Indian scam pattern: ${report.semantic_detail.scam_patterns.pattern_label}`
+                : 'Acoustic voice deepfake risk elevated'
+            }
+            onVerificationComplete={(res) => {
+              if (res.verified) {
+                showToast(`Identity possession confirmed for call #${report.id}.`, 'success');
+              }
+            }}
+          />
+
+          <CybercrimeDossierModal
+            isOpen={isDossierModalOpen}
+            onClose={() => setIsDossierModalOpen(false)}
+            callId={report.id}
+          />
+        </>
+      )}
     </div>
   );
 };

@@ -175,6 +175,15 @@ def transcribe(
         arr = resample(arr, sample_rate, TARGET_SR)
 
     if model is None:
+        try:
+            from kavach.utils.groq_client import is_groq_available, groq_transcribe
+            if is_groq_available():
+                groq_text = groq_transcribe(arr, TARGET_SR)
+                if groq_text is not None:
+                    return groq_text.strip()
+        except Exception:
+            pass
+
         if _CACHED_WHISPER is None:
             import torch
             from faster_whisper import WhisperModel
