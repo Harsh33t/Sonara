@@ -1,0 +1,35 @@
+# The control arm for codec_wideband. Narrowband only, current code.
+#
+# Why this exists rather than reusing models_store/codec_augmented/best.pt: that
+# checkpoint was trained before fd37e40 added random handset-EQ, AGC and noise-suppression
+# draws to `sample_config`. Those draws changed the composition of every pool - the cache
+# marker it was built against (5a3a9367d1ad85ca) no longer matches what
+# build_augmentation_pool(8, 1234) produces today (3b3f2d4a5ec75a73), and the audio itself
+# differs, not just the hash. Comparing codec_wideband against it would move two variables
+# at once: the preset family *and* the augmentation recipe.
+#
+# This config is byte-identical to train_wideband.yaml except `preset_family`, so
+# codec_wideband minus codec_narrowband_control isolates exactly one thing: whether the
+# wideband Opus and AMR-WB paths the live call actually uses are worth training on.
+#
+# Needs its own cache: --cache-dir data/cache/degraded_narrowband_v2
+name: codec_narrowband_control
+augment: true
+augment_prob: 0.7
+pool_size: 8
+preset_family: narrowband
+epochs: 40
+batch_size: 8
+accum_steps: 4          # effective batch 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+workers: 12
+val_subset: 6000
+patience: 7
+crop_seconds: 4.0
+seed: 1234
+ssl_model: facebook/wav2vec2-xls-r-300m
+ssl_layer: null
+amp: true
+grad_clip: 5.0
+class_weights: [0.1, 0.9]

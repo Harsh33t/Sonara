@@ -28,6 +28,11 @@ class AudioChunk:
     start_sample: int
     sample_rate: int
     is_partial: bool = False
+    # A warmup chunk is emitted *before* a full window exists, so its padding stands in
+    # for audio that has not arrived yet. The final flush chunk is padded too, but there
+    # the padding stands in for audio that will never arrive - that is the last honest
+    # look at the call, so the two are not interchangeable and get separate flags.
+    is_warmup: bool = False
 
     @property
     def start_s(self) -> float:
@@ -182,6 +187,7 @@ class StreamChunker:
                     start_sample=self._consumed,
                     sample_rate=self.sample_rate,
                     is_partial=True,
+                    is_warmup=True,
                 )
                 out.append(chunk)
                 self._emitted += 1

@@ -7,6 +7,8 @@ the project and still look plausible.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -392,16 +394,45 @@ def test_default_pool_family_is_narrowband_only():
 
     Every checkpoint in `models_store` was trained on this default. Recording it as a test
     keeps the fact visible: `opus_wb` and `amr_wb` exist as presets but a training run
-    reaches them only if a config asks for `preset_family: all`. A large draw is used
+    reaches them only if a config asks for a family that includes them. A large draw is used
     because the claim is about the sampler's support, not about one unlucky seed.
     """
     codecs = {cfg.codec for cfg in build_augmentation_pool(200, seed=1234)}
     assert not codecs & {"opus_wb", "amr_wb"}
 
 
-def test_preset_family_all_reaches_wideband():
-    codecs = {cfg.codec for cfg in build_augmentation_pool(60, seed=1234, preset_family="all")}
-    assert codecs & {"opus_wb", "amr_wb"}, "preset_family='all' must reach the wideband paths"
+def test_wideband_families_reach_wideband():
+    for family in ("wideband", "all"):
+        codecs = {c.codec for c in build_augmentation_pool(60, seed=1234, preset_family=family)}
+        assert codecs & {"opus_wb", "amr_wb"}, f"preset_family={family!r} must reach wideband"
+
+
+def test_wideband_family_excludes_consumer_codecs():
+    """`wideband` changes one variable against `narrowband`, which is the whole point.
+
+    ALL_PRESETS also carries MP3, AAC and Ogg. Drawing the wideband experiment from `all`
+    would change two things at once and make the comparison against codec_augmented
+    uninterpretable.
+    """
+    codecs = {c.codec for c in build_augmentation_pool(200, seed=1234, preset_family="wideband")}
+    assert not codecs & {"mp3_low", "mp3_standard", "aac_voice", "ogg_vorbis"}
+
+
+def test_train_wideband_config_actually_draws_wideband():
+    """Pin the real experiment, not the abstraction.
+
+    A pool of 8 drawn from 10 presets is not guaranteed to contain any particular one -
+    seed 20260827 on this family happens to yield none. What matters is that the pool
+    `configs/train_wideband.yaml` will actually build contains wideband, so this reads the
+    config rather than restating its values.
+    """
+    import yaml
+
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "configs" / "train_wideband.yaml").read_text())
+    pool = build_augmentation_pool(cfg["pool_size"], cfg["seed"], cfg["preset_family"])
+    assert {c.codec for c in pool} & {"opus_wb", "amr_wb"}, (
+        "train_wideband.yaml would train without a single wideband path"
+    )
 
 
 def test_preset_family_default_matches_explicit_narrowband():

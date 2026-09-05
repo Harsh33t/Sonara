@@ -174,10 +174,20 @@ CONSUMER_PRESETS: dict[str, DegradationConfig] = {
 
 ALL_PRESETS: dict[str, DegradationConfig] = {**PRESETS, **SMARTPHONE_PRESETS, **CONSUMER_PRESETS}
 
-# Named families a training config can ask for by name. `narrowband` is what every
-# existing checkpoint was trained on; `all` adds the wideband Opus and AMR-WB paths.
+# Named families a training config can ask for by name.
+#
+# `narrowband` is what every existing checkpoint was trained on. `wideband` adds only the
+# smartphone/VoLTE paths, which is the one variable the codec_wideband experiment is
+# meant to change. `all` additionally includes the consumer codecs.
+#
+# `wideband` exists as its own family rather than reusing `all` because the consumer
+# presets dilute the draw: once MP3, AAC and Ogg joined ALL_PRESETS, an 8-entry pool drawn
+# from `all` contained no `opus_wb` at all, so a config asking for `all` to get wideband
+# Opus could silently fail to train on any. Ten presets competing for eight slots is not a
+# reliable way to guarantee a specific one appears.
 PRESET_FAMILIES: dict[str, dict[str, DegradationConfig]] = {
     "narrowband": PRESETS,
+    "wideband": {**PRESETS, **SMARTPHONE_PRESETS},
     "all": ALL_PRESETS,
 }
 
