@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { sound } from "../lib/soundEngine";
+import { KineticText } from "../components/ui/kinetic-text";
 
 /**
  * High-Precision Neural Oscilloscope & Spectrogram Canvas
@@ -327,9 +328,6 @@ export const LandingHeroPage: React.FC = () => {
     });
   };
 
-  const headline = "Protect the next important decision.";
-  const words = headline.split(" ");
-
   return (
     <div className="relative mx-auto flex flex-col items-center justify-center select-none overflow-hidden pb-24">
       {/* ─── SPATIAL AMBIENT LIGHTING & DEFENSE GRID ────────────────── */}
@@ -359,24 +357,19 @@ export const LandingHeroPage: React.FC = () => {
 
         {/* ─── HERO HEADER STAGE ────────────────────────────────────────── */}
         <div className="w-full pt-8 sm:pt-14 pb-8 text-center relative z-10 flex flex-col items-center max-w-4xl mx-auto">
-          {/* Word-by-Word Motion Blur-In Headline */}
-          <h1 className="relative z-10 mx-auto max-w-4xl text-center font-display font-semibold tracking-tight text-4xl sm:text-6xl lg:text-7xl leading-[1.06] flex flex-wrap justify-center items-center">
-            {words.map((word, index) => (
-              <motion.span
-                key={index}
-                initial={{ opacity: 0, filter: "blur(8px)", y: 14 }}
-                animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
-                transition={{
-                  duration: 0.35,
-                  delay: index * 0.08,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
-                className="mr-3.5 inline-block bg-gradient-to-b from-[var(--text-primary)] via-[var(--text-primary)] to-[var(--text-secondary)] bg-clip-text text-transparent drop-shadow-xs"
-              >
-                {word}
-              </motion.span>
-            ))}
-          </h1>
+          {/* Kinetic Interactive Weight-Shift Headline */}
+          <motion.div
+            initial={{ opacity: 0, filter: "blur(8px)", y: 14 }}
+            animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-10 mx-auto max-w-4xl text-center flex flex-col items-center"
+          >
+            <KineticText
+              text="Protect the next important decision."
+              as="h1"
+              className="text-center font-display tracking-tight text-4xl sm:text-6xl lg:text-7xl leading-[1.06] text-[var(--text-primary)]"
+            />
+          </motion.div>
 
           {/* Editorial Subheadline */}
           <motion.p
