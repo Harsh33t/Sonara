@@ -12,18 +12,22 @@ import {
   ShieldAlert,
   Info,
   Radio,
+  AlertTriangle,
 } from 'lucide-react';
 import { WebRTCCallClient, CallStatus, LineQuality } from '../lib/webrtc';
-import { ChunkResult } from '../types/sonara';
+import { ChunkResult, SemanticResponse } from '../types/sonara';
 import { api } from '../lib/api';
 import { sound } from '../lib/soundEngine';
+import { useApp } from '../app/providers';
 import { formatProbability, formatSeconds } from '../lib/formatters';
 import { GlassButton } from '../components/buttons/GlassButton';
 import { SignalBadge } from '../components/feedback/SignalBadge';
 import { RiskTrajectoryChart } from '../components/charts/RiskTrajectoryChart';
 import { SpectralWaterfall } from '../components/audio/SpectralWaterfall';
+import { SemanticAnalysisCard } from '../components/signals/SemanticAnalysisCard';
 
 export const CallDemoPage: React.FC = () => {
+  const { showToast } = useApp();
   const [searchParams] = useSearchParams();
   const initialRoom = searchParams.get('room') || 'sonara';
 
@@ -49,12 +53,14 @@ export const CallDemoPage: React.FC = () => {
   const [peakScore, setPeakScore] = useState<number | null>(null);
   const [alertLevel, setAlertLevel] = useState<0 | 1 | 2>(0); // 0=none, 1=elevated, 2=critical
   const [lineQuality, setLineQuality] = useState<LineQuality | null>(null);
+  const [semanticData, setSemanticData] = useState<SemanticResponse | null>(null);
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const clientRef = useRef<WebRTCCallClient | null>(null);
   const highestAlertRef = useRef<number>(0);
   // Read inside onChunk, which closes over its first render, so it cannot be state.
   const lineReliableRef = useRef<boolean>(true);
+  const periodicSemanticRef = useRef<number | null>(null);
 
   // Fetch LAN addresses for the QR code, with smart tunnel/domain detection
   useEffect(() => {
@@ -117,6 +123,10 @@ export const CallDemoPage: React.FC = () => {
     if (clientRef.current) {
       clientRef.current.hangup();
     }
+    if (periodicSemanticRef.current) {
+      clearInterval(periodicSemanticRef.current);
+      periodicSemanticRef.current = null;
+    }
     setIsInCall(false);
     setIsActive(false);
     highestAlertRef.current = 0;
@@ -134,6 +144,7 @@ export const CallDemoPage: React.FC = () => {
     setCallDuration(0);
     highestAlertRef.current = 0;
     setAlertLevel(0);
+    setSemanticData(null);
 
     const client = new WebRTCCallClient({
       onStatusChange: (status) => {
@@ -186,6 +197,19 @@ export const CallDemoPage: React.FC = () => {
           sound.playCallAdvisoryChime();
         }
       },
+      onSemantic: (result) => {
+        setSemanticData(result);
+        if (result.scam_patterns && result.scam_patterns.level !== 'none' && result.scam_patterns.matches.length > 0) {
+          const label = result.scam_patterns.pattern_label || result.scam_patterns.matches.map((m) => m.label).join(', ');
+          showToast(
+            `Scam detected (${label}): ${result.scam_patterns.level.toUpperCase()} risk`,
+            'error'
+          );
+          sound.playCallAdvisoryChime();
+        } else if (result.level === 'elevated' || result.level === 'high') {
+          showToast(`Semantic risk elevated: ${result.level}`, 'warn');
+        }
+      },
       onLineQuality: (quality) => {
         lineReliableRef.current = quality.reliable;
         setLineQuality(quality);
@@ -206,12 +230,65 @@ export const CallDemoPage: React.FC = () => {
       setIsInCall(false);
       setIsActive(false);
     }
-  }, [isActive, room]);
+  }, [isActive, room, showToast]);
+
+  // Option B: Periodic mid-call semantic analysis of remote audio leg.
+  // Every 30s while in call, capture rolling audio slice and POST to /semantic.
+  useEffect(() => {
+    if (!isInCall) {
+      if (periodicSemanticRef.current) {
+        clearInterval(periodicSemanticRef.current);
+        periodicSemanticRef.current = null;
+      }
+      return;
+    }
+
+    const runPeriodicSemantic = async () => {
+      const client = clientRef.current;
+      if (!client) return;
+      try {
+        const blob = await client.capturePeriodicBlob();
+        if (!blob || blob.size < 4096) return;
+        const formData = new FormData();
+        formData.append('transcript', '');
+        formData.append('file', blob, 'call_slice.webm');
+        const res = await fetch('/semantic', { method: 'POST', body: formData });
+        if (res.ok) {
+          const data: SemanticResponse = await res.json();
+          setSemanticData(data);
+          if (data.scam_patterns && data.scam_patterns.level !== 'none' && data.scam_patterns.matches.length > 0) {
+            const label = data.scam_patterns.pattern_label || data.scam_patterns.matches.map((m) => m.label).join(', ');
+            showToast(
+              `Live scam warning (${label}): ${data.scam_patterns.level.toUpperCase()}`,
+              'error'
+            );
+            sound.playCallAdvisoryChime();
+          } else if (data.level === 'elevated' || data.level === 'high') {
+            showToast(`Semantic risk elevated: ${data.level}`, 'warn');
+          }
+        }
+      } catch (err) {
+        console.debug('Periodic remote semantic assessment skipped:', err);
+      }
+    };
+
+    periodicSemanticRef.current = window.setInterval(runPeriodicSemantic, 30000);
+    return () => {
+      if (periodicSemanticRef.current) {
+        clearInterval(periodicSemanticRef.current);
+        periodicSemanticRef.current = null;
+      }
+    };
+  }, [isInCall, showToast]);
 
   useEffect(() => {
     return () => {
       if (clientRef.current) {
         clientRef.current.hangup();
+      }
+      if (periodicSemanticRef.current) {
+        clearInterval(periodicSemanticRef.current);
+        periodicSemanticRef.current = null;
       }
     };
   }, []);
@@ -361,6 +438,34 @@ export const CallDemoPage: React.FC = () => {
           <div className="mt-4 pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] flex items-center justify-between">
             <span>Sonara advises human verification &middot; Never terminates calls automatically.</span>
           </div>
+        </div>
+      )}
+
+      {/* ─── India Scam Pattern Alert Banner ──────────────────────────── */}
+      {semanticData?.scam_patterns && semanticData.scam_patterns.level !== 'none' && semanticData.scam_patterns.matches.length > 0 && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="card-apple p-6 sm:p-7 border border-[var(--signal-coral)] bg-[var(--signal-coral)]/10 transition-all duration-300 animate-in slide-in-from-top-4 space-y-3"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 bg-[var(--signal-coral)]/20 text-[var(--signal-coral)]">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono tracking-widest uppercase px-2 py-0.5 rounded border font-semibold border-[var(--signal-coral)] text-[var(--signal-coral)]">
+                  India Scam Script Flagged &middot; {semanticData.scam_patterns.level.toUpperCase()} Risk
+                </span>
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--text-primary)] mt-1">
+                Active {semanticData.scam_patterns.pattern_label || semanticData.scam_patterns.matches.map((m) => m.label).join(' / ')} recognized
+              </h2>
+            </div>
+          </div>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            The remote party is using conversational pressure scripts typical of Indian financial fraud syndicates. <strong>Do not transfer funds, do not share OTP or UPI PINs, and do not comply with threats of digital arrest or account suspension.</strong>
+          </p>
         </div>
       )}
 
@@ -589,6 +694,11 @@ export const CallDemoPage: React.FC = () => {
           <div className="rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)]/40 p-3">
             <RiskTrajectoryChart history={history} height={220} />
           </div>
+        </div>
+
+        {/* Semantic & India Scam Taxonomy Readout */}
+        <div className="pt-2">
+          <SemanticAnalysisCard externalResult={semanticData} liveSession={isInCall} />
         </div>
 
         {/* Technical Guidance Note */}

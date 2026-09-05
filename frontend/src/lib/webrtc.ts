@@ -1,4 +1,4 @@
-import { ChunkResult } from '../types/sonara';
+import { ChunkResult, SemanticResponse } from '../types/sonara';
 
 export type CallStatusType =
   | 'idle'
@@ -32,6 +32,8 @@ export interface WebRTCClientCallbacks {
   onChunk?: (chunk: ChunkResult) => void;
   onDurationTick?: (durationSeconds: number) => void;
   onLineQuality?: (quality: LineQuality) => void;
+  /** Fired when the end-of-call Whisper ASR + India scam analysis completes. */
+  onSemantic?: (result: SemanticResponse) => void;
   onError?: (err: Error | string) => void;
 }
 
@@ -162,6 +164,8 @@ export class WebRTCCallClient {
   private micReady: Promise<void> | null = null;
   private isInitiator: boolean = false;
   private hasRestarted: boolean = false;
+  private periodicRecorder: MediaRecorder | null = null;
+  private periodicChunks: BlobPart[] = [];
 
   constructor(callbacks: WebRTCClientCallbacks) {
     this.callbacks = callbacks;
@@ -177,6 +181,25 @@ export class WebRTCCallClient {
 
   public get remoteAudioStream(): MediaStream | null {
     return this.remoteStream;
+  }
+
+  /**
+   * Capture the last N seconds of remote caller audio as a Blob for periodic semantic scoring (Option B).
+   * Restarts collection so the next call captures the subsequent slice.
+   */
+  public capturePeriodicBlob(): Promise<Blob | null> {
+    return new Promise((resolve) => {
+      if (!this.periodicRecorder || this.periodicRecorder.state === 'inactive') {
+        resolve(null);
+        return;
+      }
+      const chunks = this.periodicChunks.splice(0);
+      if (chunks.length === 0) {
+        resolve(null);
+        return;
+      }
+      resolve(new Blob(chunks, { type: this.periodicRecorder.mimeType || 'audio/webm' }));
+    });
   }
 
   public async join(room: string): Promise<void> {
@@ -632,6 +655,33 @@ export class WebRTCCallClient {
     }
   }
 
+  private startPeriodicRecorder(stream: MediaStream): void {
+    try {
+      const mimeType = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        '',
+      ].find((m) => !m || MediaRecorder.isTypeSupported(m)) ?? '';
+
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          this.periodicChunks.push(event.data);
+        }
+      };
+
+      recorder.start(1000);
+      this.periodicRecorder = recorder;
+    } catch {
+      // MediaRecorder is best-effort for Option B; remote acoustic scoring continues unaffected
+      this.periodicRecorder = null;
+    }
+  }
+
   private startRemoteScoring(stream: MediaStream): void {
     this.stopRemoteScoring();
     this.startLineQualityMonitor();
@@ -651,6 +701,7 @@ export class WebRTCCallClient {
       if (!this.scoreWs || !this.scoreAudioCtx || this.scoreWs.readyState !== WebSocket.OPEN) return;
 
       this.scoreWs.send(JSON.stringify({ type: 'config', sample_rate: sampleRate }));
+      this.startPeriodicRecorder(stream);
 
       const src = this.scoreAudioCtx.createMediaStreamSource(stream);
       this.scoreProcessor = this.scoreAudioCtx.createScriptProcessor(4096, 1, 1);
@@ -675,6 +726,8 @@ export class WebRTCCallClient {
         const data = JSON.parse(event.data);
         if (data.status === 'chunk') {
           this.callbacks.onChunk?.(data as ChunkResult);
+        } else if (data.status === 'semantic') {
+          this.callbacks.onSemantic?.(data as SemanticResponse);
         } else if (data.status === 'model_not_trained') {
           this.callbacks.onStatusChange?.({
             type: 'error',
@@ -695,6 +748,15 @@ export class WebRTCCallClient {
   private stopRemoteScoring(): void {
     this.stopLineQualityMonitor();
 
+    // Stop periodic recorder for Option B
+    if (this.periodicRecorder && this.periodicRecorder.state !== 'inactive') {
+      try {
+        this.periodicRecorder.stop();
+      } catch {}
+      this.periodicRecorder = null;
+      this.periodicChunks = [];
+    }
+
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
@@ -705,15 +767,45 @@ export class WebRTCCallClient {
       this.scoreProcessor = null;
     }
 
-    if (this.scoreWs && this.scoreWs.readyState === WebSocket.OPEN) {
-      try {
-        this.scoreWs.send(JSON.stringify({ type: 'end' }));
-      } catch {
-        // ignore
+    if (this.scoreWs) {
+      const socket = this.scoreWs;
+      this.scoreWs = null;
+
+      // Send "end" BEFORE unbinding onmessage so the server's semantic response
+      // (Option A) can still be delivered via the existing handler.
+      if (socket.readyState === WebSocket.OPEN) {
+        try {
+          socket.send(JSON.stringify({ type: 'end' }));
+        } catch {
+          // ignore on close
+        }
       }
-      this.scoreWs.close();
+
+      // Give the server a window to push the semantic message back, then close regardless.
+      const closeSocket = () => {
+        socket.onerror = null;
+        socket.onclose = null;
+        socket.onmessage = null;
+        try {
+          socket.close();
+        } catch {}
+      };
+
+      const closeTimer = window.setTimeout(closeSocket, 8000);
+      const originalOnMessage = socket.onmessage;
+      socket.onmessage = (ev) => {
+        if (originalOnMessage) {
+          originalOnMessage.call(socket, ev);
+        }
+        try {
+          const parsed = JSON.parse(ev.data);
+          if (parsed.status === 'semantic' || parsed.status === 'summary') {
+            window.clearTimeout(closeTimer);
+            setTimeout(closeSocket, 300);
+          }
+        } catch {}
+      };
     }
-    this.scoreWs = null;
 
     if (this.scoreAudioCtx) {
       this.scoreAudioCtx.close().catch(() => {});

@@ -239,8 +239,8 @@ export class AudioStreamClient {
 
       // If the socket closes naturally (server sends close frame after semantic), clean up.
       const origOnClose = socket.onclose;
-      socket.onclose = () => {
-        origOnClose?.(new CloseEvent('close'));
+      socket.onclose = (ev) => {
+        origOnClose?.call(socket, ev);
         closeSocket();
       };
 

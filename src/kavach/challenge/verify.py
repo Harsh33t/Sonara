@@ -151,16 +151,30 @@ def speech_onset(
     return float(result.speech[0].start_s)
 
 
-def transcribe(audio: np.ndarray, sample_rate: int = TARGET_SR, model=None) -> str:
-    """Whisper transcript of the response. Loads a small model lazily on first use."""
+def transcribe(
+    audio: np.ndarray,
+    sample_rate: int = TARGET_SR,
+    model=None,
+    task: str = "translate",
+) -> str:
+    """Whisper transcript of the response. Loads a small multilingual model lazily on first use.
+
+    Using task='translate' ensures that speech in Hindi or regional Indian languages is
+    translated into English text, which then matches both generic coercion markers and
+    India scam playbook rules. English and Hinglish speech are accurately preserved.
+    """
     if model is None:
         import torch
         from faster_whisper import WhisperModel
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         compute_type = "float16" if device == "cuda" else "int8"
-        model = WhisperModel("base.en", device=device, compute_type=compute_type)
-    segments, _ = model.transcribe(np.asarray(audio, dtype=np.float32), language="en", beam_size=1)
+        model = WhisperModel("base", device=device, compute_type=compute_type)
+    segments, _ = model.transcribe(
+        np.asarray(audio, dtype=np.float32),
+        task=task,
+        beam_size=1,
+    )
     return " ".join(segment.text for segment in segments).strip()
 
 
