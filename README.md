@@ -180,9 +180,19 @@ Open your browser at:
 A false rejection in telephony means locking an innocent grandmother out of her bank account or denying an emergency transaction because of a rural cellular connection or regional accent. 
 
 Sonara's output is strictly structured as an **attested advisory recommendation**:
-1. **NO ACTION** (Risk < 0.50): Call proceeds normally.
-2. **ELEVATED** (Risk 0.50 – 0.70): Flagged for passive operator attention.
-3. **RECOMMEND VERIFICATION** (Risk > 0.70): Prompts an interactive challenge or secondary verification channel. A human operator retains final authority.
+1. **NO ACTION** (Risk < 0.70): Call proceeds normally.
+2. **ELEVATED** (Risk 0.70 – 0.90): Flagged for passive operator attention.
+3. **RECOMMEND VERIFICATION** (Risk ≥ 0.90): Prompts an interactive challenge or secondary verification channel. A human operator retains final authority.
+
+> These floors are the ones in `kavach.serving.engine.BANDS`. Earlier revisions of this
+> README and of `evidence.md` quoted 0.50/0.70, which no build has served for some time -
+> a documented threshold that is not the served one is worse than an undocumented one,
+> because it is the number people reason about when a call goes wrong.
+>
+> Read them against the deployment prior, not on their own. Risk is `1 - P(bonafide)`
+> where that probability is expressed against an assumed base rate of **0.9 bonafide**
+> (`SONARA_BONAFIDE_PRIOR`). The same 0.90 floor means a very different piece of audio at
+> a different prior, so the two settings only make sense quoted together.
 
 ---
 

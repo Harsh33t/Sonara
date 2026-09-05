@@ -22,8 +22,11 @@ export const SignalOverviewGrid: React.FC<SignalOverviewGridProps> = ({
   className = '',
 }) => {
   const currentRisk = lastChunk?.smoothed ?? null;
-  const isSpoofHigh = (currentRisk ?? 0) >= 0.7;
-  const isSpoofElevated = (currentRisk ?? 0) >= 0.5 && (currentRisk ?? 0) < 0.7;
+  // These must track kavach.serving.engine.BANDS (0.70 elevated, 0.90 verify). They read
+  // 0.5/0.7 here while RiskTrajectoryChart already read 0.7/0.9, so the same call could
+  // be amber on the chart and red on the cards beside it.
+  const isSpoofHigh = (currentRisk ?? 0) >= 0.9;
+  const isSpoofElevated = (currentRisk ?? 0) >= 0.7 && (currentRisk ?? 0) < 0.9;
 
   const semanticLevel = semanticData?.level || 'none';
   const isSemanticHigh = semanticLevel === 'high';

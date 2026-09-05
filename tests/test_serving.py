@@ -33,9 +33,18 @@ class StubModel(torch.nn.Module):
 
 
 class StubCalibrator:
-    """Maps a logit to P(bonafide) with a plain sigmoid; risk is its complement."""
+    """Maps a logit to P(bonafide) with a plain sigmoid; risk is its complement.
 
-    def predict_proba(self, frame: pd.DataFrame) -> np.ndarray:
+    `prior` is accepted and ignored on purpose. The real `ScoreFusion` shifts its output
+    by the log-odds gap between its fitted base rate and the deployment one; this stub
+    has no fitted base rate, so there is no gap to apply and the identity is the honest
+    answer. That keeps the arithmetic in these tests readable - a logit of -4 is risk
+    0.982 here and nowhere else - so what they pin is the engine's chunking, aggregation
+    and banding rather than the calibrator's algebra. The prior wiring itself is pinned
+    separately in test_the_deployment_prior_reaches_the_calibrator.
+    """
+
+    def predict_proba(self, frame: pd.DataFrame, prior: float | None = None) -> np.ndarray:
         return 1.0 / (1.0 + np.exp(-frame["artifact"].to_numpy()))
 
 
@@ -125,13 +134,57 @@ def test_sustained_high_risk_earns_elevated():
 
 def test_a_band_sticks_once_the_evidence_has_happened():
     """A fraudster who says one incriminating sentence then chats benignly must not walk.
-    An EMA is recency-weighted, so reading the current value would let exactly that pass."""
+    An EMA is recency-weighted, so reading the current value would let exactly that pass.
+
+    The verdict is what must not walk, and the verdict is `summary().band`, which reads
+    the peak. The live per-chunk band is a different question - what should the operator
+    see *now* - and it is allowed to recover; that is pinned in the test below.
+    """
+    s = session([-4.0] * 6 + [6.0] * 30)
+    s.push(speech(24))
+    assert s.summary().band != "NO ACTION", "the earned verdict must survive a benign tail"
+    assert s.summary().final < 0.5, "the current value should indeed have fallen"
+    assert s.summary().peak > 0.7
+
+
+def test_the_live_band_recovers_but_only_on_sustained_evidence():
+    """The mirror of the test above, and the reason it had to be split in two.
+
+    A high-water mark that could never fall meant one clipped microphone marked a genuine
+    caller ELEVATED until they hung up. Escalation stays immediate; the way back down
+    costs DE_ESCALATE_UPDATES consecutive updates clear of the floor by DE_ESCALATE_MARGIN.
+    """
     s = session([-4.0] * 6 + [6.0] * 30)
     s.push(speech(24))
     bands = [r.band for r in s.history]
-    assert "NO ACTION" != bands[-1], "the earned band must survive a benign tail"
-    assert s.summary().final < 0.5, "the current value should indeed have fallen"
-    assert s.summary().peak > 0.7
+    assert "NO ACTION" not in bands[:8], "escalation must be immediate"
+    assert bands[-1] == "NO ACTION", "a long benign tail must clear the live band"
+
+    # Too short a calm patch must not clear it: three quiet windows, then alarming again.
+    brief = session([-4.0] * 6 + [6.0] * 3 + [-4.0] * 10)
+    brief.push(speech(16))
+    assert all(b != "NO ACTION" for b in brief.history[6:]), "a brief lull must not clear it"
+
+
+def test_the_deployment_prior_reaches_the_calibrator():
+    """The serving path must pass its prior through; for years it silently did not."""
+    seen: list[float | None] = []
+
+    class RecordingCalibrator(StubCalibrator):
+        def predict_proba(self, frame, prior=None):
+            seen.append(prior)
+            return super().predict_proba(frame, prior)
+
+    s = StreamingSession(
+        StubModel([0.0] * 10),
+        extractor,
+        RecordingCalibrator(),
+        sample_rate=TARGET_SR,
+        use_vad=False,
+        bonafide_prior=0.9,
+    )
+    s.push(speech(8))
+    assert seen and all(p == 0.9 for p in seen), f"prior did not reach the calibrator: {seen}"
 
 
 def test_peak_is_monotonic():
