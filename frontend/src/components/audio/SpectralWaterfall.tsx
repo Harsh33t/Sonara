@@ -151,7 +151,7 @@ export const SpectralWaterfall: React.FC<SpectralWaterfallProps> = ({
   }, [isActive, score, height]);
 
   return (
-    <div className={`w-full overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] relative select-none ${className}`}>
+    <div className={`w-full overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[#08090C] relative select-none shadow-inner ${className}`}>
       <canvas ref={canvasRef} style={{ width: '100%', height }} className="block" />
     </div>
   );

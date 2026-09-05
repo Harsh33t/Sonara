@@ -26,14 +26,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [healthError, setHealthError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Theme state: defaults to light, reads from localStorage
+  // Theme state: defaults to dark (OLED black), reads from localStorage
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('kavach-theme');
       if (saved === 'dark' || saved === 'light') return saved;
-      return 'light';
+      return 'dark';
     } catch {
-      return 'light';
+      return 'dark';
     }
   });
 

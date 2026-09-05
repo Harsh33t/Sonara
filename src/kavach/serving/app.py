@@ -44,7 +44,9 @@ from kavach.semantic.analyse import combine as combine_semantics
 from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import StreamingSession
 from kavach.serving.store import CallStore
-from kavach.utils.paths import models_dir, project_root
+from kavach.utils.paths import load_dotenv, models_dir, project_root
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +64,8 @@ STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": No
 # +5.5. A term worth a twentieth of the decision whose direction is not stable across
 # fits is fitting noise, and it made ECE slightly worse. Serving the simpler calibrator is
 # the measured choice, not a fallback.
-DEFAULT_CHECKPOINT = "models_store/modern_phone/best.pt"
-DEFAULT_CALIBRATOR = "chunk_fused_telephony"
+DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
+DEFAULT_CALIBRATOR = "chunk_clean"
 
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
@@ -98,10 +100,19 @@ def _load() -> None:
     checkpoint = Path(os.environ.get("KAVACH_CHECKPOINT", DEFAULT_CHECKPOINT))
     if not checkpoint.is_absolute():
         checkpoint = project_root() / checkpoint
+    if not checkpoint.exists():
+        fallback = project_root() / "models_store" / "codec_augmented" / "best.pt"
+        if fallback.exists():
+            checkpoint = fallback
+
     name = os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
     calibrator_path = models_dir() / "calibrators" / f"{name}.joblib"
     if not calibrator_path.exists():
-        calibrator_path = models_dir() / "calibrators" / "chunk_codec_unseen.joblib"
+        for fallback_name in ("chunk_clean", "chunk_codec_unseen", "chunk_fused_telephony"):
+            candidate = models_dir() / "calibrators" / f"{fallback_name}.joblib"
+            if candidate.exists():
+                calibrator_path = candidate
+                break
 
     try:
         if not checkpoint.exists():
@@ -239,6 +250,12 @@ def settings_page() -> FileResponse | JSONResponse:
 @app.get("/app", response_model=None)
 def app_page() -> FileResponse | JSONResponse:
     """Direct link to the SPA shell."""
+    return _spa_response()
+
+
+@app.get("/call", response_model=None)
+def call_page() -> FileResponse | JSONResponse:
+    """Direct link to the WebRTC Call demo in the SPA."""
     return _spa_response()
 
 
