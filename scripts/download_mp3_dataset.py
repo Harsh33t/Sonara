@@ -20,11 +20,9 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import os
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import numpy as np
@@ -82,7 +80,7 @@ def _convert_worker(task: tuple) -> dict | None:
             return None
         try:
             encode_to_mp3(src_file, mp3_path, bitrate=bitrate)
-        except Exception:
+        except Exception:  # noqa: BLE001 - ffmpeg fails many ways; skip the clip
             return None
 
     return {
@@ -155,7 +153,7 @@ def download_in_the_wild_subset(
                     local_dir=str(raw_dir),
                 )
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - network or auth; an absent corpus is a state
             print(f"Note: In-The-Wild download skipped or unavailable: {e}", flush=True)
             return []
 
@@ -205,7 +203,11 @@ def download_in_the_wild_subset(
             try:
                 info = sf.info(str(mp3_path))
                 dur = round(float(info.duration), 4)
-            except Exception:
+            except Exception:  # noqa: BLE001 - unreadable file; see the estimate below
+                # [ESTIMATED] a placeholder duration, not a measurement. Rows carrying
+                # it are the ones soundfile could not open, so the manifest states a
+                # length nothing verified. Anything selecting crops by duration should
+                # treat these rows as suspect.
                 dur = 3.5
 
             rows.append(

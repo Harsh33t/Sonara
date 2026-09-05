@@ -84,6 +84,8 @@ export const LiveProtectionPage: React.FC = () => {
     };
   }, []);
 
+  // Call sites pass `notify` explicitly or not at all; never hand this straight to an
+  // onClick, or React supplies the MouseEvent as `notify` and the type check fails.
   const handleResetSession = useCallback((notify = true) => {
     streamClientRef.current?.stop();
     setIsMicActive(false);
@@ -337,7 +339,7 @@ export const LiveProtectionPage: React.FC = () => {
                     variant="secondary"
                     size="md"
                     icon={<RotateCcw className="w-4 h-4" />}
-                    onClick={handleResetSession}
+                    onClick={() => handleResetSession()}
                   >
                     Reset session
                   </GlassButton>
