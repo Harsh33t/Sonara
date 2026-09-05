@@ -3,8 +3,29 @@ import { api } from '../../lib/api';
 import { GlassButton } from '../buttons/GlassButton';
 import { SignalBadge } from '../feedback/SignalBadge';
 import { SemanticResponse } from '../../types/sonara';
-import { FileText, Search, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { FileText, Search, AlertCircle, CheckCircle2, ShieldAlert, BookOpen } from 'lucide-react';
 import { useApp } from '../../app/providers';
+
+/**
+ * Pressure axes in an operator's words, mirroring AXIS_DESCRIPTIONS on the backend.
+ * Kept here rather than rendering the raw key, because "avoid_verification" is a field
+ * name and "discourages checking or calling back" is what actually happened on the call.
+ */
+const AXIS_LABELS: Record<string, string> = {
+  payment: 'Money or account details requested',
+  urgency: 'Immediate action pressed',
+  secrecy: 'Asked not to tell anyone',
+  credentials: 'Code, PIN or password requested',
+  authority: 'Claims to be a bank or official body',
+  distress: 'Describes an emergency',
+  avoid_verification: 'Discourages checking or calling back',
+  threat: 'Threatens loss of account, money or liberty',
+  isolation: 'Keeps caller on the line, away from others',
+  remote_access: 'Asks to install software or open a link',
+  verification_pretext: 'Framed as a verification step',
+  urgency_local: 'Deadline measured in minutes',
+  payment_mech: 'Directs a specific payment mechanism',
+};
 
 export interface SemanticAnalysisCardProps {
   onAnalysisResult?: (result: SemanticResponse) => void;
@@ -54,7 +75,7 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
               Request Intent &amp; Social Engineering
             </h3>
             <p className="text-xs text-[var(--text-muted)]">
-              Detects urgency, secrecy, coercive authority, and wire payment requests.
+              Urgency, secrecy, coercive authority, payment requests, and Indian scam-script patterns.
             </p>
           </div>
         </div>
@@ -115,6 +136,62 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
               </div>
             </div>
           </div>
+
+          {/* India-specific scam-script intelligence. Request risk only - the voice is
+              scored separately by S1 and this panel never speaks to it. */}
+          {result.scam_patterns && result.scam_patterns.level !== 'none' && (
+            <div className="rounded-xl border border-[var(--badge-amber-border)] bg-[var(--badge-amber-bg)]/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Scam-pattern intelligence
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Request risk · {result.scam_patterns.level}
+                </span>
+              </div>
+
+              <div className="text-sm font-semibold text-[var(--text-primary)]">
+                {result.scam_patterns.pattern_label}
+              </div>
+
+              {result.scam_patterns.awareness_context && (
+                <p className="flex items-start gap-2 text-xs text-[var(--text-secondary)] leading-relaxed">
+                  <BookOpen className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  Held down: this reads as discussing or warning about these scams rather than
+                  running one.
+                </p>
+              )}
+
+              {result.scam_patterns.matches[0]?.corroborating_axes?.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Why flagged
+                  </span>
+                  <ul className="space-y-1">
+                    {result.scam_patterns.matches[0].corroborating_axes.slice(0, 5).map((axis) => (
+                      <li key={axis} className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+                        <span className="mt-1.5 w-1 h-1 rounded-full bg-[var(--signal-amber)] shrink-0" />
+                        {AXIS_LABELS[axis] ?? axis.replace(/_/g, ' ')}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {result.scam_patterns.matches.length > 1 && (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  More than one playbook at once:{' '}
+                  {result.scam_patterns.matches.slice(1, 3).map((m) => m.label).join(', ')}.
+                </p>
+              )}
+
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed pt-1 border-t border-[var(--border-hairline)]">
+                Describes the caller&apos;s request. Voice authenticity is a separate signal and is
+                not affected by anything on this panel.
+              </p>
+            </div>
+          )}
 
           {/* Evidence Spans */}
           {result.patterns?.markers && result.patterns.markers.length > 0 && (
