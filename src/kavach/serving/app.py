@@ -31,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -151,6 +152,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Kavach", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 _DOCS = project_root() / "docs"
 _FRONTEND_DIST = project_root() / "frontend" / "dist"
