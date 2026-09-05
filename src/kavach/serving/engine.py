@@ -89,6 +89,7 @@ class StreamingSession:
         threshold: float = DEFAULT_THRESHOLD,
         dwell: int = DEFAULT_DWELL,
         use_vad: bool = True,
+        warmup_emit: bool = False,
     ):
         if model is None or calibrator is None:
             raise ValueError("a session needs both a checkpoint and a fitted calibrator")
@@ -104,7 +105,7 @@ class StreamingSession:
         self.dwell = dwell
 
         self.chunker = StreamChunker(
-            sample_rate, window_s, hop_s, warmup_emit=True, min_warmup_s=1.0
+            sample_rate, window_s, hop_s, warmup_emit=warmup_emit, min_warmup_s=1.0
         )
         self.aggregator = EmaRiskAggregator(
             half_life_s=half_life_s, threshold=threshold, dwell_updates=dwell

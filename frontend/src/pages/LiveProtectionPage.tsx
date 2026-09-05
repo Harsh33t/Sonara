@@ -84,7 +84,7 @@ export const LiveProtectionPage: React.FC = () => {
     };
   }, []);
 
-  const handleResetSession = useCallback(() => {
+  const handleResetSession = useCallback((notify = true) => {
     streamClientRef.current?.stop();
     setIsMicActive(false);
     setHistory([]);
@@ -93,8 +93,10 @@ export const LiveProtectionPage: React.FC = () => {
     setSemanticData(null);
     setCallElapsedSeconds(0);
     setSourceLabel('Live Session');
-    sound.playHapticTick();
-    showToast('Session reset. Ready for new audio.', 'info');
+    if (notify) {
+      sound.playHapticTick();
+      showToast('Session reset. Ready for new audio.', 'info');
+    }
   }, [showToast]);
 
   // Microphone toggle handler
@@ -112,7 +114,7 @@ export const LiveProtectionPage: React.FC = () => {
       return;
     }
 
-    handleResetSession();
+    handleResetSession(false);
     setSourceLabel('Live Microphone Stream');
 
     const client = new AudioStreamClient({
@@ -157,7 +159,7 @@ export const LiveProtectionPage: React.FC = () => {
       return;
     }
 
-    handleResetSession();
+    handleResetSession(false);
     setIsUploading(true);
     setSourceLabel(`File: ${file.name}`);
     showToast(`Uploading ${file.name} for analysis...`, 'info');

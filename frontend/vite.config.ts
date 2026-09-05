@@ -28,10 +28,12 @@ export default defineConfig({
       '/stream': {
         target: 'ws://127.0.0.1:8100',
         ws: true,
+        changeOrigin: true,
       },
       '/rtc': {
         target: 'ws://127.0.0.1:8100',
         ws: true,
+        changeOrigin: true,
       },
       '/calls': {
         target: 'http://127.0.0.1:8100',

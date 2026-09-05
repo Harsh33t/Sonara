@@ -86,16 +86,13 @@ export const DecisionActionsBar: React.FC<DecisionActionsBarProps> = ({
           Verify via trusted channel
         </GlassButton>
 
-        <div className="sm:ml-auto">
-          <GlassButton
-            variant="secondary"
-            size="sm"
-            icon={<CheckCircle2 className="w-3.5 h-3.5 text-[var(--signal-green)]" />}
-            onClick={handleMarkReviewed}
-          >
-            Mark reviewed
-          </GlassButton>
-        </div>
+        <GlassButton
+          variant="secondary"
+          icon={<CheckCircle2 className="w-4 h-4 text-[var(--signal-green)]" />}
+          onClick={handleMarkReviewed}
+        >
+          Mark reviewed
+        </GlassButton>
       </div>
     </div>
   );

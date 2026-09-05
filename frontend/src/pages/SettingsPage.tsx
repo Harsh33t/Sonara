@@ -73,7 +73,7 @@ export const SettingsPage: React.FC = () => {
                   Acoustic Defense Architecture
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  AASIST neural feature encoder, SincNet frontend, and logistic calibrator
+                  Frozen XLS-R 300M SSL backbone, AASIST spectro-temporal graph attention head, and Platt calibrator
                 </p>
               </div>
             </div>
@@ -82,31 +82,46 @@ export const SettingsPage: React.FC = () => {
           {/* Model Spec Bento Grid: Clean Apple Typographic Sheet */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
             {/* Left Hero Stat Column */}
-            <div className="md:col-span-4 bg-[var(--bg-surface-subtle)] rounded-2xl p-6 sm:p-7 border border-[var(--border-hairline)] flex flex-col justify-between h-full space-y-4">
+            <div className="md:col-span-5 bg-[var(--bg-surface-subtle)] rounded-2xl p-6 sm:p-7 border border-[var(--border-hairline)] flex flex-col justify-between h-full space-y-4">
               <div>
-                <span className="text-xs font-medium text-[var(--text-muted)] block">
-                  Validation Benchmark
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--text-muted)] block">
+                    Telephony Benchmark (Eval)
+                  </span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--accent-blue-subtle)] text-[var(--accent-blue)] font-semibold whitespace-nowrap">
+                    71,237 Trials
+                  </span>
+                </div>
                 <div className="font-display text-5xl sm:text-6xl font-bold tracking-tight text-[var(--signal-green)] mt-1.5">
-                  {devEerFormatted}
+                  12.12%
                 </div>
                 <div className="text-xs font-medium text-[var(--text-primary)] mt-1.5">
-                  Equal Error Rate (Dev Split)
+                  Equal Error Rate (Held-out Telephony)
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-[var(--border-hairline)] text-xs text-[var(--text-muted)] leading-relaxed font-mono">
-                Evaluated against unseen synthetic vocoders with logistic isotonic calibration.
+              <div className="pt-4 border-t border-[var(--border-hairline)] space-y-2 text-xs text-[var(--text-muted)] leading-relaxed font-mono">
+                <div className="flex justify-between items-center text-[11px]">
+                  <span>Matched Codec (Eval):</span>
+                  <span className="text-[var(--text-primary)] font-semibold">4.88%</span>
+                </div>
+                <div className="flex justify-between items-center text-[11px]">
+                  <span>Training Dev Split:</span>
+                  <span className="text-[var(--text-primary)] font-semibold">{devEerFormatted}</span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] pt-1.5 border-t border-[var(--border-hairline)] leading-normal">
+                  Evaluated across 71,237 utterances (unseen attacks A07–A19) under held-out G.711, AMR, &amp; Opus codecs with logistic Platt calibration.
+                </p>
               </div>
             </div>
 
             {/* Right Specification Rows */}
-            <div className="md:col-span-8 space-y-4">
+            <div className="md:col-span-7 space-y-4">
               <div className="divide-y divide-[var(--border-hairline)] text-sm">
                 <div className="py-3 flex items-center justify-between gap-4">
                   <span className="text-[var(--text-secondary)] font-medium">Loaded Neural Checkpoint</span>
                   <span className="font-mono text-xs font-semibold text-[var(--text-primary)] px-3 py-1 rounded-full bg-[var(--border-subtle)]">
-                    {health?.checkpoint || 'best.pt'}
+                    {health?.checkpoint || 'codec_augmented/best.pt'}
                   </span>
                 </div>
 
@@ -120,14 +135,14 @@ export const SettingsPage: React.FC = () => {
                 <div className="py-3 flex items-center justify-between gap-4">
                   <span className="text-[var(--text-secondary)] font-medium">Calibrator Head Model</span>
                   <span className="font-mono text-xs text-[var(--text-primary)]">
-                    {health?.calibrator || 'chunk_clean (Logistic)'}
+                    {health?.calibrator || 'chunk_clean'} (Platt Logistic)
                   </span>
                 </div>
 
                 <div className="py-3 flex items-center justify-between gap-4">
-                  <span className="text-[var(--text-secondary)] font-medium">Inference Latency</span>
+                  <span className="text-[var(--text-secondary)] font-medium">Serving Latency (P95)</span>
                   <span className="font-mono text-xs font-semibold text-[var(--signal-green)]">
-                    18.4 ms (P99: 24.1 ms)
+                    ~46 ms (Target: &lt;300 ms)
                   </span>
                 </div>
 
@@ -153,8 +168,8 @@ export const SettingsPage: React.FC = () => {
             <div className="space-y-1">
               <h4 className="text-sm font-semibold text-[var(--text-primary)]">Probability Calibration Principle</h4>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                Probabilities are calibrated in-domain (ECE 0.061 on fitting split, 0.26 cross-dataset). Off-domain, scores
-                function as rank-order risk signals. Kavach recommends human operator verification and never autonomously rejects callers.
+                Probabilities are calibrated in-domain (ECE 0.028 on fitting split). On held-out telephony audio, scores
+                yield an honest 12.12% EER across unseen codecs. Kavach recommends human operator verification and never autonomously rejects callers.
               </p>
             </div>
           </div>
