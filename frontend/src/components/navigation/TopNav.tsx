@@ -28,6 +28,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
 
   const navLinks = [
     { to: '/live', label: 'Live Protection' },
+    { to: '/call', label: 'Call Defense' },
     { to: '/history', label: 'Call History' },
     { to: '/settings', label: 'Settings' },
   ];

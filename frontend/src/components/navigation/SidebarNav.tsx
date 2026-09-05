@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Shield, History, Settings, Lock } from 'lucide-react';
+import { Shield, PhoneCall, History, Settings, Lock } from 'lucide-react';
 import { useApp } from '../../app/providers';
 
 interface SidebarNavProps {
@@ -17,6 +17,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({ onNavClick }) => {
       label: 'Live Protection',
       description: 'Active call analysis & stream',
       icon: Shield,
+    },
+    {
+      to: '/call',
+      label: 'Live Call Defense',
+      description: 'WebRTC call & QR pairing',
+      icon: PhoneCall,
     },
     {
       to: '/history',

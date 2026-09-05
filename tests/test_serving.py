@@ -165,3 +165,95 @@ def test_flush_scores_the_trailing_remainder():
     tail = s.flush()
     assert tail is not None
     assert s.summary().windows == before + 1
+
+
+# -- warmup chunks must not reach the verdict ------------------------------------------
+
+
+def test_warmup_chunks_do_not_move_the_verdict():
+    """A warmup window is mostly zero padding, and padding reads as bonafide.
+
+    `warmup_emit` exists so the operator's graph moves from the first second rather than
+    staying blank for four. But the chunk it emits is real audio padded out to a full
+    window, so the model is shown one second of speech and three of digital silence.
+    Letting that into the aggregator cost a cloned call 0.859 -> 0.709 and one XTTS clip
+    0.806 -> 0.272 when measured at the browser's sample rate, while genuine audio did not
+    move at all - the entire effect was missed attacks. Same audio, same scripted logits,
+    warmup on and off: the verdict must be identical.
+    """
+    high = [6.0] * 40  # spoof-side logits, well above the band floors
+    with_warmup = session(list(high), window_s=4.0, hop_s=0.5, dwell=2, warmup_emit=True)
+    without = session(list(high), window_s=4.0, hop_s=0.5, dwell=2, warmup_emit=False)
+    audio = speech(8.0)
+    for s in (with_warmup, without):
+        s.push(audio)
+        s.flush()
+    assert with_warmup.summary().peak == pytest.approx(without.summary().peak)
+    assert with_warmup.summary().band == without.summary().band
+
+
+def test_warmup_chunks_are_still_reported():
+    """Excluded from the verdict, not from the stream - the graph still has to move."""
+    warm = session([6.0] * 40, window_s=4.0, hop_s=0.5, warmup_emit=True)
+    cold = session([6.0] * 40, window_s=4.0, hop_s=0.5, warmup_emit=False)
+    audio = speech(3.0)  # shorter than one window, so only warmup can emit anything
+    warm_results, cold_results = warm.push(audio), cold.push(audio)
+    assert len(warm_results) > len(cold_results) == 0
+
+
+def test_the_final_flush_still_counts():
+    """Only warmup is excluded. The flush is padded too, but that padding stands for
+    audio that will never arrive, which makes it the last honest look at the call."""
+    s = session([6.0] * 10, window_s=4.0, hop_s=0.5, dwell=1, warmup_emit=True)
+    s.push(speech(4.5))
+    before = s.aggregator.updates
+    s.flush()
+    assert s.aggregator.updates > before
+
+
+# -- the served checkpoint must be the one that was actually measured best ---------------
+
+
+def test_serving_defaults_name_the_best_measured_model():
+    """Two people trained models in parallel; the losing one merges without a conflict.
+
+    `app.py` holds DEFAULT_CHECKPOINT and DEFAULT_CALIBRATOR as plain strings, and at least
+    one branch sets them to a different pair. Git resolves that silently - same file, no
+    overlapping edit, no conflict marker - so `main` can end up serving a different model
+    than the one the evaluation chose, with nothing to notice it.
+
+    Measured on In-the-Wild, 31,779 clips, a corpus none of these trained on:
+
+        codec_wideband            15.44%  [15.01-15.82]   <- served
+        codec_narrowband_control  24.32%  [23.85-24.79]
+        codec_augmented           25.44%  [24.91-25.84]
+        codec_all                 27.27%  [26.76-27.70]
+        modern_phone              29.79%  [29.29-30.24]
+
+    modern_phone has the *best* in-domain dev EER of all of them, 0.202% against
+    codec_wideband's 0.4853%, and the worst cross-dataset EER. Dev EER ranked these models
+    close to backwards, so it must not be the thing anyone selects on.
+
+    If a better model is measured, change this test in the same commit that changes the
+    default - deliberately, with a number behind it.
+    """
+    from kavach.serving.app import DEFAULT_CALIBRATOR, DEFAULT_CHECKPOINT
+
+    assert DEFAULT_CHECKPOINT == "models_store/codec_wideband/best.pt", (
+        f"serving {DEFAULT_CHECKPOINT}, but codec_wideband measured 15.44% on In-the-Wild "
+        "and is the only arm inside CLAUDE.md's 12-25% band"
+    )
+    assert DEFAULT_CALIBRATOR == "chunk_clean_wideband", (
+        f"serving calibrator {DEFAULT_CALIBRATOR}, which was not fitted for this "
+        "checkpoint - a mismatched calibrator gives a mis-scaled probability"
+    )
+
+
+def test_the_served_checkpoint_is_in_the_repo():
+    """A default naming a file only one machine has starts every clone in an error state."""
+    from kavach.serving.app import DEFAULT_CHECKPOINT
+    from kavach.utils.paths import project_root
+
+    assert (project_root() / DEFAULT_CHECKPOINT).exists(), (
+        f"{DEFAULT_CHECKPOINT} is not present; it must be committed, not left on one laptop"
+    )

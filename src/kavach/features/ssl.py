@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 from kavach.audio.io import TARGET_SR
+from kavach.utils.paths import resolve_device
 
 DEFAULT_MODEL = "facebook/wav2vec2-xls-r-300m"
 FALLBACK_MODEL = "facebook/wav2vec2-base"  # VRAM escape hatch, 768-dim
@@ -27,11 +28,19 @@ FALLBACK_MODEL = "facebook/wav2vec2-base"  # VRAM escape hatch, 768-dim
 class SslConfig:
     model_name: str = DEFAULT_MODEL
     layer: int | None = None  # None = last hidden state
-    device: str = "cuda"
-    dtype: str = "float16"
+    device: str = "auto"  # resolved by resolve_device: cuda, then mps, then cpu
+    # "auto" means float16 on CUDA and float32 everywhere else. Half precision is the
+    # VRAM strategy this project is built around and it belongs on the 4070, but CPU
+    # float16 matmul is emulated rather than native - a four-second clip that scores in
+    # under a second at float32 takes minutes at float16, which reads as a hang rather
+    # than as slowness. MPS gets float32 too: it supports half, but correctness on an
+    # untested backend matters more here than the memory a 300M frozen model saves.
+    dtype: str = "auto"
     normalize: bool = True  # XLS-R was pretrained on zero-mean unit-variance input
 
-    def torch_dtype(self) -> torch.dtype:
+    def torch_dtype(self, device: str | None = None) -> torch.dtype:
+        if self.dtype == "auto":
+            return torch.float16 if (device or "").startswith("cuda") else torch.float32
         return {"float16": torch.float16, "float32": torch.float32, "bfloat16": torch.bfloat16}[
             self.dtype
         ]
@@ -44,12 +53,11 @@ class FrozenSslExtractor:
         from transformers import AutoConfig, AutoModel
 
         self.config = config or SslConfig()
-        device = self.config.device
-        if device.startswith("cuda") and not torch.cuda.is_available():
-            raise RuntimeError("CUDA requested but unavailable - run scripts/doctor.py")
-
-        self.device = torch.device(device)
-        self.dtype = self.config.torch_dtype()
+        # Resolved rather than asserted. Refusing to run without CUDA made every
+        # checkpoint in this repo unloadable on a machine without an NVIDIA card, which
+        # is a training constraint leaking into inference for no reason.
+        self.device = torch.device(resolve_device(self.config.device))
+        self.dtype = self.config.torch_dtype(self.device.type)
 
         model = AutoModel.from_pretrained(self.config.model_name)
         model.eval()

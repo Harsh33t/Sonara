@@ -28,6 +28,11 @@ class AudioChunk:
     start_sample: int
     sample_rate: int
     is_partial: bool = False
+    # A warmup chunk is emitted *before* a full window exists, so its padding stands in
+    # for audio that has not arrived yet. The final flush chunk is padded too, but there
+    # the padding stands in for audio that will never arrive - that is the last honest
+    # look at the call, so the two are not interchangeable and get separate flags.
+    is_warmup: bool = False
 
     @property
     def start_s(self) -> float:
@@ -54,6 +59,8 @@ class StreamChunker:
         window_s: float = DEFAULT_WINDOW_S,
         hop_s: float = DEFAULT_HOP_S,
         capacity_windows: int = 8,
+        warmup_emit: bool = False,
+        min_warmup_s: float = 1.0,
     ):
         if hop_s <= 0 or window_s <= 0:
             raise ValueError("window_s and hop_s must be positive")
@@ -63,6 +70,9 @@ class StreamChunker:
         self.sample_rate = sample_rate
         self.window = round(window_s * sample_rate)
         self.hop = round(hop_s * sample_rate)
+        self.warmup_emit = warmup_emit
+        self.min_warmup_s = min_warmup_s
+        self._last_warmup_count = 0
         self._capacity = max(self.window * capacity_windows, self.window * 2)
         self._buf = np.zeros(self._capacity, dtype=np.float32)
         self._head = 0  # ring index of the oldest retained sample
@@ -90,6 +100,7 @@ class StreamChunker:
     def reset(self) -> None:
         self._buf[:] = 0.0
         self._head = self._count = self._consumed = self._emitted = self._total_pushed = 0
+        self._last_warmup_count = 0
 
     def push(self, samples: np.ndarray) -> list[AudioChunk]:
         """Append PCM and return every window that became complete as a result.
@@ -163,12 +174,32 @@ class StreamChunker:
 
     def _drain(self) -> list[AudioChunk]:
         out: list[AudioChunk] = []
+
+        # Progressive warmup: emit early padded chunks so UI graphs update in real-time from second 1
+        if self.warmup_emit and self._count < self.window:
+            min_samples = int(self.min_warmup_s * self.sample_rate)
+            if self._count >= min_samples and (self._count - self._last_warmup_count) >= self.hop:
+                tail = self._peek(self._count)
+                padded = np.pad(tail, (0, self.window - tail.size))
+                chunk = AudioChunk(
+                    samples=padded,
+                    index=self._emitted,
+                    start_sample=self._consumed,
+                    sample_rate=self.sample_rate,
+                    is_partial=True,
+                    is_warmup=True,
+                )
+                out.append(chunk)
+                self._emitted += 1
+                self._last_warmup_count = self._count
+
         while self._count >= self.window:
             chunk = AudioChunk(
                 samples=self._peek(self.window),
                 index=self._emitted,
                 start_sample=self._consumed,
                 sample_rate=self.sample_rate,
+                is_partial=False,
             )
             out.append(chunk)
             self._emitted += 1

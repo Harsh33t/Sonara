@@ -70,3 +70,38 @@ def load_dotenv(path: Path | None = None) -> dict[str, str]:
         loaded[key] = value
         os.environ.setdefault(key, value)
     return loaded
+
+
+def resolve_device(requested: str | None = None) -> str:
+    """The best device actually present, so the same code runs on the 4070 and on a Mac.
+
+    Training happens on CUDA and every default in this repo said so literally, which meant
+    a checkpoint could not even be *loaded* on a machine without an NVIDIA card:
+    `torch.load(map_location="cuda")` raises before anything else gets a chance. The head
+    is 430k parameters and the frozen front-end runs fine on CPU, so there is no reason
+    inference should require the training hardware.
+
+    Order is cuda, then Apple's mps, then cpu. `KAVACH_DEVICE` overrides, and an explicit
+    argument overrides that - asking for something unavailable is answered with the best
+    present device rather than an exception, because a slower answer beats no answer.
+    """
+    import os
+
+    import torch
+
+    # "auto" is the *absence* of a request, not a request. Treating it as one meant a
+    # dataclass whose field defaults to "auto" silently outranked KAVACH_DEVICE.
+    asked = requested if requested and requested.lower() != "auto" else None
+    choice = (asked or os.environ.get("KAVACH_DEVICE") or "auto").lower()
+    if choice != "auto":
+        if choice.startswith("cuda") and torch.cuda.is_available():
+            return choice
+        if choice == "mps" and torch.backends.mps.is_available():
+            return choice
+        if choice == "cpu":
+            return "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"

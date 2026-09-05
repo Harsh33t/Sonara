@@ -13,6 +13,7 @@
 > figure inside CLAUDE.md's 12-25% band. Time-to-detection at 90% on telephony is 6.42 s
 > and **only 1.0% of cloned calls ever get there**. Serving latency p95 ~46 ms against a
 > 300 ms target, capacity roughly 8-20 concurrent calls per GPU.
+> *(Note: This checkpoint was trained pre-handset-EQ augmentation; a fresh rerun today uses the updated augmentation pool as documented below).*
 
 ## PICK THIS UP FIRST — the call demo false-positives on real speech
 
@@ -60,6 +61,243 @@ Two ways forward. **Option 1 is now done; option 2 is wired up and waiting on a 
 Either way **it belongs in the eval report**, because it is a good finding rather than an
 embarrassment: a live-call demo was built, it false-positived on the codec live calls
 actually use, the failing regime was isolated, and the reason was understood.
+
+### Head to head: every model that exists, on the same 31,779 clips
+
+Two people trained in parallel. `modern_phone` is Harsheet's, trained on his machine to 60
+epochs (best at 40) and published to HuggingFace `Harsh33t/Sunniva-kavach` rather than
+committed; it was pulled from there and evaluated here on identical data.
+
+| model | In-the-Wild EER | 95% CI | dev EER |
+|---|---|---|---|
+| **codec_wideband** | **15.44%** | [15.01-15.82] | 0.4853% |
+| codec_narrowband_control | 24.32% | [23.85-24.79] | 0.3019% |
+| codec_augmented | 25.44% | [24.91-25.84] | 0.3297% |
+| codec_all | 27.27% | [26.76-27.70] | 0.8150% |
+| modern_phone (Harsheet) | 29.79% | [29.29-30.24] | **0.2020%** |
+
+**Read that last column against the second.** `modern_phone` has the best in-domain dev EER
+of anything here and the worst cross-dataset EER. `codec_narrowband_control` is second-best
+in-domain and second-worst out of domain. `codec_wideband` is *fourth* in-domain and first
+by nine points where it counts. Dev EER ranked these five almost exactly backwards.
+
+That is not bad luck, it is the expected shape: `modern_phone` ran 60 epochs against
+codec_wideband's 12, and more epochs on one corpus buys in-domain fit at the cost of
+everything else. **Nobody should select a checkpoint on dev EER in this project**, and the
+next person to train something needs to read this before quoting a number.
+
+`tests/test_serving.py` now asserts the serving default is `codec_wideband` +
+`chunk_clean_wideband`, because the alternative merges without a conflict: the defaults are
+plain strings in one file, and a branch setting them elsewhere produces no marker. The test
+is the only thing that will notice.
+
+### The all-codecs arm confirms it is wideband Opus, not codec variety
+
+`codec_all` (preset_family `all`, pool_size 16, adding MP3/AAC/Ogg) finished 40 epochs,
+best dev EER 0.82% at epoch 34. On In-the-Wild it is **the worst of the four**:
+
+| model | EER | 95% CI |
+|---|---|---|
+| **codec_wideband** | **15.44%** | [15.01-15.82] |
+| codec_narrowband_control | 24.32% | [23.85-24.79] |
+| codec_augmented | 25.44% | [24.91-25.84] |
+| codec_all | **27.27%** | [26.76-27.70] |
+
+The failure mode was written into `configs/train_all_codecs.yaml` before the run: its
+16-slot pool draws `opus_wb` once against five times in codec_wideband's 8-slot pool, so if
+the gain came from wideband Opus specifically rather than from codec variety, the dilution
+should give most of it back. It gave back all of it and 1.8 points more than the baseline.
+
+**So the mechanism is settled: wideband Opus is the ingredient, and it needs to be a large
+share of the pool.** Codec variety alone is not the story - adding MP3, AAC and Ogg while
+thinning the Opus share made the model worse than doing nothing. Nobody should read
+"train on more codecs" as the lesson here.
+
+Do not serve `codec_all`. `models_store/codec_all` and `chunk_clean_all.joblib` are kept as
+the record of the experiment.
+
+### Wideband training cuts cross-dataset EER from 25.44% to 15.44%
+
+`configs/train_wideband.yaml`, best dev EER **0.49% at epoch 4**, early stopped at 11.
+Calibrator fitted the same way `chunk_clean` was (validation split, clean condition, 4,000
+utterances, 11,067 windows) and saved as **`chunk_clean_wideband.joblib`** — deliberately
+not the default filename, which would have overwritten the calibrator serving loads.
+In-domain it is better on both counts: chunk EER 0.70% against 1.50%, ECE 0.0104 against
+0.0178.
+
+Both checkpoints driven through `StreamingSession` at 48 kHz in 20 ms buffers after a real
+Opus round trip, which is what the browser does. The old model reproduced its earlier
+socket numbers exactly, so the harness measures the same thing.
+
+| condition | genuine worst | false pos | clone median | clones missed |
+|---|---|---|---|---|
+| clean | 0.309 → 0.312 | 0 → 0 | 0.859 → **0.969** | 4/13 → 4/13 |
+| Opus 32k | 0.404 → **0.202** | 0 → 0 | 0.934 → **0.980** | 3/13 → 4/13 |
+| Opus 16k | **0.749 → 0.574** | **1 → 0** | 0.955 → **0.989** | 1/13 → 3/13 |
+
+**The headline is real: a genuine caller on a starved line no longer trips the advisory.**
+0.749 was above the 0.70 threshold; 0.574 is not. That is the item this file has carried as
+"pick this up first".
+
+**Per clip at Opus 16k, which the medians hide.** Every genuine clip improved, all five,
+average -0.21: avi_01 0.179->0.038, avi_02 0.192->0.009, avi_03 0.749->0.574,
+MAR_F_HAPPY 0.583->0.141, PAN_F_HAPPY 0.176->0.048. The Marathi clip was quietly near the
+threshold too and is now nowhere near it. Among clones four nudged up and the six IndicF5
+stayed pinned at 1.000, but **AVI_CLONE_00 collapsed 0.925 -> 0.265** and AVI_CLONE_03 fell
+0.789 -> 0.635; both are newly missed.
+
+The mechanism is coherent rather than random: the new model has learned that wideband Opus
+artifacts are *normal*, having trained on them, so it is less inclined to call anything
+fake. Genuine audio benefits and borderline clones suffer. At Opus 16k the old model makes
+2 errors (1 false positive, 1 miss) and the new one makes 3 (0 false positives, 3 misses).
+Which side of that trade is wanted is a product decision, not a measurement - though note
+CLAUDE.md's stance that the system recommends verification and never rejects, so a false
+positive costs an innocent caller an extra check while a miss lets a scam run.
+
+**The cost is real too and must be quoted with it.** The new model misses more clones -
+11 of 39 clip-conditions against 8 - and the weakest clone at Opus 16k fell from 0.315 to
+0.115. The distribution is more bimodal: most clones score higher, the already-weak ones
+score lower. On 13 clones a change of 1 to 3 misses is well inside noise on a set this
+small, and it should not be quoted as a measured regression until it is seen on a real
+eval set.
+
+**The control ran, and the credit is not the wideband presets.**
+`codec_narrowband_control` - identical config, narrowband only, best dev EER 0.30% at
+epoch 9 - **also removes the false positive**, reaching 0.615 at Opus 16k. Three-way, all
+three calibrated identically:
+
+| Opus 16k | genuine worst | false pos | clone median | missed |
+|---|---|---|---|---|
+| codec_augmented (old) | 0.749 | **1** | 0.955 | **1/13** |
+| codec_wideband | **0.574** | 0 | **0.989** | 3/13 |
+| codec_narrowband_control | 0.615 | 0 | 0.959 | 2/13 |
+
+Totalled over all three conditions: old 8/39 missed with 1 false positive, wideband
+**11/39** with 0, control **8/39** with 0. The control also has the best clean-condition
+genuine reading (0.116 against 0.312) and the best dev EER.
+
+So the honest split of the 0.749 -> 0.574 improvement is: **0.134 of it from fd37e40's
+handset/AGC/noise-suppression augmentation, 0.041 from the wideband presets**, and the
+wideband part is paid for with three extra clone misses. `train_wideband.yaml` is a mild
+positive on genuine Opus audio and a mild negative on clone recall, not the fix it looked
+like before the control existed.
+
+**That recommendation was wrong, and the proper eval overturned it.** On In-the-Wild -
+31,779 clips, a corpus none of these models trained on, which is the number CLAUDE.md says
+to quote:
+
+| model | EER | 95% CI | min-tDCF |
+|---|---|---|---|
+| codec_augmented (old) | 25.44% | [24.91-25.84] | 0.7166 |
+| codec_narrowband_control | 24.32% | [23.85-24.79] | 0.6621 |
+| **codec_wideband** | **15.44%** | **[15.01-15.82]** | **0.4177** |
+
+The control barely moves. **The wideband model drops ten points and its interval does not
+approach either of the others.** So the augmentation recipe was not the story after all -
+the wideband presets are, and the 18-clip local comparison that suggested otherwise was
+simply too small to see it.
+
+Checked for leakage before believing it, per CLAUDE.md: the corpora share **zero** speakers
+and **zero** paths. It is also mechanistically sensible - In-the-Wild is real-world
+recording (YouTube, podcasts) that has been through consumer and wideband codecs, so a
+model trained on wideband Opus and AMR-WB is closer to that domain than one trained on
+narrowband telephony. 15.44% sits well inside CLAUDE.md's honest 12-25% band, and beats the
+previously documented *fused* four-signal figure of 23.03% using the artifact model alone.
+
+**Recommendation: serve `codec_wideband`** with `chunk_clean_wideband`. It removes the
+false positive, and it generalises far better than anything else here.
+
+**The reversal is the lesson worth keeping.** This conclusion flipped twice in one night:
+the 18-clip live comparison said wideband won, the control arm on those same 18 clips said
+the augmentation recipe won, and 31,779 held-out clips said wideband by ten points. The
+local set is useful for catching a false positive on a specific voice and useless for
+ranking models. The clone-recall cost measured on it - 11 misses against 8 - is 39
+clip-conditions and should not be weighed against a result with non-overlapping confidence
+intervals on a corpus 1,700 times larger.
+
+**Sample size caveat, which applies to all of the above.** Five genuine clips and thirteen
+clones. A difference of one to three misses is inside noise on a set this small, and none
+of these numbers should be quoted as a measured result until the same comparison runs on
+In-the-Wild and the codec_unseen pools. What the small set does establish is that the
+false positive is reproducibly gone in all three retrained arms.
+
+### Every degradation cache in the repo is stale, and one checkpoint is unreproducible
+
+Found while setting up the wideband retrain, 2026-09-04. `fd37e40` added random handset-EQ,
+AGC and noise-suppression draws to `sample_config`. Those draws are part of every
+`DegradationConfig`, so they changed the composition **and** the fingerprint of every pool
+built after that commit.
+
+| cache | marker | what the code produces now |
+|---|---|---|
+| `data/cache/degraded` | `5a3a9367d1ad85ca` | `3b3f2d4a5ec75a73` |
+| `degraded_eval_seed20260827` | `0de98d7218410efa` | `f35d85903bc6a3b2` |
+| `degraded_eval_seed4242` | `e53ebcc1a5110fc8` | `7b708f27ef746c17` |
+
+`verify_cache_pool` treats a mismatch as a hard error, by design - variant indices are not
+comparable between pools. So **`scripts/evaluate.py` will refuse every codec condition**
+until those caches are rebuilt or a fresh `--cache-root` is used. This is not a fault in the
+check; the check is doing its job.
+
+The consequence that matters: **`models_store/codec_augmented/best.pt` - the production
+checkpoint - was trained on augmentation the current code no longer produces.** Its numbers
+stand, but they cannot be reproduced by rerunning `train_codec.yaml` today, and it cannot
+serve as the control for any new experiment. That is why
+`configs/train_narrowband_control.yaml` exists: identical to `train_wideband.yaml` except
+`preset_family`, so the two runs differ in exactly one thing.
+
+### Integrating the contributors' work, 2026-09-04
+
+Pulled 13 commits (Harsheet, chittransh, Avi). The wideband work from PR #24 is in `main`
+and was built on rather than reverted; `pinOpus` was ported faithfully into the new React
+path in `frontend/src/lib/webrtc.ts`, on both offer and answer.
+
+**The React frontend did not build, and the failure was invisible.** `tsc -b` rejected
+`handleResetSession` passed straight to `onClick` - React supplies the MouseEvent as
+`notify`, truthy, so it behaved correctly at runtime while refusing to compile. `vite build`
+therefore never ran, `frontend/dist` never existed, and `_spa_response` quietly fell back to
+`docs/app.html`, so `/call` served the old page and looked fine. Fixed. **`frontend/dist` is
+gitignored, so `npm install && npm run build` in `frontend/` is a required step** - without
+it you are looking at the old UI and cannot tell.
+
+**Two serving changes had each moved the live score, in opposite directions.** Measured
+through the WebSocket at 48 kHz on every local clip:
+
+| | pre-merge | after merge | after fix |
+|---|---|---|---|
+| genuine worst, no codec | 0.166 | 0.374 | 0.309 |
+| genuine worst, Opus 32k | 0.163 | 0.479 | 0.404 |
+| genuine worst, Opus 16k | 0.538 | 0.830 **FP** | 0.749 **FP** |
+| clone median, no codec | 0.859 | 0.709 | 0.859 |
+| clone median, Opus 32k | 0.923 | 0.825 | 0.934 |
+| clone median, Opus 16k | 0.925 | 0.834 | 0.955 |
+
+- `warmup_emit` zero-pads a partial buffer to a full window, feeding the model 1 s of speech
+  and 3 s of digital silence. Silence reads as bonafide. Genuine did not move at all - the
+  whole effect was missed attacks. `AudioChunk.is_partial` existed but nothing read it.
+  Warmup chunks are still scored and returned so the graph moves from second one, but they
+  no longer reach the aggregator, peak or band. `is_warmup` is separate from `is_partial`
+  because the flush chunk is padded too, and that padding is the last honest look at a call.
+- The VAD energy fallback overrode Silero on **every** window it reported silence - 6, 10 and
+  11 of ~65 on the genuine clips, a 100% override rate. Those are gaps between words. The
+  frozen scores it was written for came from the sample-rate mismatch fixed in the same
+  commit; with the rate correct Silero finds speech in 84-91% of windows. It now waits for
+  four consecutive silent windows before overruling the VAD.
+
+**The remaining false positive is real and was previously masked.** Genuine audio does not
+return to its old numbers and should not: those were flattered by the VAD bug, which
+undercounted the speech clock and made the EMA sluggish. With the clock correct, avi_03
+through 16 kbps Opus reads 0.749 against a 0.70 threshold. This is the same finding the
+section above describes, now un-masked, and the wideband retrain is what addresses it.
+
+**`preset_family: all` no longer means what `train_wideband.yaml` needed.** Once the consumer
+presets (MP3, AAC, Ogg) joined `ALL_PRESETS`, an 8-slot pool drawn from `all` contained no
+`opus_wb` at all. A `wideband` family was added (narrowband plus smartphone/VoLTE) and the
+config uses it, so the comparison against `codec_augmented` still changes one variable. A
+test now reads the config and asserts the pool it actually builds contains wideband - eight
+draws from ten presets guarantees nothing, and seed 20260827 on that family yields none.
+
+437 tests pass, ruff clean, frontend builds.
 
 ### What the live path actually scores, measured 2026-09-02
 

@@ -10,6 +10,10 @@
 # first time during the demo, and a genuine speaker measured 0.538 through Opus at 16 kbps
 # against a 0.70 alert threshold - correct, but with only 0.16 of headroom.
 #
+# `wideband` and not `all`: ALL_PRESETS now also carries the consumer codecs (MP3, AAC,
+# Ogg), and with ten presets competing for eight pool slots a draw from `all` contained
+# no wideband Opus at all - the one codec this config exists to introduce.
+#
 # Everything except `preset_family` matches train_codec.yaml, so the comparison against
 # `codec_augmented` is controlled: same seed, same pool size, same crop, same schedule.
 # Any change in eval EER is attributable to the augmentation family alone.
@@ -20,7 +24,7 @@ name: codec_wideband
 augment: true
 augment_prob: 0.7
 pool_size: 8
-preset_family: all
+preset_family: wideband
 epochs: 40
 batch_size: 8
 accum_steps: 4          # effective batch 32

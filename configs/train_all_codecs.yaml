@@ -1,0 +1,40 @@
+# codec_wideband, extended to the consumer codecs as well.
+#
+# Why: codec_wideband cut In-the-Wild EER from 25.44% to 15.44% by training on the wideband
+# paths a browser call uses. In-the-Wild is real-world recording - YouTube, podcasts - so
+# much of it has also been through MP3, AAC or Ogg. ALL_PRESETS carries those. If the
+# wideband gain came from matching the evaluation domain rather than from wideband Opus
+# specifically, adding the consumer codecs should push further in the same direction.
+#
+# NOT a controlled comparison against codec_wideband: pool_size doubles to 16 as well.
+# `all` holds ten presets against `wideband`'s ten... but an 8-slot draw from `all` produced
+# no opus_wb at all, so a bigger pool is needed for the family to be represented rather than
+# sampled away. Two variables move, deliberately - this arm is looking for the best model,
+# and codec_wideband remains the controlled result.
+#
+# Predicted risk, recorded before the run so it cannot be rationalised after: at size 16
+# this pool draws opus_wb exactly once, against five times in codec_wideband's 8-slot pool.
+# If the 25.44% -> 15.44% gain came from wideband Opus specifically rather than from codec
+# variety in general, diluting it to one slot in sixteen should give most of that gain back.
+#
+# Needs its own cache: --cache-dir data/cache/degraded_all_v2
+name: codec_all
+augment: true
+augment_prob: 0.7
+pool_size: 16
+preset_family: all
+epochs: 40
+batch_size: 8
+accum_steps: 4          # effective batch 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+workers: 12
+val_subset: 6000
+patience: 7
+crop_seconds: 4.0
+seed: 1234
+ssl_model: facebook/wav2vec2-xls-r-300m
+ssl_layer: null
+amp: true
+grad_clip: 5.0
+class_weights: [0.1, 0.9]

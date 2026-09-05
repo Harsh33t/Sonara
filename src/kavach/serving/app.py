@@ -16,6 +16,9 @@ that produces plausible output is the one failure this project refuses to ship.
 Raw audio is never written to disk. Uploads are decoded in memory and discarded once
 scored, and the WebSocket keeps only the ring buffer the chunker needs. What persists is
 features and scores, which is the storage rule the whole system is built to.
+
+Security Note: Prototype — no authentication on endpoints. Production deployment
+requires JWT or API-key middleware. Intended for LAN-only demo use.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -44,7 +48,9 @@ from kavach.semantic.analyse import combine as combine_semantics
 from kavach.semantic.markers import assess as assess_markers
 from kavach.serving.engine import StreamingSession
 from kavach.serving.store import CallStore
-from kavach.utils.paths import models_dir, project_root
+from kavach.utils.paths import load_dotenv, models_dir, project_root
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -55,15 +61,24 @@ STATE: dict = {"model": None, "extractor": None, "calibrator": None, "error": No
 # meant the server came up with an error state for everyone else. Both are overridable
 # with KAVACH_CHECKPOINT / KAVACH_CALIBRATOR.
 #
-# `chunk_clean` rather than one of the fused calibrators on purpose. Fitting artifact and
-# prosody together on held-out speakers moved EER not at all - 0.15% either way - and the
-# prosody coefficient changed sign between two fits on the same corpus (+0.274 with clean
-# and handset conditions, -0.296 once wideband Opus was added) while artifact stayed near
-# +5.5. A term worth a twentieth of the decision whose direction is not stable across
-# fits is fitting noise, and it made ECE slightly worse. Serving the simpler calibrator is
-# the measured choice, not a fallback.
-DEFAULT_CHECKPOINT = "models_store/codec_augmented/best.pt"
-DEFAULT_CALIBRATOR = "chunk_clean"
+# `codec_wideband` because it is the only arm that generalises. On In-the-Wild - 31,779
+# clips, a corpus none of these models trained on - it reaches 15.44% EER [15.01-15.82]
+# against codec_augmented's 25.44% [24.91-25.84] and codec_narrowband_control's 24.32%
+# [23.85-24.79]. Non-overlapping intervals, and the corpora share zero speakers and zero
+# paths. It also removes the false positive a genuine caller triggered on a starved line,
+# 0.749 -> 0.574 against a 0.70 threshold.
+#
+# `chunk_clean_wideband` is its matching calibrator, fitted exactly as `chunk_clean` was
+# for codec_augmented - validation split, clean condition, 11,067 windows - so the two are
+# comparable. A checkpoint served with another model's calibrator is a mis-scaled number.
+#
+# Not one of the fused calibrators, on purpose: fitting artifact and prosody together on
+# held-out speakers moved EER not at all - 0.15% either way - and the prosody coefficient
+# changed sign between two fits on the same corpus (+0.274, then -0.296) while artifact
+# stayed near +5.5. A term worth a twentieth of the decision whose direction is unstable
+# is fitting noise, and it made ECE slightly worse.
+DEFAULT_CHECKPOINT = "models_store/codec_wideband/best.pt"
+DEFAULT_CALIBRATOR = "chunk_clean_wideband"
 
 # Module-level so it is not a call in a default argument, which ruff flags as B008.
 _UPLOAD = File(...)
@@ -73,6 +88,7 @@ _OPTIONAL_UPLOAD = File(default=None)
 
 # Issued challenges, held only until answered. The expected answer must not travel to
 # the client, or an attacker reads it off the wire and the whole mechanism is theatre.
+# TODO: expire stale challenges (TTL / background cleanup for uncompleted challenges)
 CHALLENGES: dict[str, object] = {}
 
 # Signalling rooms for the WebRTC demo. The server relays offers, answers and ICE
@@ -98,10 +114,19 @@ def _load() -> None:
     checkpoint = Path(os.environ.get("KAVACH_CHECKPOINT", DEFAULT_CHECKPOINT))
     if not checkpoint.is_absolute():
         checkpoint = project_root() / checkpoint
+    if not checkpoint.exists():
+        fallback = project_root() / "models_store" / "codec_augmented" / "best.pt"
+        if fallback.exists():
+            checkpoint = fallback
+
     name = os.environ.get("KAVACH_CALIBRATOR", DEFAULT_CALIBRATOR)
     calibrator_path = models_dir() / "calibrators" / f"{name}.joblib"
     if not calibrator_path.exists():
-        calibrator_path = models_dir() / "calibrators" / "chunk_codec_unseen.joblib"
+        for fallback_name in ("chunk_clean", "chunk_codec_unseen", "chunk_fused_telephony"):
+            candidate = models_dir() / "calibrators" / f"{fallback_name}.joblib"
+            if candidate.exists():
+                calibrator_path = candidate
+                break
 
     try:
         if not checkpoint.exists():
@@ -141,6 +166,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Kavach", lifespan=lifespan)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 _DOCS = project_root() / "docs"
 _FRONTEND_DIST = project_root() / "frontend" / "dist"
 
@@ -164,7 +197,7 @@ def _not_trained() -> JSONResponse:
     return JSONResponse({"status": "model_not_trained", "detail": STATE["error"]}, status_code=503)
 
 
-def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
+def _session(sample_rate: int = TARGET_SR, warmup_emit: bool = True) -> StreamingSession:
     return StreamingSession(
         STATE["model"],
         STATE["extractor"],
@@ -184,6 +217,7 @@ def _session(sample_rate: int = TARGET_SR) -> StreamingSession:
         hop_s=0.5,
         # Two updates, so one noisy window cannot permanently raise a sticky band.
         dwell=2,
+        warmup_emit=warmup_emit,
     )
 
 
@@ -239,6 +273,12 @@ def settings_page() -> FileResponse | JSONResponse:
 @app.get("/app", response_model=None)
 def app_page() -> FileResponse | JSONResponse:
     """Direct link to the SPA shell."""
+    return _spa_response()
+
+
+@app.get("/call", response_model=None)
+def call_page() -> FileResponse | JSONResponse:
+    """Direct link to the WebRTC Call demo in the SPA."""
     return _spa_response()
 
 
@@ -480,9 +520,9 @@ async def semantic(
     )
 
 
-@app.get("/call", response_model=None)
-def call_page() -> FileResponse | JSONResponse:
-    """Two-party call with the incoming leg scored live."""
+@app.get("/call/legacy", response_model=None)
+def legacy_call_page() -> FileResponse | JSONResponse:
+    """Two-party call with the incoming leg scored live (legacy HTML)."""
     page = _DOCS / "call.html"
     if not page.exists():
         return JSONResponse({"status": "no_ui", "detail": f"{page} not found"}, 404)
@@ -552,6 +592,8 @@ async def stream(ws: WebSocket) -> None:
     try:
         while True:
             message = await ws.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
             if "text" in message and message["text"] is not None:
                 payload = json.loads(message["text"])
                 if payload.get("type") == "config":

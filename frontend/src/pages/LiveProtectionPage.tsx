@@ -15,12 +15,14 @@ import { DecisionActionsBar } from '../components/protected-action/DecisionActio
 import { formatProbability, formatSeconds } from '../lib/formatters';
 import { sound } from '../lib/soundEngine';
 import { ChunkResult, ProtectionState, RiskBand, SemanticResponse, SessionSummary } from '../types/kavach';
-import { Mic, MicOff, UploadCloud, RotateCcw, ChevronDown, ChevronUp, Lock, ShieldCheck, Cpu, Activity } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Mic, MicOff, UploadCloud, RotateCcw, ChevronDown, ChevronUp, Lock, ShieldCheck, Cpu, Activity, PhoneCall } from 'lucide-react';
 import { BorderGlow } from '../components/ui/BorderGlow';
 import { TextAnimate } from '../components/ui/text-animate';
 
 export const LiveProtectionPage: React.FC = () => {
   const { health, healthLoading, showToast } = useApp();
+  const navigate = useNavigate();
 
   // Call scoring state
   const [history, setHistory] = useState<ChunkResult[]>([]);
@@ -82,7 +84,9 @@ export const LiveProtectionPage: React.FC = () => {
     };
   }, []);
 
-  const handleResetSession = useCallback(() => {
+  // Call sites pass `notify` explicitly or not at all; never hand this straight to an
+  // onClick, or React supplies the MouseEvent as `notify` and the type check fails.
+  const handleResetSession = useCallback((notify = true) => {
     streamClientRef.current?.stop();
     setIsMicActive(false);
     setHistory([]);
@@ -91,8 +95,10 @@ export const LiveProtectionPage: React.FC = () => {
     setSemanticData(null);
     setCallElapsedSeconds(0);
     setSourceLabel('Live Session');
-    sound.playHapticTick();
-    showToast('Session reset. Ready for new audio.', 'info');
+    if (notify) {
+      sound.playHapticTick();
+      showToast('Session reset. Ready for new audio.', 'info');
+    }
   }, [showToast]);
 
   // Microphone toggle handler
@@ -110,7 +116,7 @@ export const LiveProtectionPage: React.FC = () => {
       return;
     }
 
-    handleResetSession();
+    handleResetSession(false);
     setSourceLabel('Live Microphone Stream');
 
     const client = new AudioStreamClient({
@@ -155,7 +161,7 @@ export const LiveProtectionPage: React.FC = () => {
       return;
     }
 
-    handleResetSession();
+    handleResetSession(false);
     setIsUploading(true);
     setSourceLabel(`File: ${file.name}`);
     showToast(`Uploading ${file.name} for analysis...`, 'info');
@@ -288,6 +294,15 @@ export const LiveProtectionPage: React.FC = () => {
                       }}
                     />
                   </label>
+
+                  <GlassButton
+                    variant="secondary"
+                    size="lg"
+                    icon={<PhoneCall className="w-4 h-4 text-[var(--accent-blue)]" />}
+                    onClick={() => navigate('/call')}
+                  >
+                    Phone Call Defense
+                  </GlassButton>
                 </>
               ) : (
                 <>
@@ -324,7 +339,7 @@ export const LiveProtectionPage: React.FC = () => {
                     variant="secondary"
                     size="md"
                     icon={<RotateCcw className="w-4 h-4" />}
-                    onClick={handleResetSession}
+                    onClick={() => handleResetSession()}
                   >
                     Reset session
                   </GlassButton>
@@ -342,7 +357,10 @@ export const LiveProtectionPage: React.FC = () => {
           {/* Right Column: Voice Presence Visualizer & Real-time Call Object */}
           <div className="lg:col-span-5 flex flex-col justify-center">
             <div className="bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] rounded-3xl p-6 sm:p-8 space-y-4 text-center relative overflow-hidden">
-              <VoicePresenceVisualizer isLive={isMicActive} />
+              <VoicePresenceVisualizer
+                isLive={isMicActive || isUploading}
+                riskScore={currentChunk?.smoothed ?? 0}
+              />
 
               <div className="space-y-1 z-10 relative">
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
@@ -403,53 +421,51 @@ export const LiveProtectionPage: React.FC = () => {
       </section>
 
       {/* ─── LIVE FORENSIC TELEMETRY (RADAR & SPECTRAL WATERFALL) ──────── */}
-      {hasActiveSession && (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
-          {/* 5D Biometric Polygon Radar */}
-          <div className="lg:col-span-5 card-apple p-6 sm:p-7 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-hairline)]">
-              <div>
-                <h4 className="font-display font-semibold text-base text-[var(--text-primary)] tracking-tight">
-                  5D Biometric Radar
-                </h4>
-                <p className="text-xs text-[var(--text-muted)]">Acoustic phase, jitter &amp; spectral continuity</p>
-              </div>
-              <SignalBadge type="band" value={currentBand} />
-            </div>
-            <div className="py-2 flex justify-center">
-              <BiometricRadar
-                score={currentChunk?.smoothed ?? 0.15}
-                isActive={isMicActive}
-                size={230}
-              />
-            </div>
-          </div>
-
-          {/* Real-Time Neural Spectral Waterfall */}
-          <div className="lg:col-span-7 card-apple p-6 sm:p-7 space-y-4 flex flex-col justify-between">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
+        {/* 5D Biometric Polygon Radar */}
+        <div className="lg:col-span-5 card-apple p-6 sm:p-7 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-[var(--border-hairline)]">
             <div>
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--border-hairline)] mb-4">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-[var(--accent-blue)]" />
-                  <h4 className="font-display font-semibold text-base text-[var(--text-primary)] tracking-tight">
-                    Spectral Waterfall &amp; Vocoder Dissector
-                  </h4>
-                </div>
-                <span className="text-xs font-mono text-[var(--text-muted)]">60 FPS FFT</span>
-              </div>
-              <SpectralWaterfall
-                isActive={isMicActive || isUploading}
-                score={currentChunk?.smoothed ?? 0.15}
-                height={160}
-              />
+              <h4 className="font-display font-semibold text-base text-[var(--text-primary)] tracking-tight">
+                5D Biometric Radar
+              </h4>
+              <p className="text-xs text-[var(--text-muted)]">Acoustic phase, jitter &amp; spectral continuity</p>
             </div>
-            <div className="text-xs text-[var(--text-muted)] flex items-center justify-between pt-2 border-t border-[var(--border-hairline)] font-mono">
-              <span>Bandwidth: 16kHz Float32</span>
-              <span>AASIST Feature Window: 400ms</span>
-            </div>
+            <SignalBadge type="band" value={currentBand} />
           </div>
-        </section>
-      )}
+          <div className="py-2 flex justify-center">
+            <BiometricRadar
+              score={currentChunk?.smoothed ?? 0.12}
+              isActive={isMicActive || isUploading}
+              size={230}
+            />
+          </div>
+        </div>
+
+        {/* Real-Time Neural Spectral Waterfall */}
+        <div className="lg:col-span-7 card-apple p-6 sm:p-7 space-y-4 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-hairline)] mb-4">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[var(--accent-blue)]" />
+                <h4 className="font-display font-semibold text-base text-[var(--text-primary)] tracking-tight">
+                  Spectral Waterfall &amp; Vocoder Dissector
+                </h4>
+              </div>
+              <span className="text-xs font-mono text-[var(--text-muted)]">60 FPS FFT</span>
+            </div>
+            <SpectralWaterfall
+              isActive={isMicActive || isUploading}
+              score={currentChunk?.smoothed ?? 0.12}
+              height={160}
+            />
+          </div>
+          <div className="text-xs text-[var(--text-muted)] flex items-center justify-between pt-2 border-t border-[var(--border-hairline)] font-mono">
+            <span>Bandwidth: 16kHz Float32</span>
+            <span>AASIST Feature Window: 400ms</span>
+          </div>
+        </div>
+      </section>
 
       {/* ─── REQUEST RISK & PROTECTED ACTION ───────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -21,17 +21,18 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
   const [result, setResult] = useState<SemanticResponse | null>(null);
 
   const handleRunAnalysis = async () => {
-    if (!transcript.trim()) {
+    const text = transcript.trim();
+    if (!text) {
       showToast('Please enter a call transcript to analyse.', 'warn');
       return;
     }
 
     try {
       setLoading(true);
-      const res = await api.analyzeSemantic(transcript.trim());
+      const res = await api.analyzeSemantic(text);
       setResult(res);
       onAnalysisResult?.(res);
-      showToast(`Request analysis complete: ${res.level}`, 'info');
+      showToast(`Request assessment complete: ${res.level}`, 'info');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Semantic assessment failed';
       showToast(msg, 'error');
@@ -65,6 +66,7 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
         <label htmlFor="transcript-input" className="block text-xs font-mono text-[var(--text-muted)] uppercase tracking-wider">
           Caller Spoken Words / Transcript
         </label>
+
         <textarea
           id="transcript-input"
           value={transcript}
@@ -75,7 +77,7 @@ export const SemanticAnalysisCard: React.FC<SemanticAnalysisCardProps> = ({
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <p className="text-xs text-[var(--text-muted)] max-w-lg leading-relaxed">
           This describes the caller&apos;s request. It does not determine whether the voice is synthetic.
         </p>

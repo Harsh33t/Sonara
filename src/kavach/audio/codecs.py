@@ -124,6 +124,58 @@ CODECS: dict[str, CodecSpec] = {
         frame_ms=20.0,
         note="Modern VoLTE HD Voice on 4G/5G mobile carriers.",
     ),
+    "mp3_standard": CodecSpec(
+        key="mp3_standard",
+        label="MP3 Standard (128 kbps)",
+        encoder="libmp3lame",
+        fmt="mp3",
+        suffix=".mp3",
+        sample_rate=16000,
+        default_bitrate=128000,
+        bitrates=(32000, 64000, 96000, 128000, 192000, 320000),
+        frame_ms=26.0,
+        note="Standard consumer MP3 audio compression.",
+    ),
+    "mp3_low": CodecSpec(
+        key="mp3_low",
+        label="MP3 Voice / Low (64 kbps)",
+        encoder="libmp3lame",
+        fmt="mp3",
+        suffix=".mp3",
+        sample_rate=16000,
+        default_bitrate=64000,
+        bitrates=(32000, 48000, 64000, 96000),
+        frame_ms=26.0,
+        note="Low bitrate MP3 compression common in web and podcast voice clips.",
+    ),
+    "aac_voice": CodecSpec(
+        key="aac_voice",
+        label="AAC Voice Memo / WhatsApp (64 kbps)",
+        encoder="aac",
+        fmt="adts",
+        suffix=".aac",
+        sample_rate=16000,
+        default_bitrate=64000,
+        bitrates=(32000, 48000, 64000, 128000),
+        frame_ms=21.0,
+        note="Modern messaging voice note and social media audio compression.",
+    ),
+    "ogg_vorbis": CodecSpec(
+        key="ogg_vorbis",
+        label="Ogg Vorbis (96 kbps)",
+        encoder="libvorbis",
+        fmt="ogg",
+        suffix=".ogg",
+        sample_rate=16000,
+        default_bitrate=96000,
+        # 128 kbps is omitted deliberately: libvorbis refuses to open an encoder at that
+        # rate for 16 kHz mono ("encoder setup failed"), and every codec here runs at
+        # TARGET_SR mono. Leaving it listed crashed a training run partway through an
+        # epoch, because sample_config draws uniformly from this tuple.
+        bitrates=(48000, 64000, 96000),
+        frame_ms=20.0,
+        note="Open source web and streaming voice audio.",
+    ),
 }
 
 DEFAULT_CODEC = "g711_alaw"

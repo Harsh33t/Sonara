@@ -8,6 +8,17 @@ __pycache__/
 # data + models: never committed
 /data/
 models_store/
+# ...except the one checkpoint the demo actually serves, and its calibrator. Together they
+# are 5.2 MB - the head is 430k parameters and the frozen XLS-R front-end is downloaded
+# from HuggingFace at runtime, so this is not a large-model commit. Shipping them means a
+# clone can run the detector without a GPU or a training run, which is the difference
+# between the project being reproducible and being reproducible only on one machine.
+!models_store/codec_wideband/
+!models_store/codec_wideband/best.pt
+!models_store/calibrators/
+!models_store/calibrators/chunk_clean_wideband.joblib
+!models_store/calibrators/chunk_clean_wideband.json
+!models_store/calibrators/chunk_clean_wideband.summary.json
 *.npy
 *.npz
 *.flac

@@ -155,6 +155,30 @@ class SoundEngine {
       osc.stop(now + idx * 0.12 + 0.3);
     });
   }
+
+  /**
+   * Two-tone sine wave advisory chime for in-call warnings (880 Hz -> 660 Hz).
+   * Deliberately not a siren: calibrated to advise calmly without inducing panic.
+   */
+  public playCallAdvisoryChime() {
+    const ctx = this.initCtx();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    [880, 660].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, now + i * 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.22 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.22 + 0.20);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.22);
+      osc.stop(now + i * 0.22 + 0.22);
+    });
+  }
 }
 
 export const sound = new SoundEngine();

@@ -47,7 +47,27 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
       `build_augmentation_pool` → `DatasetConfig` → `TrainConfig`; the default is
       byte-identical (pool fingerprints unchanged for all three seeds), so no cache or
       checkpoint is invalidated.
-- [!] **Run the retrain — needs Avi's go-ahead.** ~1 h of GPU:
+- [x] **DONE — and it worked.** `codec_wideband` cuts In-the-Wild EER from **25.44% to
+      15.44%** [15.01-15.82], min-tDCF 0.7166 -> 0.4177, on 31,779 clips from a corpus
+      it never trained on. The control arm `codec_narrowband_control` reaches only
+      24.32%, so the gain belongs to the wideband presets and not to fd37e40's
+      augmentation recipe. Zero speaker and zero path overlap between the corpora.
+      It also fixes the live false positive: 0.749 -> 0.574 against a 0.70 threshold.
+- [x] **Serving defaults now point at `codec_wideband` + `chunk_clean_wideband`.**
+      Note `trainingfurther` sets them to `modern_phone` + `chunk_fused_telephony` and
+      git merges that with no conflict — see the merge note below. Needs a human call.
+- [x] **`codec_all` DONE — negative, and it confirms the mechanism.** 27.27% on
+      In-the-Wild, worst of the four, against codec_wideband's 15.44%. The predicted
+      dilution effect happened exactly as written down beforehand: wideband Opus has to
+      be a *large share* of the pool, and codec variety alone makes things worse. Do not
+      serve it. ~~running~~ — adds MP3/AAC/Ogg on top. Prediction recorded in the
+      config before the run: its 16-slot pool draws `opus_wb` once against five in
+      codec_wideband's eight, so if the gain was wideband Opus specifically rather than
+      codec variety, most of it should come back.
+- [ ] **Rebuild the eval caches before `scripts/evaluate.py`** — all three are stale
+      against current fingerprints and the harness hard-errors rather than rebuilding.
+      Use a fresh `--cache-root`.
+- [x] ~~Run the retrain — needs Avi's go-ahead.~~ Given 2026-09-04. ~1 h of GPU:
       `uv run python -u scripts/train.py --config configs/train_wideband.yaml`
       (`-u`, or block buffering makes a healthy run look hung — trap 3). It differs from
       `train_codec.yaml` in `preset_family` alone, so `codec_wideband` versus
@@ -55,6 +75,44 @@ drops toward 16-24 kbps under load — the failure zone. Same codec, unseen regi
       beside it is what killed the earlier run.
       Expect a slow first epoch: the cache is keyed by pool fingerprint and must rebuild.
 - [ ] Put it in the eval report. It is a good finding, not an embarrassment.
+
+### 0. Runbook for the wideband experiment (in flight, 2026-09-04 night)
+
+Order matters, and two steps have traps that will quietly corrupt the baseline.
+
+1. **`codec_wideband` training** — running. `configs/train_wideband.yaml`,
+   `--cache-dir data/cache/degraded_wideband`. Best so far epoch 4, val EER 0.49%.
+2. **Control arm** — `configs/train_narrowband_control.yaml`,
+   `--cache-dir data/cache/degraded_narrowband_v2`. Required: `codec_augmented` predates
+   fd37e40's augmentation change and cannot be the control.
+3. **Calibrator for each new checkpoint.** A raw logit is not a probability; a new head
+   needs its own mapping. Match how `chunk_clean` was fitted so the comparison is fair —
+   `--split validation --condition clean`, window 4.0, hop 1.0, 4000 utterances:
+
+   ```
+   uv run python scripts/fit_chunk_calibrator.py        --checkpoint models_store/codec_wideband/best.pt        --condition clean --split validation        --out models_store/calibrators/chunk_clean_wideband.joblib
+   ```
+
+   **`--out` is not optional.** Without it the script writes `chunk_{condition}.joblib`,
+   which for `clean` overwrites `chunk_clean.joblib` — the calibrator serving uses and
+   every baseline number in HANDOFF was measured against. Losing it silently re-bases the
+   whole comparison.
+4. **Live matrix** — the decisive test for the false positive, and it needs no eval cache.
+   Serve with `KAVACH_CHECKPOINT` / `KAVACH_CALIBRATOR` pointing at the new pair and
+   compare against: genuine worst 0.309 / 0.404 / **0.749** and clone median 0.859 / 0.934
+   / 0.955 across no codec, Opus 32k, Opus 16k. The 0.749 crossing 0.70 is the target.
+5. **Full matrix** — `scripts/evaluate.py` across all three checkpoints. Needs a fresh
+   `--cache-root`; every existing eval cache is stale and the harness hard-errors.
+
+Never run steps 2-5 beside step 1. A multi-worker cache job next to a training job is what
+killed an earlier run — host RAM exhaustion that surfaced as a CUDA OOM.
+
+### 1a. Building the frontend is now a required step
+
+- [x] `tsc -b` failed on `LiveProtectionPage`, so `vite build` never ran and `/call` silently
+      served `docs/app.html` via the `_spa_response` fallback. Fixed.
+- [ ] **`frontend/dist` is gitignored.** Run `npm install && npm run build` in `frontend/`
+      before any demo, or you are looking at the old UI with no indication of it.
 
 ### 1b. Prosody fusion was tested and rejected — do not re-enable it
 
@@ -79,10 +137,17 @@ But **short XTTS clips are 2/6**, missing at 0.480, 0.546, 0.467 and 0.078.
 
 - [ ] Present the call demo as *needs several seconds of speech* — consistent with the
       measured 6.42 s time-to-detection. A one-sentence caller is genuinely missed.
-- [ ] **Do not lower the threshold to fix this.** The worst genuine reading (0.538, Avi
-      through 16 kbps Opus) sits above three of the four missed clones. No threshold
-      separates them on this evidence, and tuning one on 23 clips is exactly the
-      overfitting CLAUDE.md warns about.
+- [ ] **Do not lower the threshold to fix this.** The worst genuine reading sits above
+      three of the four missed clones. No threshold separates them on this evidence, and
+      tuning one on 23 clips is exactly the overfitting CLAUDE.md warns about.
+- [x] **2026-09-04: two merged serving changes were each moving the score** and were
+      fixed — `warmup_emit` fed the model zero-padded silence and cost the clones up to
+      0.534, the VAD energy fallback overrode Silero on 100% of word gaps and lifted
+      genuine from 0.166 to 0.374. Clone medians restored to 0.859 / 0.934 / 0.955.
+- [!] **The false positive is worse than recorded, and the retrain is the answer.**
+      Genuine avi_03 through 16 kbps Opus now reads **0.749 against a 0.70 threshold**.
+      It was previously masked by the VAD sample-rate bug, which undercounted the speech
+      clock. This raises the priority of the wideband retrain above.
 
 ### 2. The deliverable describes a one-signal system, and there are three
 

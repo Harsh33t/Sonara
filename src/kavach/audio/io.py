@@ -33,16 +33,52 @@ def load_audio(
     target_sr: int | None = TARGET_SR,
     mono: bool = True,
 ) -> tuple[np.ndarray, int]:
-    """Read any soundfile-supported format as float32. Returns (samples, sample_rate).
+    """Read any audio format (WAV, MP3, AAC, OGG, FLAC) as float32. Returns (samples, sample_rate).
 
-    Accepts a path or an open binary stream. The stream case is what the serving upload
-    endpoint needs: a posted clip is decoded in memory and never touches disk, which is
-    the storage rule the rest of the system is built to. `str()` on a file object yields
-    its repr rather than a handle, so the two cases cannot share one coercion.
+    Accepts a path or an open binary stream. Supports soundfile natively with an
+    automatic ffmpeg fallback for compressed MP3/AAC/M4A streams.
     """
     source = path if hasattr(path, "read") else str(path)
-    data, sr = sf.read(source, dtype="float32", always_2d=True)
-    audio = data.mean(axis=1) if mono else data
+    try:
+        data, sr = sf.read(source, dtype="float32", always_2d=True)
+        audio = data.mean(axis=1) if mono else data
+    except Exception:
+        import shutil
+        import subprocess
+
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise
+        if hasattr(path, "seek") and hasattr(path, "read"):
+            path.seek(0)
+            input_bytes = path.read()
+            input_arg = ["-i", "pipe:0"]
+        elif isinstance(path, (bytes, bytearray)):
+            input_bytes = bytes(path)
+            input_arg = ["-i", "pipe:0"]
+        else:
+            input_bytes = None
+            input_arg = ["-i", str(path)]
+
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            "-hide_banner",
+            *input_arg,
+            "-f",
+            "f32le",
+            "-ac",
+            "1" if mono else "2",
+            "-ar",
+            str(target_sr or TARGET_SR),
+            "-",
+        ]
+        proc = subprocess.run(cmd, input=input_bytes, capture_output=True, check=True)
+        audio = np.frombuffer(proc.stdout, dtype=np.float32)
+        sr = target_sr or TARGET_SR
+
     if target_sr is not None and sr != target_sr:
         audio = resample(audio, sr, target_sr)
         sr = target_sr

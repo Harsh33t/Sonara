@@ -30,10 +30,11 @@ export const CallHistoryPage: React.FC = () => {
 
   useEffect(() => {
     fetchCalls(true);
-    const interval = setInterval(() => fetchCalls(false), 6000);
+    const interval = setInterval(() => fetchCalls(false), 8000);
     return () => clearInterval(interval);
   }, [fetchCalls]);
 
+  // Strictly real calls from the database only
   const allCalls = data?.calls || [];
 
   const filteredCalls = allCalls.filter((call) => {
@@ -79,9 +80,9 @@ export const CallHistoryPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ─── Search & Filter Bar ──────────────────────────────────────── */}
+      {/* ─── Search & Clean Filter Bar (No Pill Capsules) ─────────────── */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="relative w-full sm:w-96">
+        <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -92,14 +93,14 @@ export const CallHistoryPage: React.FC = () => {
           />
         </div>
 
-        {/* Filter Segment Dropdown / Selector */}
+        {/* Clean Standard Filter Selector */}
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <span className="text-xs text-[var(--text-muted)] font-medium hidden sm:inline">Filter by:</span>
           <select
             value={selectedRiskFilter}
             onChange={(e) => setSelectedRiskFilter(e.target.value)}
             aria-label="Filter sessions by risk level"
-            className="glass-btn-secondary px-4 py-2 rounded-full text-xs font-medium text-[var(--text-primary)] bg-[var(--btn-secondary-bg)] border border-[var(--btn-secondary-border)] focus:outline-none cursor-pointer"
+            className="px-4 py-2 rounded-full text-xs font-medium text-[var(--text-primary)] bg-[var(--btn-secondary-bg)] border border-[var(--btn-secondary-border)] focus:outline-none cursor-pointer"
           >
             <option value="all">All Sessions ({allCalls.length})</option>
             <option value="NO ACTION">Authentic Baselines</option>
@@ -112,7 +113,7 @@ export const CallHistoryPage: React.FC = () => {
       {/* ─── Full-Width Call Activity List ────────────────────────────── */}
       {loading ? (
         <div className="space-y-3">
-          {[...Array(3)].map((_, i) => (
+          {[...Array(2)].map((_, i) => (
             <div key={i} className="h-24 card-apple animate-pulse" />
           ))}
         </div>
@@ -129,9 +130,9 @@ export const CallHistoryPage: React.FC = () => {
             <PhoneCall className="w-6 h-6" />
           </div>
           <div className="space-y-1.5">
-            <h3 className="font-display font-semibold text-xl text-[var(--text-primary)]">No Protected Calls Found</h3>
+            <h3 className="font-display font-semibold text-xl text-[var(--text-primary)]">No Records Found</h3>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              Start a live stream or analyze a recording to generate real-time acoustic evidence.
+              Start live protection or analyze a recording to evaluate calls and populate the ledger.
             </p>
           </div>
           <div className="pt-2">
@@ -157,7 +158,7 @@ export const CallHistoryPage: React.FC = () => {
                   <div className="font-semibold text-base text-[var(--text-primary)] tracking-tight truncate">
                     {call.label || 'Protected Voice Call'}
                   </div>
-                  <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-2">
+                  <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-2 font-mono">
                     <span>{formatDate(call.started_at)}</span>
                     <span>&middot;</span>
                     <span>{formatTimestamp(call.started_at)}</span>
@@ -174,7 +175,7 @@ export const CallHistoryPage: React.FC = () => {
               {/* Right Column: Score & Status */}
               <div className="flex items-center justify-between md:justify-end gap-6 pt-3 md:pt-0 border-t md:border-t-0 border-[var(--border-hairline)]">
                 <div className="text-left md:text-right">
-                  <span className="text-[10px] uppercase font-medium text-[var(--text-muted)] block">Peak Risk</span>
+                  <span className="text-[10px] uppercase font-mono font-medium text-[var(--text-muted)] block">Peak Risk</span>
                   <span className="font-display text-xl font-bold tabular-nums text-[var(--text-primary)]">
                     {formatProbability(call.peak_risk)}
                   </span>

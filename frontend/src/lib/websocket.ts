@@ -15,6 +15,7 @@ export class AudioStreamClient {
   private processor: ScriptProcessorNode | null = null;
   private callbacks: StreamCallbacks = {};
   private isStreaming = false;
+  private isStopping = false;
 
   constructor(callbacks: StreamCallbacks) {
     this.callbacks = callbacks;
@@ -26,6 +27,7 @@ export class AudioStreamClient {
 
   public async start(): Promise<void> {
     if (this.isStreaming) return;
+    this.isStopping = false;
 
     try {
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -76,10 +78,12 @@ export class AudioStreamClient {
     };
 
     this.ws.onerror = () => {
+      if (this.isStopping) return;
       this.callbacks.onError?.(new Error('WebSocket connection encountered an error'));
     };
 
     this.ws.onclose = () => {
+      if (this.isStopping) return;
       this.stop();
       this.callbacks.onClose?.();
     };
@@ -94,31 +98,29 @@ export class AudioStreamClient {
     this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
 
     this.processor.onaudioprocess = (event) => {
-      if (!this.isStreaming || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      if (!this.isStreaming || this.isStopping || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
       const channelData = event.inputBuffer.getChannelData(0);
       const float32 = new Float32Array(channelData);
       this.ws.send(float32.buffer);
     };
 
     source.connect(this.processor);
-    this.processor.connect(this.audioCtx.destination);
+    const mute = this.audioCtx.createGain();
+    mute.gain.value = 0;
+    this.processor.connect(mute);
+    mute.connect(this.audioCtx.destination);
   }
 
   public stop(): void {
-    if (!this.isStreaming && !this.ws && !this.audioCtx) return;
+    if (this.isStopping && !this.isStreaming && !this.ws) return;
 
+    this.isStopping = true;
     this.isStreaming = false;
 
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(JSON.stringify({ type: 'end' }));
-      } catch {
-        // ignore on close
-      }
-    }
-
     if (this.processor) {
-      this.processor.disconnect();
+      try {
+        this.processor.disconnect();
+      } catch {}
       this.processor = null;
     }
 
@@ -133,8 +135,25 @@ export class AudioStreamClient {
     }
 
     if (this.ws) {
-      this.ws.close();
+      const socket = this.ws;
       this.ws = null;
+
+      // Unbind handlers so closing doesn't trigger spurious onError
+      socket.onerror = null;
+      socket.onclose = null;
+      socket.onmessage = null;
+
+      if (socket.readyState === WebSocket.OPEN) {
+        try {
+          socket.send(JSON.stringify({ type: 'end' }));
+        } catch {
+          // ignore on close
+        }
+      }
+
+      try {
+        socket.close();
+      } catch {}
     }
   }
 }
