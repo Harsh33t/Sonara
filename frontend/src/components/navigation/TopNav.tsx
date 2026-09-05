@@ -28,11 +28,11 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
 
   const navLinks = [
     { to: '/', label: 'Home' },
-    { to: '/live', label: 'Live Protection' },
+    { to: '/live', label: 'Live' },
     { to: '/call', label: 'Call Defense' },
     { to: '/ops', label: 'Operator' },
     { to: '/evidence', label: 'Evidence' },
-    { to: '/history', label: 'Call History' },
+    { to: '/history', label: 'History' },
     { to: '/settings', label: 'Settings' },
   ];
 
@@ -40,11 +40,11 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
     <div className="fixed top-0 left-0 right-0 z-50 flex justify-center pointer-events-none select-none px-4 pt-3">
       <motion.header
         animate={{
-          width: isScrolled ? '90%' : '100%',
-          maxWidth: isScrolled ? '820px' : '1152px',
-          borderRadius: isScrolled ? '20px' : '20px',
+          width: isScrolled ? '92%' : '100%',
+          maxWidth: isScrolled ? '980px' : '1180px',
+          borderRadius: '20px',
           boxShadow: isScrolled
-            ? '0 10px 30px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.4)'
+            ? '0 10px 30px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.35)'
             : '0 2px 10px rgba(0, 0, 0, 0.04)',
           y: isScrolled ? 6 : 0,
         }}
@@ -56,7 +56,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
         className="pointer-events-auto frosted-nav h-14 px-4 sm:px-6 flex items-center justify-between border border-[var(--border-hairline)]"
       >
         {/* Brand Identity */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <NavLink to="/" className="flex items-center gap-2.5 group">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden flex items-center justify-center group-hover:scale-105 transition-transform flex-shrink-0 drop-shadow-sm">
               <img
@@ -72,13 +72,13 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
         </div>
 
         {/* Center Navigation Tabs */}
-        <nav className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)]" aria-label="Main Navigation">
+        <nav className="hidden md:flex items-center gap-0.5 sm:gap-1 p-1 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] shrink-0 flex-nowrap" aria-label="Main Navigation">
           {navLinks.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
               className={({ isActive }) =>
-                `px-3 py-1 rounded-lg text-[13px] font-medium transition-all duration-150 ${
+                `px-2.5 sm:px-3 py-1 rounded-lg text-[13px] font-medium transition-all duration-150 whitespace-nowrap ${
                   isActive
                     ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] border border-[var(--border-hairline)] shadow-[0_1px_3px_rgba(0,0,0,0.12),inset_0_1px_0_rgba(255,255,255,0.1)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border-subtle)] border border-transparent'
@@ -91,7 +91,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenCommandPalette }) => {
         </nav>
 
         {/* Right Utility Controls */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           {/* Command Palette Entrypoint Button */}
           {onOpenCommandPalette && (
             <button
