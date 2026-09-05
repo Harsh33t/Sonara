@@ -13,7 +13,7 @@ import {
   Info,
   Radio,
 } from 'lucide-react';
-import { WebRTCCallClient, CallStatus } from '../lib/webrtc';
+import { WebRTCCallClient, CallStatus, LineQuality } from '../lib/webrtc';
 import { ChunkResult } from '../types/sonara';
 import { api } from '../lib/api';
 import { sound } from '../lib/soundEngine';
@@ -43,10 +43,13 @@ export const CallDemoPage: React.FC = () => {
   const [currentScore, setCurrentScore] = useState<number | null>(null);
   const [peakScore, setPeakScore] = useState<number | null>(null);
   const [alertLevel, setAlertLevel] = useState<0 | 1 | 2>(0); // 0=none, 1=elevated, 2=critical
+  const [lineQuality, setLineQuality] = useState<LineQuality | null>(null);
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const clientRef = useRef<WebRTCCallClient | null>(null);
   const highestAlertRef = useRef<number>(0);
+  // Read inside onChunk, which closes over its first render, so it cannot be state.
+  const lineReliableRef = useRef<boolean>(true);
 
   // Fetch LAN addresses for the QR code, with smart tunnel/domain detection
   useEffect(() => {
@@ -144,6 +147,16 @@ export const CallDemoPage: React.FC = () => {
         setCurrentScore(chunk.smoothed);
         setPeakScore(chunk.peak);
 
+        // A starved link puts the audio outside the distribution the detector was fitted
+        // on - Opus falls back to SILK, which codes speech parametrically and leaves the
+        // same artefacts synthesis does. Escalating on that is how a genuine caller gets
+        // accused for having bad wifi, so the alert is withheld while the line is poor.
+        // The score still displays and the trajectory still draws; only the accusation
+        // waits for evidence the model is entitled to give.
+        if (!lineReliableRef.current) {
+          return;
+        }
+
         // Evaluate alert escalation
         let level: 0 | 1 | 2 = 0;
         if (chunk.band === 'RECOMMEND VERIFICATION') {
@@ -157,6 +170,10 @@ export const CallDemoPage: React.FC = () => {
           setAlertLevel(level);
           sound.playCallAdvisoryChime();
         }
+      },
+      onLineQuality: (quality) => {
+        lineReliableRef.current = quality.reliable;
+        setLineQuality(quality);
       },
       onDurationTick: (secs) => {
         setCallDuration(secs);
@@ -224,6 +241,35 @@ export const CallDemoPage: React.FC = () => {
           </GlassButton>
         </div>
       </div>
+
+      {/* ─── Line Quality Guard ───────────────────────────────────────
+          Says out loud that the score is being withheld, and why. A quiet suppression
+          would look identical to a clean call, which is the wrong thing to show an
+          operator deciding whether to release money. */}
+      {isInCall && lineQuality && !lineQuality.reliable && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="card-apple p-5 border border-[var(--signal-amber)] bg-[var(--signal-amber)]/10"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-[var(--signal-amber)]">
+                Line degraded — acoustic verdict withheld
+              </p>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">
+                Receiving {lineQuality.bitrateKbps} kbps. Below ~20 kbps Opus codes speech
+                parametrically, which leaves the same artefacts synthesis does — the acoustic
+                signal cannot separate the two, so it is not reported. Use the live challenge
+                to verify this caller.
+              </p>
+            </div>
+            <span className="font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">
+              {lineQuality.bitrateKbps} kbps
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* ─── High-Priority Forensic Alert Banner ──────────────────────── */}
       {alertLevel > 0 && (

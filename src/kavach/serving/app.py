@@ -46,7 +46,7 @@ from kavach.fusion.calibrate import ScoreFusion
 from kavach.semantic.analyse import analyse as analyse_semantics
 from kavach.semantic.analyse import combine as combine_semantics
 from kavach.semantic.markers import assess as assess_markers
-from kavach.serving.engine import StreamingSession
+from kavach.serving.engine import BANDS, DEPLOYMENT_PRIOR, StreamingSession
 from kavach.serving.store import CallStore
 from kavach.utils.paths import load_dotenv, models_dir, project_root
 
@@ -275,9 +275,16 @@ def health() -> dict:
         "status": "ready" if ready else "model_not_trained",
         "detail": STATE["error"],
         **STATE.get("meta", {}),
+        # The prior and the band floors belong in the same payload as the score they
+        # govern. A risk of 0.72 means nothing without them, and reading it against the
+        # wrong pair is how the operating point drifted from the docs in the first place.
+        "bonafide_prior": DEPLOYMENT_PRIOR,
+        "bands": {label: floor for floor, label in BANDS},
         "note": (
             "Probability is calibrated in-domain: ECE 0.061 on the fitting split, 0.26 "
-            "cross-dataset. Off-domain it ranks reliably and means less than it appears to."
+            "cross-dataset. Off-domain it ranks reliably and means less than it appears to. "
+            f"Risk is 1 - P(bonafide) against an assumed base rate of {DEPLOYMENT_PRIOR} "
+            "bonafide (SONARA_BONAFIDE_PRIOR); the bands are only meaningful against it."
         ),
     }
 

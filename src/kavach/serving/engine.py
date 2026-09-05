@@ -16,6 +16,7 @@ an error.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -38,11 +39,64 @@ from kavach.signals.scorer import SignalScorer
 # Advisory labels over one calibrated number. Rejection is not an option the system
 # offers - at the measured cross-dataset error rate a confident block would be wrong
 # often, and being wrong means refusing a real caller.
+#
+# These floors are read against a risk that has had `DEPLOYMENT_PRIOR` applied. Changing
+# one without the other moves the operating point silently: the same 0.90 means a very
+# different raw score at a 0.5 prior than at a 0.9 one. README and evidence.md quote
+# 0.50/0.70, which described an earlier build; the served numbers are these.
 BANDS = [
     (0.90, "RECOMMEND VERIFICATION"),
     (0.70, "ELEVATED"),
     (0.00, "NO ACTION"),
 ]
+
+# Expected bonafide rate of the incoming call stream.
+#
+# `ScoreFusion` is fitted with class_weight="balanced", so the probability it emits is
+# expressed against a 50/50 base rate: it answers "given an even mix of real and
+# synthetic callers, which is this?". A call stream is not an even mix. Left uncorrected
+# the effect is large and one-directional - a window the model itself scores as exactly
+# undecided (raw log-likelihood ratio 0.0, P(bonafide) == P(spoof)) came back as risk
+# 0.894, which is ELEVATED, because the 50% risk point sits at a raw score of +2.97
+# rather than at 0.
+#
+# `predict_proba` has taken a `prior` for exactly this since the calibrator was written
+# and eval_fusion.py passes one; the serving path never did, so every live call was
+# scored against a base rate nobody deploys into.
+#
+# 0.7 is measured, not assumed. scripts/eval_operating_point.py swept prior against band
+# floor over 600 In-the-Wild calls (280 human, 184 clone) and this is where the curve is
+# worth sitting - 71.7% of clones caught for 5.4% of genuine callers challenged:
+#
+#     prior  floor   humans flagged   clones caught
+#     fitted  0.50            9.6%           81.5%
+#     0.70    0.70            5.4%           71.7%   <- here
+#     fitted  0.90            4.6%           66.8%
+#     0.90    0.90            1.8%           46.2%
+#
+# 0.9 was the first choice here and it was wrong: it caught fewer than half the clones,
+# which is not a fraud detector. Detection was worth the extra ~2.5 points of false
+# alarm because the action on this side of the line is "ask the caller to verify", not
+# "reject the caller" - a challenge costs a real person seconds, and the whole system is
+# built to never spend more than that on them.
+#
+# Note from the same sweep that this and the band floors are ONE knob, not two: prior
+# 0.90 with a 0.50 floor lands on exactly the same 4.6%/66.8% as the fitted prior with a
+# 0.90 floor. Moving both is moving one thing twice.
+#
+# The shift is a constant in log-odds, so it cannot reorder anything and EER is unchanged
+# at 13.58% wherever it is set. It chooses where the errors fall; it does not reduce
+# them. Only a better checkpoint does that.
+DEPLOYMENT_PRIOR = float(os.environ.get("SONARA_BONAFIDE_PRIOR", "0.7"))
+
+# How far below a band's floor the smoothed risk must fall, and for how many consecutive
+# updates, before the live band steps back down. Two conditions rather than one because
+# either alone flaps: a bare floor test oscillates on a boundary, and a bare run test
+# steps down off a value still grazing it. Four updates is two seconds at the 0.5 s
+# serving hop - longer than the 1.5 s aggregator half-life, so the excursion that caused
+# the escalation has actually decayed out of the average before the label follows.
+DE_ESCALATE_MARGIN = 0.05
+DE_ESCALATE_UPDATES = 4
 
 
 @dataclass
@@ -95,12 +149,18 @@ class StreamingSession:
         dwell: int = DEFAULT_DWELL,
         use_vad: bool = True,
         warmup_emit: bool = False,
+        bonafide_prior: float | None = DEPLOYMENT_PRIOR,
     ):
         if model is None or calibrator is None:
             raise ValueError("a session needs both a checkpoint and a fitted calibrator")
+        if bonafide_prior is not None and not 0.0 < bonafide_prior < 1.0:
+            raise ValueError(f"bonafide_prior must lie strictly between 0 and 1, got {bonafide_prior}")
         self.model = model
         self.extractor = extractor
         self.calibrator = calibrator
+        # None means "score against the calibrator's own fitted base rate", which is what
+        # the offline harnesses want when they are reproducing a fitted number.
+        self.bonafide_prior = bonafide_prior
         self.vad = vad if (vad is not None or not use_vad) else SileroVAD()
         self.prosody_scorer = prosody_scorer
         self.use_vad = use_vad
@@ -119,7 +179,8 @@ class StreamingSession:
         self._vad_silent_run = 0
         self._peak = 0.0
         self._peak_instant = 0.0
-        self._runs = dict.fromkeys((floor for floor, _ in BANDS), 0)
+        # Consecutive updates the smoothed risk has sat clear of the current band's floor.
+        self._below_run = 0
 
     # -- scoring ----------------------------------------------------------------------
 
@@ -161,16 +222,47 @@ class StreamingSession:
                     speech_duration = min(added, len(tail) / TARGET_SR)
         return speech_duration
 
-    def _band(self, smoothed: float, instant: float = 0.0) -> str:
-        """The highest band the call has reached so far."""
-        current = "NO ACTION"
+    @staticmethod
+    def _band_for(risk: float) -> str:
+        """The band a single risk value falls in. No history, no hysteresis."""
         for floor, label in BANDS:
-            if smoothed >= floor:
-                current = label
-                break
+            if risk >= floor:
+                return label
+        return "NO ACTION"
+
+    def _band(self, smoothed: float) -> str:
+        """The live band: escalates at once, steps back down only on sustained evidence.
+
+        This used to be a high-water mark - the highest band the call had ever reached,
+        with no way back. One noisy window then marked a caller for the remainder of the
+        call, and because the aggregator is an average over a 1.5 s half-life, a single
+        excursion above a floor keeps the smoothed trace up for several updates after the
+        audio that caused it has passed. A genuine caller who clipped a microphone once
+        stayed ELEVATED until they hung up, which is exactly the failure this system is
+        least willing to make.
+
+        Escalation stays immediate: evidence of synthesis should show the moment it
+        arrives. Only the way down is damped, and it is damped twice over - the estimate
+        has to clear the floor by a margin, and stay clear for several consecutive
+        updates - so the label cannot flap while the smoothed value sits on a boundary.
+
+        The high-water mark is not lost, it just is not this number: `_peak` keeps it and
+        `summary()` reports the verdict from there.
+        """
         order = [label for _, label in BANDS]
+        current = self._band_for(smoothed)
         previous = self.history[-1].band if self.history else "NO ACTION"
-        return current if order.index(current) <= order.index(previous) else previous
+
+        if order.index(current) <= order.index(previous):
+            self._below_run = 0
+            return current
+
+        floor = next(f for f, label in BANDS if label == previous)
+        self._below_run = self._below_run + 1 if smoothed < floor - DE_ESCALATE_MARGIN else 0
+        if self._below_run < DE_ESCALATE_UPDATES:
+            return previous
+        self._below_run = 0
+        return current
 
     @torch.no_grad()
     def push(self, pcm: np.ndarray) -> list[ChunkResult]:
@@ -221,8 +313,12 @@ class StreamingSession:
                 row["prosody"] = np.nan
 
         # P(bonafide) from the fitted calibrator; risk is its complement, flipped once.
+        # The prior re-expresses that probability against the base rate of the stream
+        # this is actually deployed into - see DEPLOYMENT_PRIOR.
         calib_input = pd.DataFrame([row])
-        risk = 1.0 - float(self.calibrator.predict_proba(calib_input)[0])
+        risk = 1.0 - float(
+            self.calibrator.predict_proba(calib_input, prior=self.bonafide_prior)[0]
+        )
 
         # A warmup chunk is real audio zero-padded out to a full window, so most of what
         # the model sees is digital silence. Silence reads as bonafide, which drags the
@@ -255,7 +351,7 @@ class StreamingSession:
         band = (
             self.history[-1].band
             if warmup and self.history
-            else self._band(smoothed, instant=risk if speech_s > 0.0 else 0.0)
+            else self._band(smoothed)
         )
         result = ChunkResult(
             index=chunk.index,
@@ -284,7 +380,12 @@ class StreamingSession:
             peak=round(self._peak, 4),
             peak_instant=round(self._peak_instant, 4),
             final=round(self.aggregator.smoothed, 4),
-            band=self.history[-1].band if self.history else "NO ACTION",
+            # From the peak, not from the last chunk. The live band de-escalates now, so
+            # reading the final one here would let a call that was RECOMMEND VERIFICATION
+            # for thirty seconds be filed as NO ACTION because it ended quietly. The
+            # verdict and the record want the worst sustained level; the operator's live
+            # display wants the current one. They are different questions.
+            band=self._band_for(self._peak) if self.history else "NO ACTION",
             declared_at=(
                 round(self.aggregator.declared_at, 2)
                 if self.aggregator.declared_at is not None
