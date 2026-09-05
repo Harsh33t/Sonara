@@ -16,6 +16,9 @@ that produces plausible output is the one failure this project refuses to ship.
 Raw audio is never written to disk. Uploads are decoded in memory and discarded once
 scored, and the WebSocket keeps only the ring buffer the chunker needs. What persists is
 features and scores, which is the storage rule the whole system is built to.
+
+Security Note: Prototype — no authentication on endpoints. Production deployment
+requires JWT or API-key middleware. Intended for LAN-only demo use.
 """
 
 from __future__ import annotations
