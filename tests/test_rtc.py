@@ -100,6 +100,97 @@ def test_the_server_never_handles_media():
     assert "MediaStream" not in source
 
 
+# -- a room has to survive a peer that leaves badly -------------------------------------
+
+
+def test_a_room_held_by_a_dead_socket_still_takes_two_real_callers(client):
+    """The failure this prevents: a killed tab, a slept laptop, or a phone switching from
+    wifi to mobile data leaves a socket the server still counts. Two of those and the room
+    is full forever - the next pair is refused from a room with nobody in it, and there is
+    nothing they can do about it from their end."""
+    from starlette.websockets import WebSocketState
+
+    class DeadSocket:
+        client_state = WebSocketState.DISCONNECTED
+
+        async def send_json(self, _payload):
+            raise RuntimeError("socket is gone")
+
+        async def send_text(self, _text):
+            raise RuntimeError("socket is gone")
+
+    app_module.ROOMS["ghost"] = [DeadSocket(), DeadSocket()]
+
+    with client.websocket_connect("/rtc/ghost") as a:
+        first = a.receive_json()
+        assert first["type"] == "joined", "a dead peer must not make the room full"
+        assert first["peers"] == 1
+        with client.websocket_connect("/rtc/ghost") as b:
+            assert b.receive_json()["initiator"] is True
+
+
+def test_one_peer_dying_does_not_disconnect_the_other(client):
+    """Relaying used to raise into the sender's handler, so the peer that was still fine
+    got torn down because the other one left badly."""
+    from starlette.websockets import WebSocketState
+
+    class DeadSocket:
+        client_state = WebSocketState.CONNECTED  # looks alive until you write to it
+
+        async def send_json(self, _payload):
+            raise RuntimeError("socket is gone")
+
+        async def send_text(self, _text):
+            raise RuntimeError("socket is gone")
+
+    with client.websocket_connect("/rtc/room6") as a:
+        a.receive_json()
+        app_module.ROOMS["room6"].append(DeadSocket())
+        a.send_text(json.dumps({"type": "offer", "sdp": "v=0"}))
+        # The send failed on the far side; this side keeps working.
+        a.send_text(json.dumps({"type": "ping"}))
+        assert a.receive_json()["type"] == "pong"
+        assert len(app_module.ROOMS["room6"]) == 1, "the dead peer should have been dropped"
+
+
+def test_ping_is_answered_here_and_never_reaches_the_other_peer(client):
+    """A client needs to prove the socket is still two-way before it trusts the room it
+    is sitting in. That check must not look like signalling to the other side."""
+    with client.websocket_connect("/rtc/room7") as a:
+        a.receive_json()
+        with client.websocket_connect("/rtc/room7") as b:
+            b.receive_json()
+            a.receive_json()  # peer-joined
+            b.send_text(json.dumps({"type": "ping"}))
+            assert b.receive_json() == {"type": "pong"}
+            b.send_text(json.dumps({"type": "offer", "sdp": "v=0"}))
+            assert a.receive_json()["type"] == "offer", "only the offer should have crossed"
+
+
+def test_a_restart_request_reaches_the_peer_that_can_act_on_it(client):
+    """Only the side that offered can regather ICE with a new offer. The answering side
+    has to be able to ask, or a stalled call is stalled permanently."""
+    with client.websocket_connect("/rtc/room8") as a:
+        a.receive_json()
+        with client.websocket_connect("/rtc/room8") as b:
+            b.receive_json()
+            a.receive_json()
+            a.send_text(json.dumps({"type": "restart"}))
+            assert b.receive_json()["type"] == "restart"
+
+
+def test_junk_message_types_are_still_dropped(client):
+    """The relay is setup-only. Anything outside that set is not passed on."""
+    with client.websocket_connect("/rtc/room9") as a:
+        a.receive_json()
+        with client.websocket_connect("/rtc/room9") as b:
+            b.receive_json()
+            a.receive_json()
+            b.send_text(json.dumps({"type": "audio", "pcm": "..."}))
+            b.send_text(json.dumps({"type": "answer", "sdp": "v=0"}))
+            assert a.receive_json()["type"] == "answer", "the junk frame must not have crossed"
+
+
 # -- telling the second device where to connect ----------------------------------------
 
 

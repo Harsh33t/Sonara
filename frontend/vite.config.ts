@@ -3,6 +3,28 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'url'
 
+// The backend the dev server proxies to. Every route below is written once, against one
+// host, because they had drifted: the API port was hard-coded per-route and no longer
+// matched the port the server is actually started on, so /rtc and /stream 502'd and the
+// call page sat on "connecting" with nothing in the console to say why. One constant,
+// overridable with VITE_API_PORT for anyone running the backend somewhere else.
+const apiPort = process.env.VITE_API_PORT ?? '8100'
+const apiHost = process.env.VITE_API_HOST ?? '127.0.0.1'
+const httpTarget = `http://${apiHost}:${apiPort}`
+const wsTarget = `ws://${apiHost}:${apiPort}`
+
+const httpRoutes = ['/health', '/analyze', '/calls', '^/call/.*/report', '/challenge', '/semantic', '/net']
+const wsRoutes = ['/stream', '/rtc']
+
+const proxy = {
+  ...Object.fromEntries(
+    httpRoutes.map((route) => [route, { target: httpTarget, changeOrigin: true }])
+  ),
+  ...Object.fromEntries(
+    wsRoutes.map((route) => [route, { target: wsTarget, ws: true, changeOrigin: true }])
+  ),
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -16,46 +38,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: {
-      '/health': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-      '/analyze': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-      '/stream': {
-        target: 'ws://127.0.0.1:8000',
-        ws: true,
-        changeOrigin: true,
-      },
-      '/rtc': {
-        target: 'ws://127.0.0.1:8000',
-        ws: true,
-        changeOrigin: true,
-      },
-      '/calls': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-      '^/call/.*/report': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-      '/challenge': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-      '/semantic': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-      '/net': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-    },
+    proxy,
   },
   build: {
     outDir: 'dist',

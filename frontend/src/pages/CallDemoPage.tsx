@@ -38,6 +38,11 @@ export const CallDemoPage: React.FC = () => {
     peerCount: 0,
   });
   const [isInCall, setIsInCall] = useState<boolean>(false);
+  // True from the moment Join is pressed until the client is torn down. isInCall means
+  // media is flowing; this means an attempt is in progress. Without the distinction a
+  // negotiation that stalls leaves Join disabled and no Hang Up rendered, so the only
+  // way out of a stuck connect is reloading the page.
+  const [isActive, setIsActive] = useState<boolean>(false);
   const [callDuration, setCallDuration] = useState<number>(0);
   const [history, setHistory] = useState<ChunkResult[]>([]);
   const [currentScore, setCurrentScore] = useState<number | null>(null);
@@ -113,12 +118,14 @@ export const CallDemoPage: React.FC = () => {
       clientRef.current.hangup();
     }
     setIsInCall(false);
+    setIsActive(false);
     highestAlertRef.current = 0;
     setAlertLevel(0);
   }, []);
 
   const handleJoin = useCallback(async () => {
-    if (isInCall) return;
+    if (isActive) return;
+    setIsActive(true);
 
     // Reset session states
     setHistory([]);
@@ -133,7 +140,15 @@ export const CallDemoPage: React.FC = () => {
         setCallStatus(status);
         if (status.type === 'live') {
           setIsInCall(true);
-        } else if (status.type === 'ended' || status.type === 'idle' || status.type === 'failed') {
+          setIsActive(true);
+        } else if (status.type === 'peer_left') {
+          // Still in the room, just alone in it. The attempt stays active so the next
+          // device can walk straight in without anyone pressing Join again.
+          setIsInCall(false);
+        } else if (status.type === 'ended' || status.type === 'idle' || status.type === 'error') {
+          setIsInCall(false);
+          setIsActive(false);
+        } else if (status.type === 'failed') {
           setIsInCall(false);
         }
       },
@@ -189,8 +204,9 @@ export const CallDemoPage: React.FC = () => {
       await client.join(room);
     } catch {
       setIsInCall(false);
+      setIsActive(false);
     }
-  }, [isInCall, room]);
+  }, [isActive, room]);
 
   useEffect(() => {
     return () => {
@@ -202,7 +218,13 @@ export const CallDemoPage: React.FC = () => {
 
   const getStatusColor = () => {
     if (callStatus.type === 'live') return 'bg-success-green text-success-green';
-    if (callStatus.type === 'connecting' || callStatus.type === 'negotiating' || callStatus.type === 'requesting_permission')
+    if (
+      callStatus.type === 'connecting' ||
+      callStatus.type === 'negotiating' ||
+      callStatus.type === 'requesting_permission' ||
+      callStatus.type === 'waiting' ||
+      callStatus.type === 'peer_left'
+    )
       return 'bg-amber-advisory text-amber-advisory';
     if (callStatus.type === 'failed' || callStatus.type === 'error')
       return 'bg-coral-urgent text-coral-urgent';
@@ -456,19 +478,18 @@ export const CallDemoPage: React.FC = () => {
             <input
               type="text"
               value={room}
-              disabled={isInCall}
+              disabled={isActive}
               onChange={(e) => setRoom(e.target.value)}
               placeholder="room name"
               className="px-3.5 py-1.5 rounded-lg text-xs font-mono bg-[var(--btn-secondary-bg)] border border-[var(--btn-secondary-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-blue)] transition-colors w-32"
             />
 
-            {!isInCall ? (
+            {!isActive ? (
               <GlassButton
                 variant="primary"
                 size="sm"
                 icon={<PhoneCall className="w-3.5 h-3.5" />}
                 onClick={handleJoin}
-                disabled={callStatus.type === 'connecting' || callStatus.type === 'negotiating'}
               >
                 Join Call
               </GlassButton>
@@ -479,7 +500,7 @@ export const CallDemoPage: React.FC = () => {
                 icon={<PhoneOff className="w-3.5 h-3.5" />}
                 onClick={handleHangup}
               >
-                Hang Up
+                {isInCall ? 'Hang Up' : 'Cancel'}
               </GlassButton>
             )}
           </div>

@@ -335,6 +335,49 @@ through 16 kbps Opus) sits above three of the four missed clones; on this eviden
 threshold separates them, and tuning one on 23 clips is the overfitting CLAUDE.md warns
 about. The honest levers are the wideband retrain and more speech.
 
+## The call demo connects now — what was actually wrong (2026-09-05)
+
+Four separate faults, three of them silent. Measured with two headless Chromium contexts
+on fake microphones, both against the built SPA on `:8100` and through the vite dev proxy.
+Before: one sample connected in 4.6s, another took 30s and logged an SDP error. After:
+host is in the room in **0.56s**, media flows **~1.0-1.2s** after the second device joins,
+five runs in a row, no console errors.
+
+1. **The vite dev proxy pointed at `:8000`; the server runs on `:8100`.** Every backend
+   route was hard-coded per-route in `vite.config.ts` and had drifted. In dev, `/rtc` and
+   `/stream` 502'd, so the call page could not work at all - and it said "connecting"
+   rather than anything true. The proxy is now written once against one host, overridable
+   with `VITE_API_PORT`. `make serve` said 8000 too; it now says 8100 like everything else.
+
+2. **The room join was serialised behind the microphone prompt.** `join()` awaited
+   `getUserMedia` before opening the signalling socket, so until somebody read a browser
+   dialog and clicked Allow, that peer was not in the room - the second device connected
+   to an empty room and both screens sat on "connecting". Signalling needs no microphone.
+   The socket and the mic now open together; only `createOffer`/`createAnswer` await
+   `micReady`. This is the largest real-world win and the one the automated test cannot
+   measure, because a fake device never prompts.
+
+3. **A peer that left badly poisoned the room.** Sockets from killed tabs and slept
+   laptops stayed counted, so two of them made a room permanently "full", and a failed
+   relay `send` raised into the *sender's* handler - the peer that was still fine got
+   disconnected because the other one left. `_prune_dead_peers` and `_relay` in
+   `serving/app.py` fix both; `tests/test_rtc.py` pins them.
+
+4. **Nothing ever gave up.** A stalled negotiation said "connecting" forever, with Join
+   disabled and no Hang Up rendered, so the only exit was a page reload. There is now an
+   ICE restart at 8s, an honest failure message at 20s, and a Cancel button throughout.
+   The restart must only fire from `signalingState === 'stable'` - restarting mid-flight
+   builds an offer against transceivers the peer has not agreed to and Chromium rejects it
+   with "the order of m-lines in subsequent offer doesn't match". That was the 30s run.
+
+Also: the host now hears that it is hosting ("Room X is live - waiting for the other
+device"), instead of "Connecting to signalling room..." until someone else shows up. And
+`peer-left` rebuilds the peer connection, so a second caller can walk into the same room
+without the host pressing Join again.
+
+Verifying it: `playwright` is installed in `.venv` only (not in `pyproject.toml`). Scripts
+live in the session scratchpad; the durable coverage is `tests/test_rtc.py`, 14 tests.
+
 ## What exists now, end to end
 
 **Detector.** Frozen XLS-R + AASIST head. `models_store/codec_augmented/best.pt` is the
