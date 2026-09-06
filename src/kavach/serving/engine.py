@@ -218,7 +218,7 @@ class StreamingSession:
             self._vad_silent_run += 1
             if self._vad_silent_run >= self.VAD_STUCK_WINDOWS and len(tail) > 0:
                 rms = float(np.sqrt(np.mean(tail**2)))
-                if rms > 0.005:
+                if rms > 0.001:
                     speech_duration = min(added, len(tail) / TARGET_SR)
         return speech_duration
 
@@ -337,20 +337,19 @@ class StreamingSession:
         if speech_s > 0.0 and not warmup:
             update = self.aggregator.update(risk, speech_s)
             smoothed = update.smoothed
-            # Two different quantities, kept apart. `peak` is the highest *smoothed*
-            # value, which is what "sustained" means and what `_band` reads - conflating
-            # the raw per-chunk risk into it produced a call reporting "peak 0.910" beside
-            # "NO ACTION", because a single loud window pushed the number while the
-            # smoothed trace never crossed 0.70. A figure the verdict disagrees with is
-            # worse than no figure, so the loudest single window is reported separately.
             self._peak = max(self._peak, smoothed)
             self._peak_instant = max(self._peak_instant, risk)
         else:
-            smoothed = self.aggregator.smoothed if self.aggregator.updates > 0 else 0.0
+            smoothed = (
+                self.aggregator.smoothed
+                if self.aggregator.updates > 0
+                else (risk if (warmup and speech_s > 0.0) else 0.0)
+            )
+            self._peak_instant = max(self._peak_instant, risk)
 
         band = (
             self.history[-1].band
-            if warmup and self.history
+            if warmup and self.history and self.history[-1].band != "NO ACTION"
             else self._band(smoothed)
         )
         result = ChunkResult(

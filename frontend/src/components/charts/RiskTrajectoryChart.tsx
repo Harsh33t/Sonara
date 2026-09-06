@@ -29,20 +29,21 @@ export const RiskTrajectoryChart: React.FC<RiskTrajectoryChartProps> = ({
   const sx = (t: number) => PAD.l + (t / maxT) * (W - PAD.l - PAD.r);
 
   const lastPoint = history.length ? history[history.length - 1] : null;
+  const lastEffectiveRisk = lastPoint ? (lastPoint.smoothed > 0 ? lastPoint.smoothed : lastPoint.instant) : 0;
   const declaredPoint = history.find((p) => p.declared_at !== null && p.declared_at !== undefined);
 
   const lineColor = useMemo(() => {
     if (!lastPoint) return 'var(--signal-green)';
-    if (lastPoint.smoothed >= 0.9) return 'var(--signal-coral)';
-    if (lastPoint.smoothed >= 0.7) return 'var(--signal-amber)';
+    if (lastEffectiveRisk >= 0.9) return 'var(--signal-coral)';
+    if (lastEffectiveRisk >= 0.7) return 'var(--signal-amber)';
     return 'var(--signal-green)';
-  }, [lastPoint]);
+  }, [lastPoint, lastEffectiveRisk]);
 
-  // Path data for smoothed curve
+  // Path data for smoothed curve (falls back to instant for early/warmup frames)
   const smoothedPath = useMemo(() => {
     if (!history.length) return '';
     return history
-      .map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(p.end_s).toFixed(1)},${sy(p.smoothed).toFixed(1)}`)
+      .map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(p.end_s).toFixed(1)},${sy(p.smoothed > 0 ? p.smoothed : p.instant).toFixed(1)}`)
       .join(' ');
   }, [history, maxT]);
 
@@ -75,7 +76,7 @@ export const RiskTrajectoryChart: React.FC<RiskTrajectoryChartProps> = ({
           <span>4s window &middot; 1s hop</span>
           {lastPoint && (
             <span className="text-[var(--text-primary)] font-medium">
-              Smoothed: <span className="tabular-nums">{formatProbability(lastPoint.smoothed)}</span>
+              Smoothed: <span className="tabular-nums">{formatProbability(lastEffectiveRisk)}</span>
             </span>
           )}
         </div>
@@ -255,13 +256,13 @@ export const RiskTrajectoryChart: React.FC<RiskTrajectoryChartProps> = ({
             <g>
               <circle
                 cx={sx(lastPoint.end_s)}
-                cy={sy(lastPoint.smoothed)}
+                cy={sy(lastEffectiveRisk)}
                 r="9"
                 fill={lineColor}
                 opacity="0.25"
                 className="animate-ping"
               />
-              <circle cx={sx(lastPoint.end_s)} cy={sy(lastPoint.smoothed)} r="4.5" fill={lineColor} />
+              <circle cx={sx(lastPoint.end_s)} cy={sy(lastEffectiveRisk)} r="4.5" fill={lineColor} />
             </g>
           )}
         </svg>

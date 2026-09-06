@@ -14,6 +14,8 @@ export class AudioStreamClient {
   private ws: WebSocket | null = null;
   private audioCtx: AudioContext | null = null;
   private mediaStream: MediaStream | null = null;
+  private sourceNode: MediaStreamAudioSourceNode | null = null;
+  private muteNode: GainNode | null = null;
   private processor: ScriptProcessorNode | null = null;
   private callbacks: StreamCallbacks = {};
   private analyser: AnalyserNode | null = null;
@@ -64,9 +66,9 @@ export class AudioStreamClient {
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
-          echoCancellation: false,
+          echoCancellation: true,
           noiseSuppression: false,
-          autoGainControl: false,
+          autoGainControl: true,
         },
       });
     } catch (err: unknown) {
@@ -76,7 +78,19 @@ export class AudioStreamClient {
     }
 
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.audioCtx = new AudioContextClass();
+    try {
+      this.audioCtx = new AudioContextClass({ sampleRate: 16000 });
+    } catch {
+      this.audioCtx = new AudioContextClass();
+    }
+    if (this.audioCtx.state === 'suspended') {
+      await this.audioCtx.resume();
+    }
+    this.audioCtx.onstatechange = () => {
+      if (this.audioCtx?.state === 'suspended' && this.isStreaming && !this.isStopping) {
+        this.audioCtx.resume().catch(() => {});
+      }
+    };
     const sampleRate = this.audioCtx.sampleRate;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -128,12 +142,15 @@ export class AudioStreamClient {
 
   private attachAudioGraph(): void {
     if (!this.audioCtx || !this.mediaStream) return;
+    if (this.audioCtx.state === 'suspended') {
+      this.audioCtx.resume().catch(() => {});
+    }
 
-    const source = this.audioCtx.createMediaStreamSource(this.mediaStream);
+    this.sourceNode = this.audioCtx.createMediaStreamSource(this.mediaStream);
     this.analyser = this.audioCtx.createAnalyser();
     this.analyser.fftSize = 128;
     this.analyser.smoothingTimeConstant = 0.75;
-    source.connect(this.analyser);
+    this.sourceNode.connect(this.analyser);
 
     this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
 
@@ -144,11 +161,11 @@ export class AudioStreamClient {
       this.ws.send(float32.buffer);
     };
 
-    source.connect(this.processor);
-    const mute = this.audioCtx.createGain();
-    mute.gain.value = 0;
-    this.processor.connect(mute);
-    mute.connect(this.audioCtx.destination);
+    this.sourceNode.connect(this.processor);
+    this.muteNode = this.audioCtx.createGain();
+    this.muteNode.gain.value = 0;
+    this.processor.connect(this.muteNode);
+    this.muteNode.connect(this.audioCtx.destination);
   }
 
   /** Start a secondary MediaRecorder on the same stream for periodic blob capture (Option B). */
@@ -200,6 +217,20 @@ export class AudioStreamClient {
         this.processor.disconnect();
       } catch {}
       this.processor = null;
+    }
+
+    if (this.sourceNode) {
+      try {
+        this.sourceNode.disconnect();
+      } catch {}
+      this.sourceNode = null;
+    }
+
+    if (this.muteNode) {
+      try {
+        this.muteNode.disconnect();
+      } catch {}
+      this.muteNode = null;
     }
 
     if (this.mediaStream) {
