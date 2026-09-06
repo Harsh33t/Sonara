@@ -3,7 +3,7 @@
 <br/>
 
 <p align="center">
-  <img src="docs/assets/sonara_shield.png" alt="SONARA Telephony Defense Core" width="360" />
+  <img src="docs/assets/sonara-logo.png" alt="SONARA - Trust in Every Voice" width="220" />
 </p>
 
 # SONARA™
