@@ -134,7 +134,6 @@ def cyclic_extend_audio(
 
     # Smooth reflection boundaries with subtle raised-cosine crossfades
     if fade_len > 1 and arr.size < target_length:
-        ramp = 0.5 * (1.0 - np.cos(np.linspace(0, np.pi, fade_len, dtype=np.float32)))
         boundary = arr.size
         while boundary < target_length:
             left_start = max(0, boundary - fade_len // 2)

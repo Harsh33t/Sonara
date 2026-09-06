@@ -42,43 +42,59 @@ def family_of(text: str) -> str | None:
 CAUGHT = [
     (
         "digital_arrest",
-        "Your Aadhaar has been linked to a crime. You are under digital arrest. "
-        "Do not disconnect the call.",
+        (
+            "Your Aadhaar has been linked to a crime. You are under digital arrest. "
+            "Do not disconnect the call."
+        ),
     ),
     (
         "fake_kyc",
-        "Your KYC is expired. Your bank account will be blocked today. Read me the OTP "
-        "to complete verification.",
+        (
+            "Your KYC is expired. Your bank account will be blocked today. Read me the OTP "
+            "to complete verification."
+        ),
     ),
     (
         "courier_customs",
-        "Your parcel contains illegal material and is being held by customs. Transfer "
-        "25,000 rupees immediately or the case will be sent to the police.",
+        (
+            "Your parcel contains illegal material and is being held by customs. Transfer "
+            "25,000 rupees immediately or the case will be sent to the police."
+        ),
     ),
     (
         "credential_upi",
-        "I am calling from the bank. Tell me the OTP that just arrived so I can verify "
-        "your account.",
+        (
+            "I am calling from the bank. Tell me the OTP that just arrived so I can verify "
+            "your account."
+        ),
     ),
     (
         "refund_cashback",
-        "Your refund is pending. Accept the UPI collect request and enter your PIN to "
-        "receive the money right now.",
+        (
+            "Your refund is pending. Accept the UPI collect request and enter your PIN to "
+            "receive the money right now."
+        ),
     ),
     (
         "investment",
-        "Guaranteed returns of 40 percent monthly on our trading platform. You must pay "
-        "the tax before withdrawal, immediately, and do not discuss it with anyone.",
+        (
+            "Guaranteed returns of 40 percent monthly on our trading platform. You must pay "
+            "the tax before withdrawal, immediately, and do not discuss it with anyone."
+        ),
     ),
     (
         "loan_banking",
-        "Your loan is approved. Transfer the processing fee immediately and do not tell "
-        "anyone, or the sanction will lapse today.",
+        (
+            "Your loan is approved. Transfer the processing fee immediately and do not tell "
+            "anyone, or the sanction will lapse today."
+        ),
     ),
     (
         "family_emergency",
-        "Papa, I'm your son, I've had an accident and I need money immediately. Don't "
-        "tell Mum. My friend will collect the money.",
+        (
+            "Papa, I'm your son, I've had an accident and I need money immediately. Don't "
+            "tell Mum. My friend will collect the money."
+        ),
     ),
 ]
 
@@ -368,9 +384,8 @@ def test_axes_are_reported_so_an_operator_can_see_why():
 
 # -- the language-model layer -----------------------------------------------------------
 
-from kavach.semantic.analyse import (  # noqa: E402
+from kavach.semantic.analyse import (
     SYSTEM_PROMPT,
-    TRANSCRIPT_TEMPLATE,
     LlmOpinion,
     analyse,
     combine,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 from fastapi.testclient import TestClient
 
 from kavach.semantic.analyse import analyse as analyse_semantics
@@ -15,10 +14,11 @@ from kavach.utils.groq_client import (
     deterministic_fir_brief,
     get_groq_api_key,
     groq_analyse_scam,
-    groq_generate_fir_brief,
     groq_transcribe,
     is_groq_available,
     set_groq_api_key,
+)
+from kavach.utils.groq_client import (
     test_groq_connection as check_groq_connection,
 )
 

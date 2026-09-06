@@ -39,6 +39,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketState
 
 from kavach.audio.io import TARGET_SR, load_audio
@@ -55,7 +56,6 @@ from kavach.serving.engine import BANDS, DEPLOYMENT_PRIOR, StreamingSession
 from kavach.serving.oob import OOB_MANAGER
 from kavach.serving.store import CallStore
 from kavach.utils.paths import load_dotenv, models_dir, project_root
-from pydantic import BaseModel, Field
 
 load_dotenv()
 
@@ -221,7 +221,7 @@ def _load() -> None:
             "prosody_fusion": STATE["prosody_scorer"] is not None,
             "is_fallback": False,
         }
-    except Exception as exc:  # noqa: BLE001 - recorded and surfaced by /health
+    except Exception as exc:
         logger.exception("Failed to load model artifacts")
         STATE["error"] = str(exc)
 
@@ -1055,7 +1055,7 @@ async def stream(ws: WebSocket) -> None:
                                     "scam_patterns": {"level": "none", "matches": [], "primary_family": None, "pattern_label": None, "axes": []},
                                     "language_model": {"level": "none", "rationale": "No intelligible speech detected in session", "indicators": []},
                                 })
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             logger.exception("End-of-stream semantic analysis error")
                             try:
                                 await ws.send_json({

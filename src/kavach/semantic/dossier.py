@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from kavach.semantic.india import redact
@@ -27,9 +27,9 @@ def generate_1930_dossier(
     reporting_entity: str = "Sonara Unified Telephony Defense Core",
 ) -> dict[str, Any]:
     """Compile an official 1930 / NCRP cybercrime complaint dossier from a call record."""
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     started_at = record_data.get("started_at") or time.time()
-    call_dt = datetime.fromtimestamp(started_at, tz=timezone.utc)
+    call_dt = datetime.fromtimestamp(started_at, tz=UTC)
 
     # Extract semantic & scam intelligence
     semantic_detail = record_data.get("semantic_detail") or {}

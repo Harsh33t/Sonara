@@ -52,7 +52,6 @@ _LAST_KEY_USED: str | None = None
 
 def get_groq_api_key() -> str | None:
     """Retrieve Groq API key from runtime override, os.environ, or .env file."""
-    global _RUNTIME_GROQ_KEY
     if _RUNTIME_GROQ_KEY:
         return _RUNTIME_GROQ_KEY
 
@@ -381,7 +380,7 @@ def deterministic_fir_brief(incident_data: dict[str, Any]) -> dict[str, Any]:
     synopsis = (
         f"A criminal impersonation and social engineering attempt was detected during incoming session "
         f"SNR-{call_id.upper()}. The unidentified caller executed an unauthorized coercive script matching the "
-        f"'{scam_label}' attack pattern, employing psychological urgency and false pretenses to extort sensitive "
+        f"'{scam_label}' (classification: {scam_family}) attack pattern, employing psychological urgency and false pretenses to extort sensitive "
         f"financial actions. Acoustic telemetry independently recorded a {risk_pct}% synthetic voice probability "
         f"({band.upper()} band), indicating algorithmic voice conversion or deepfake audio delivery."
     )

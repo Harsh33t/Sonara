@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from kavach.serving import app as app_module
-from kavach.serving.oob import OOB_MANAGER
 
 
 @pytest.fixture

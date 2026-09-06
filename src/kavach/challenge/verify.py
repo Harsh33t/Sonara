@@ -176,7 +176,7 @@ def transcribe(
 
     if model is None:
         try:
-            from kavach.utils.groq_client import is_groq_available, groq_transcribe
+            from kavach.utils.groq_client import groq_transcribe, is_groq_available
             if is_groq_available():
                 groq_text = groq_transcribe(arr, TARGET_SR)
                 if groq_text is not None:

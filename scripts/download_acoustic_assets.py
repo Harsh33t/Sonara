@@ -19,7 +19,6 @@ import argparse
 import sys
 import tarfile
 import urllib.request
-import zipfile
 from pathlib import Path
 
 import numpy as np

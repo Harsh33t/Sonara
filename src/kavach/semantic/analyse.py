@@ -164,7 +164,7 @@ def analyse(
     # Try Groq LPU hardware acceleration first if available and no test mock _post is passed
     if _post is None:
         try:
-            from kavach.utils.groq_client import is_groq_available, groq_analyse_scam
+            from kavach.utils.groq_client import groq_analyse_scam, is_groq_available
             if is_groq_available():
                 user_prompt = TRANSCRIPT_TEMPLATE.format(transcript=transcript.strip())
                 groq_dict = groq_analyse_scam(transcript.strip(), SYSTEM_PROMPT, user_prompt)
