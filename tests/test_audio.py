@@ -388,3 +388,83 @@ def test_every_declared_bitrate_actually_encodes():
             if done.returncode != 0 or not out.exists() or out.stat().st_size == 0:
                 broken.append(f"{key}@{bitrate // 1000}k")
     assert not broken, f"declared bitrates that will not encode at {TARGET_SR} Hz mono: {broken}"
+
+
+# -- RIR & Environmental Noise Tests ------------------------------------------
+
+
+def test_generate_synthetic_rir_properties():
+    from kavach.audio.impairments import generate_synthetic_rir
+
+    rng = np.random.default_rng(123)
+    rir = generate_synthetic_rir(SR, rt60_s=0.3, rng=rng)
+    assert rir.size == int(0.3 * SR)
+    assert np.max(np.abs(rir)) <= 1.0001
+    assert not np.isnan(rir).any()
+
+    # Direct path and early reflections carry significantly more energy than late tail
+    early = rir[: int(0.05 * SR)]
+    late = rir[-int(0.05 * SR) :]
+    assert np.mean(early**2) > np.mean(late**2) * 5.0
+
+
+def test_apply_room_reverberation(speech_like):
+    from kavach.audio.impairments import apply_room_reverberation
+
+    dry = speech_like.copy()
+    wet = apply_room_reverberation(dry, SR, rt60_s=0.25, wet_ratio=0.4, rng=np.random.default_rng(42))
+
+    assert wet.shape == dry.shape
+    assert not np.array_equal(dry, wet)
+    assert np.max(np.abs(wet)) <= 1.0
+    assert not np.isnan(wet).any()
+
+    # Zero wet ratio returns identical dry array
+    zero_wet = apply_room_reverberation(dry, SR, rt60_s=0.25, wet_ratio=0.0)
+    assert np.allclose(dry, zero_wet, atol=1e-5)
+
+
+def test_generate_procedural_noise_types():
+    from kavach.audio.impairments import generate_procedural_noise
+
+    rng = np.random.default_rng(99)
+    for ntype in ("babble", "street", "office", "white"):
+        noise = generate_procedural_noise(int(1.0 * SR), SR, noise_type=ntype, rng=rng)
+        assert noise.size == int(1.0 * SR)
+        assert not np.isnan(noise).any()
+        assert np.max(np.abs(noise)) <= 1.0
+        assert np.mean(noise**2) > 1e-4
+
+
+def test_apply_additive_noise_measures_accurate_snr():
+    from kavach.audio.impairments import apply_additive_noise, generate_procedural_noise
+
+    rng = np.random.default_rng(7)
+    tone = (0.2 * np.sin(2 * np.pi * 440 * np.arange(int(2.0 * SR)) / SR)).astype(np.float32)
+    noise = generate_procedural_noise(int(1.0 * SR), SR, noise_type="office", rng=rng)
+
+    target_snr = 15.0
+    # Additive noise with looping
+    mixed = apply_additive_noise(tone, noise, target_snr_db=target_snr, rng=rng)
+    assert mixed.size == tone.size
+    assert np.max(np.abs(mixed)) <= 1.0
+
+    # Effective noise component estimate
+    noise_est = mixed - tone
+    tone_power = float(np.mean(tone**2))
+    noise_power = float(np.mean(noise_est**2))
+    measured_snr = 10.0 * np.log10(tone_power / max(noise_power, 1e-12))
+    assert abs(measured_snr - target_snr) < 1.5, f"Expected {target_snr} dB, got {measured_snr:.2f} dB"
+
+
+def test_acoustic_presets_end_to_end(speech_like):
+    from kavach.audio.degrade import ACOUSTIC_PRESETS, TelephonyDegrader
+
+    for name, cfg in ACOUSTIC_PRESETS.items():
+        res = TelephonyDegrader(cfg).process_array(speech_like, SR, seed=42)
+        assert res.audio.size > 0, f"{name} produced empty audio"
+        assert not np.isnan(res.audio).any(), f"{name} produced NaNs"
+        assert np.max(np.abs(res.audio)) <= 1.0001, f"{name} clipped"
+        desc = cfg.describe()
+        assert len(desc) > 0
+

@@ -53,6 +53,12 @@ class DegradationConfig:
     agc: bool = False
     handset_filter: bool = False
     output_sample_rate: int = TARGET_SR
+    rir_rt60_s: float | None = None
+    rir_wet_ratio: float = 0.35
+    rir_path: str | None = None
+    environmental_noise_snr_db: float | None = None
+    environmental_noise_type: str | None = None
+    environmental_noise_path: str | None = None
     seed: int | None = None
 
     def __post_init__(self) -> None:
@@ -62,6 +68,10 @@ class DegradationConfig:
             raise ValueError(f"packet_loss must be in [0, 1), got {self.packet_loss}")
         if self.concealment not in imp.CONCEALMENT_MODES:
             raise ValueError(f"concealment must be one of {imp.CONCEALMENT_MODES}")
+        if not 0.0 <= self.rir_wet_ratio <= 1.0:
+            raise ValueError(f"rir_wet_ratio must be in [0, 1], got {self.rir_wet_ratio}")
+        if self.rir_rt60_s is not None and self.rir_rt60_s < 0.0:
+            raise ValueError(f"rir_rt60_s must be non-negative, got {self.rir_rt60_s}")
 
     def fingerprint(self) -> str:
         payload = json.dumps(asdict(self), sort_keys=True, default=str)
@@ -79,6 +89,14 @@ class DegradationConfig:
             )
         if self.jitter_rate:
             parts.append(f"{self.jitter_rate:.0%} jitter warp")
+        if self.rir_rt60_s is not None or self.rir_path is not None:
+            rir_desc = (
+                f"RIR ({self.rir_rt60_s:.2f}s RT60)" if self.rir_rt60_s is not None else "RIR file"
+            )
+            parts.append(f"{rir_desc} @ {int(self.rir_wet_ratio * 100)}% wet")
+        if self.environmental_noise_snr_db is not None:
+            noise_name = self.environmental_noise_type or "ambient"
+            parts.append(f"{noise_name} noise @ {self.environmental_noise_snr_db:g} dB SNR")
         if self.snr_db is not None:
             parts.append(f"{self.snr_db:g} dB SNR")
         if self.hum_db is not None:
@@ -172,22 +190,66 @@ CONSUMER_PRESETS: dict[str, DegradationConfig] = {
     ),
 }
 
-ALL_PRESETS: dict[str, DegradationConfig] = {**PRESETS, **SMARTPHONE_PRESETS, **CONSUMER_PRESETS}
+# Realistic acoustic presets with room impulse responses (RIR), environmental noise, and codecs
+ACOUSTIC_PRESETS: dict[str, DegradationConfig] = {
+    "smartphone_speakerphone_room": DegradationConfig(
+        codec="opus_wb",
+        rir_rt60_s=0.35,
+        rir_wet_ratio=0.40,
+        environmental_noise_snr_db=24.0,
+        environmental_noise_type="office",
+        noise_suppression_db=16.0,
+        agc=True,
+        handset_filter=True,
+    ),
+    "noisy_street_call": DegradationConfig(
+        codec="amr_nb",
+        bitrate=12200,
+        packet_loss=0.02,
+        environmental_noise_snr_db=14.0,
+        environmental_noise_type="street",
+        handset_filter=True,
+        noise_suppression_db=10.0,
+        agc=True,
+    ),
+    "boiler_room_scam": DegradationConfig(
+        codec="g711_alaw",
+        rir_rt60_s=0.45,
+        rir_wet_ratio=0.35,
+        environmental_noise_snr_db=18.0,
+        environmental_noise_type="babble",
+        packet_loss=0.01,
+        snr_db=26.0,
+        hum_db=45.0,
+    ),
+    "office_cubicle_voip": DegradationConfig(
+        codec="opus_nb",
+        bitrate=12000,
+        rir_rt60_s=0.20,
+        rir_wet_ratio=0.25,
+        environmental_noise_snr_db=26.0,
+        environmental_noise_type="office",
+        noise_suppression_db=12.0,
+        agc=True,
+    ),
+}
+
+ALL_PRESETS: dict[str, DegradationConfig] = {
+    **PRESETS,
+    **SMARTPHONE_PRESETS,
+    **CONSUMER_PRESETS,
+    **ACOUSTIC_PRESETS,
+}
 
 # Named families a training config can ask for by name.
 #
 # `narrowband` is what every existing checkpoint was trained on. `wideband` adds only the
 # smartphone/VoLTE paths, which is the one variable the codec_wideband experiment is
-# meant to change. `all` additionally includes the consumer codecs.
-#
-# `wideband` exists as its own family rather than reusing `all` because the consumer
-# presets dilute the draw: once MP3, AAC and Ogg joined ALL_PRESETS, an 8-entry pool drawn
-# from `all` contained no `opus_wb` at all, so a config asking for `all` to get wideband
-# Opus could silently fail to train on any. Ten presets competing for eight slots is not a
-# reliable way to guarantee a specific one appears.
+# meant to change. `all` additionally includes the consumer and acoustic presets.
 PRESET_FAMILIES: dict[str, dict[str, DegradationConfig]] = {
     "narrowband": PRESETS,
     "wideband": {**PRESETS, **SMARTPHONE_PRESETS},
+    "acoustic_noisy": {**SMARTPHONE_PRESETS, **ACOUSTIC_PRESETS},
     "all": ALL_PRESETS,
 }
 
@@ -237,6 +299,54 @@ class TelephonyDegrader:
             audio = resample(audio, sample_rate, TARGET_SR)
 
         before = spectral_summary(audio, TARGET_SR)
+
+        # 1. Acoustic room reverberation (RIR)
+        if cfg.rir_rt60_s is not None or cfg.rir_path is not None:
+            loaded_rir = None
+            if cfg.rir_path is not None:
+                p = Path(cfg.rir_path)
+                if p.is_dir():
+                    rirs = sorted(list(p.glob("*.wav")) + list(p.glob("*.flac")))
+                    if rirs:
+                        chosen = rirs[int(rng.integers(0, len(rirs)))]
+                        loaded_rir, _ = load_audio(chosen, target_sr=TARGET_SR)
+                elif p.is_file():
+                    loaded_rir, _ = load_audio(p, target_sr=TARGET_SR)
+            audio = imp.apply_room_reverberation(
+                audio,
+                TARGET_SR,
+                rir=loaded_rir,
+                rt60_s=cfg.rir_rt60_s if cfg.rir_rt60_s is not None else 0.3,
+                wet_ratio=cfg.rir_wet_ratio,
+                rng=rng,
+            )
+
+        # 2. Environmental acoustic background noise (MUSAN or procedural noise)
+        if cfg.environmental_noise_snr_db is not None:
+            noise_audio = None
+            if cfg.environmental_noise_path is not None:
+                np_path = Path(cfg.environmental_noise_path)
+                if np_path.is_dir():
+                    noise_files = sorted(
+                        list(np_path.glob("**/*.wav"))
+                        + list(np_path.glob("**/*.flac"))
+                        + list(np_path.glob("**/*.mp3"))
+                    )
+                    if noise_files:
+                        chosen = noise_files[int(rng.integers(0, len(noise_files)))]
+                        noise_audio, _ = load_audio(chosen, target_sr=TARGET_SR)
+                elif np_path.is_file():
+                    noise_audio, _ = load_audio(np_path, target_sr=TARGET_SR)
+
+            if noise_audio is None:
+                ntype = cfg.environmental_noise_type or "babble"
+                noise_audio = imp.generate_procedural_noise(
+                    audio.size, TARGET_SR, noise_type=ntype, rng=rng
+                )
+
+            audio = imp.apply_additive_noise(
+                audio, noise_audio, target_snr_db=cfg.environmental_noise_snr_db, rng=rng
+            )
 
         if cfg.handset_filter:
             audio = imp.apply_handset_acoustic_filter(audio, TARGET_SR)
@@ -386,6 +496,18 @@ def sample_config(
         if (base.noise_suppression_db is not None or rng.random() < 0.45)
         else None
     )
+    rir_s = base.rir_rt60_s
+    rir_wet = base.rir_wet_ratio
+    env_snr = base.environmental_noise_snr_db
+    env_type = base.environmental_noise_type
+    if presets is not None and presets is not PRESETS:
+        if base.rir_rt60_s is not None or rng.random() < 0.25:
+            rir_s = float(rng.uniform(0.15, 0.55))
+            rir_wet = float(rng.uniform(0.20, 0.45))
+        if base.environmental_noise_snr_db is not None or rng.random() < 0.30:
+            env_snr = float(rng.uniform(12.0, 30.0))
+            env_type = str(rng.choice(["babble", "street", "office"]))
+
     return replace(
         base,
         bitrate=bitrate,
@@ -396,5 +518,9 @@ def sample_config(
         noise_suppression_db=ns_db,
         agc=base.agc or (rng.random() < 0.4),
         handset_filter=base.handset_filter or (rng.random() < 0.45),
+        rir_rt60_s=rir_s,
+        rir_wet_ratio=rir_wet,
+        environmental_noise_snr_db=env_snr,
+        environmental_noise_type=env_type,
         seed=seed,
     )

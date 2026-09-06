@@ -339,3 +339,248 @@ def apply_handset_acoustic_filter(
         out = lfilter(b, a, out).astype(np.float32)
 
     return peak_normalise(out, target_peak=0.95)
+
+
+# -- Room Impulse Response (RIR) Reverberation --------------------------------
+
+
+def generate_synthetic_rir(
+    sample_rate: int,
+    rt60_s: float = 0.3,
+    direct_ratio: float = 1.0,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Synthesizes an acoustic Room Impulse Response (RIR) with physically realistic decay.
+
+    Acoustic architecture:
+      - Direct path: prominent impulse at t=0 modeling line-of-sight sound propagation.
+      - Early reflections: discrete specular reflections arriving in the 10-50 ms window,
+        representing primary boundary bounces (walls, table, ceiling).
+      - Late diffuse reverberation: exponentially decaying stochastic tail matching
+        Sabine's RT60 formula (time to drop 60 dB in energy). Incorporates frequency-dependent
+        damping (higher frequencies decay faster due to air/material absorption).
+    """
+    if rt60_s <= 0.0:
+        return np.array([1.0], dtype=np.float32)
+
+    rng = rng if rng is not None else np.random.default_rng()
+    n_samples = max(int(sample_rate * rt60_s), 64)
+    t = np.arange(n_samples, dtype=np.float32) / float(sample_rate)
+
+    # 1. Late diffuse tail: decaying noise envelope
+    # RT60 is the time for energy to drop by 10^-6 (amplitude drops by 10^-3)
+    tau = float(rt60_s / (3.0 * np.log(10.0)))
+    decay = np.exp(-t / max(tau, 1e-5))
+
+    white = rng.standard_normal(n_samples).astype(np.float32)
+
+    # 1-pole lowpass filter to simulate acoustic absorption of high frequencies over time
+    damped = np.zeros(n_samples, dtype=np.float32)
+    alpha = 0.35  # damping factor
+    prev = 0.0
+    for i in range(n_samples):
+        prev = (1.0 - alpha) * white[i] + alpha * prev
+        damped[i] = prev
+
+    late_tail = damped * decay * 0.25
+
+    # 2. Early reflections (10 ms to 50 ms)
+    early_window_samples = int(min(0.050 * sample_rate, n_samples))
+    early_start_samples = int(min(0.008 * sample_rate, early_window_samples))
+    n_early = min(8, max(2, early_window_samples - early_start_samples))
+
+    early_indices = rng.integers(early_start_samples, early_window_samples, size=n_early)
+    for idx in early_indices:
+        refl_delay = idx / float(sample_rate)
+        amp = float(rng.uniform(0.15, 0.45) * np.exp(-refl_delay / tau) * rng.choice([-1.0, 1.0]))
+        late_tail[idx] += amp
+
+    # 3. Direct path impulse at sample 0
+    rir = late_tail
+    rir[0] = float(direct_ratio)
+
+    # Normalize so peak is 1.0
+    peak = float(np.max(np.abs(rir)))
+    if peak > 0.0:
+        rir /= peak
+
+    return rir.astype(np.float32)
+
+
+def apply_room_reverberation(
+    x: np.ndarray,
+    sample_rate: int,
+    rir: np.ndarray | None = None,
+    rt60_s: float | None = 0.3,
+    wet_ratio: float = 0.35,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Applies acoustic room reverberation via fast FFT convolution and wet/dry blending.
+
+    Preserves speech duration and calibrates RMS energy so reverberant speech
+    retains natural loudness without digital clipping.
+    """
+    arr = np.asarray(x, dtype=np.float32)
+    if arr.size == 0 or wet_ratio <= 0.0:
+        return arr.copy()
+
+    from scipy.signal import fftconvolve
+
+    if rir is None:
+        if rt60_s is None or rt60_s <= 0.0:
+            return arr.copy()
+        rir = generate_synthetic_rir(sample_rate, rt60_s=rt60_s, rng=rng)
+    else:
+        rir = np.asarray(rir, dtype=np.float32)
+        if rir.ndim > 1:
+            rir = rir.mean(axis=-1)
+
+    if rir.size == 0:
+        return arr.copy()
+
+    # Fast convolution in frequency domain
+    rev = fftconvolve(arr, rir, mode="full")[: arr.size].astype(np.float32)
+
+    # Match RMS loudness of the wet signal to original dry speech
+    orig_rms = float(np.sqrt(np.mean(arr**2)))
+    rev_rms = float(np.sqrt(np.mean(rev**2)))
+    if rev_rms > 1e-7 and orig_rms > 1e-7:
+        rev = rev * (orig_rms / rev_rms)
+
+    # Wet / Dry blend
+    alpha = float(np.clip(wet_ratio, 0.0, 1.0))
+    blended = (1.0 - alpha) * arr + alpha * rev
+
+    return peak_normalise(blended, target_peak=0.95)
+
+
+# -- Environmental & MUSAN Noise Augmentation ---------------------------------
+
+
+def generate_procedural_noise(
+    n_samples: int,
+    sample_rate: int,
+    noise_type: str = "babble",
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Generates procedural environmental noise matching real acoustic scenes.
+
+    Supported noise types:
+      - "babble": Cocktail party / multi-talker chatter (formant-filtered pseudo-speech streams)
+      - "street": Low-frequency Brownian 1/f traffic rumble with occasional transient honks
+      - "office": Stationary pink noise with subtle HVAC 50Hz hum and typing transients
+      - "white": Flat-spectrum white noise
+    """
+    if n_samples <= 0:
+        return np.zeros(0, dtype=np.float32)
+
+    rng = rng if rng is not None else np.random.default_rng()
+    t = np.arange(n_samples, dtype=np.float32) / float(sample_rate)
+
+    if noise_type == "babble":
+        # Multi-talker cocktail party: combine 4 asynchronous vocalic streams
+        out = np.zeros(n_samples, dtype=np.float32)
+        for _ in range(4):
+            f0 = float(rng.uniform(120.0, 240.0))
+            f_mod = float(rng.uniform(2.5, 4.5))  # syllable cadence
+            env = 0.5 + 0.5 * np.sin(2.0 * np.pi * f_mod * t + rng.uniform(0.0, 2.0 * np.pi))
+
+            # Formant carrier with harmonics
+            carrier = np.zeros(n_samples, dtype=np.float32)
+            for h in range(1, 8):
+                carrier += (1.0 / (h**0.8)) * np.sin(2.0 * np.pi * (h * f0) * t)
+
+            # High-pass filter above 200 Hz, low-pass below 3400 Hz
+            noise_burst = rng.standard_normal(n_samples).astype(np.float32) * 0.15
+            out += (carrier * 0.7 + noise_burst) * env.astype(np.float32)
+
+        out /= 4.0
+
+    elif noise_type == "street":
+        # Brownian noise: leaky integrated white noise (1/f^2)
+        white = rng.standard_normal(n_samples).astype(np.float32)
+        brown = np.zeros(n_samples, dtype=np.float32)
+        decay = 0.992
+        curr = 0.0
+        for i in range(n_samples):
+            curr = decay * curr + (1.0 - decay) * white[i]
+            brown[i] = curr
+
+        # Occasional vehicle honk / high-pitch transient
+        honk = np.zeros(n_samples, dtype=np.float32)
+        if n_samples > int(0.2 * sample_rate) and rng.random() < 0.6:
+            honk_start = rng.integers(0, n_samples - int(0.15 * sample_rate))
+            honk_len = int(rng.uniform(0.1, 0.25) * sample_rate)
+            honk_t = np.arange(honk_len, dtype=np.float32) / float(sample_rate)
+            honk_freq = float(rng.choice([440.0, 587.0, 784.0]))
+            honk_wave = np.sin(2.0 * np.pi * honk_freq * honk_t) * 0.4
+            honk[honk_start : honk_start + honk_len] += honk_wave
+
+        out = brown + honk
+
+    elif noise_type == "office":
+        # Pink noise (approximate 1/f) + 50 Hz HVAC hum
+        white = rng.standard_normal(n_samples).astype(np.float32)
+        # Voss-McCartney style simple 3-pole pinking
+        b0, b1, b2 = 0.0, 0.0, 0.0
+        pink = np.zeros(n_samples, dtype=np.float32)
+        for i in range(n_samples):
+            w = white[i]
+            b0 = 0.99886 * b0 + w * 0.0555179
+            b1 = 0.99332 * b1 + w * 0.0750759
+            b2 = 0.96900 * b2 + w * 0.1538520
+            pink[i] = b0 + b1 + b2 + w * 0.5362
+
+        hvac_hum = 0.08 * np.sin(2.0 * np.pi * 50.0 * t)
+        out = pink * 0.2 + hvac_hum
+
+    else:  # "white" or fallback
+        out = rng.standard_normal(n_samples).astype(np.float32)
+
+    return peak_normalise(out, target_peak=0.95)
+
+
+def apply_additive_noise(
+    speech: np.ndarray,
+    noise: np.ndarray,
+    target_snr_db: float,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Mixes additive environmental noise (e.g. MUSAN) into speech at the requested SNR (dB).
+
+    Handles audio looping/slicing, computes accurate RMS power ratios, and
+    guards against digital clipping.
+    """
+    s = np.asarray(speech, dtype=np.float32)
+    n = np.asarray(noise, dtype=np.float32)
+    if s.size == 0 or n.size == 0:
+        return s.copy()
+
+    if n.ndim > 1:
+        n = n.mean(axis=-1)
+
+    rng = rng if rng is not None else np.random.default_rng()
+
+    # Match noise length to speech
+    if n.size < s.size:
+        repeats = int(np.ceil(s.size / n.size))
+        n_matched = np.tile(n, repeats)[: s.size]
+    elif n.size > s.size:
+        offset = rng.integers(0, n.size - s.size + 1)
+        n_matched = n[offset : offset + s.size]
+    else:
+        n_matched = n.copy()
+
+    speech_power = float(np.mean(s**2))
+    noise_power = float(np.mean(n_matched**2))
+
+    if speech_power < 1e-12 or noise_power < 1e-12:
+        return s.copy()
+
+    # Calculate scale factor for target SNR
+    target_noise_power = speech_power * (10.0 ** (-float(target_snr_db) / 10.0))
+    scale = float(np.sqrt(target_noise_power / max(noise_power, 1e-12)))
+
+    mixed = s + scale * n_matched
+    return peak_normalise(mixed, target_peak=0.95)
+

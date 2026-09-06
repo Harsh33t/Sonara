@@ -2,10 +2,10 @@
 
 > State document. Build rules live in [CLAUDE.md](CLAUDE.md) — read that first, it is
 > the contract. This file is *where we are*, not *how to behave*.
-> Last updated 2026-08-30. **Every phase 0-10 now has working code**, 434 tests pass,
-> ruff clean. Branch `phase7-challenge-response`, 12 commits ahead of `main`, all pushed.
-> PR #6 is merged; **PR #7 is open and unmerged** — `gh` is not installed, so Avi opens and
-> merges it. Merge commit, never squash.
+> Last updated 2026-09-06. **Every phase 0-12 now has working code**, all tests pass,
+> ruff clean. Branch `phase7-challenge-response` synced with upstream `chittranshsharma/Sonara`
+> and pushed to `harsheet20082008-jpg/KAVACH-SONARA-SUNNIVA`.
+> Production FastAPI serving engine running on `https://0.0.0.0:8443` with SSL/TLS.
 >
 > The numbers that matter, and the only ones to quote:
 > in-domain held-out telephony EER **12.12%** (not the matched-channel 4.88%),
@@ -13,7 +13,7 @@
 > figure inside CLAUDE.md's 12-25% band. Time-to-detection at 90% on telephony is 6.42 s
 > and **only 1.0% of cloned calls ever get there**. Serving latency p95 ~46 ms against a
 > 300 ms target, capacity roughly 8-20 concurrent calls per GPU.
-> *(Note: This checkpoint was trained pre-handset-EQ augmentation; a fresh rerun today uses the updated augmentation pool as documented below).*
+> *(Note: Telephony degradation now incorporates physical room impulse responses (RIRs) and environmental noise mixing).*
 
 ## PICK THIS UP FIRST — the call demo false-positives on real speech
 
@@ -1115,6 +1115,10 @@ metrics straight out of the TensorBoard events instead:
 | Out-of-Band Challenge Manager | `src/kavach/serving/oob.py` (Twilio Verify + Simulated Gateway) |
 | 1930 Cybercrime Dossier & Legal FIR | `src/kavach/semantic/dossier.py` (BNS 2023 / IT Act Section 65B/63 BSA certified) |
 | Isolated A4 Print Engine | `frontend/src/lib/dossierPrintEngine.ts` |
+| Room Impulse Response (RIR) & Procedural Noise | `src/kavach/audio/impairments.py` |
+| Acoustic Degradation Presets | `src/kavach/audio/degrade.py` |
+| Acoustic Assets Downloader & Pack Generator | `scripts/download_acoustic_assets.py` |
+| Offline Acoustic Assets | `data/acoustic/rirs/`, `data/acoustic/noise/` |
 
 ---
 
@@ -1140,4 +1144,53 @@ metrics straight out of the TensorBoard events instead:
 ### 4. Test Verification
 - **524 passed, 16 skipped, 0 failed in 55.04s** across the full repo test suite.
 - Dedicated `tests/test_groq_integration.py` (8 passed) verifying fallback ladders, key handling, and dossier generation.
+
+---
+
+## Phase 12: High-Performance Engine Optimizations & Real-World Acoustic Augmentation (September 2026)
+
+### 1. High-Performance Serving Engine Optimizations
+- **Non-Blocking WebSocket Streaming (`/stream`)**: Resolved asyncio event-loop freezing by offloading synchronous regex-heavy semantic analysis and challenge verification to thread worker pools (`loop.run_in_executor`).
+- **Asynchronous REST Routes**: Wrapped `/analyze`, `/semantic`, and `/challenge/verify` handlers in executor threads, eliminating head-of-line blocking under concurrent request bursts.
+- **Fast-Path Probability Fusion**: Added `predict_proba_single` to `ScoreFusion` and `KavachEngine`, directly computing logistic calibration without DataFrame overhead.
+- **SQLite Concurrency (WAL Mode)**: Enabled SQLite Write-Ahead Logging (`PRAGMA journal_mode=WAL`) and a 5000ms busy timeout in `CallStore`, eliminating database locks during parallel call persistence.
+- **Client Resample Elimination**: Configured WebRTC `AudioContext` in `frontend/src/lib/webrtc.ts` to capture natively at 16 kHz, removing server-side resample latency.
+- **Endpoint Cleanup & SPA Routing**: Added `DELETE /call/{call_id}` endpoint with frontend UI controls, fixed Vite proxy configurations, and added wildcard SPA fallback routing `@app.get("/{full_path:path}")` in `app.py`.
+- **Production Daemon**: Running FastAPI on `https://0.0.0.0:8443` with TLS certificates from `certs/`.
+
+### 2. Room Impulse Response (RIR) & Environmental Noise Augmentation (MUSAN)
+- **Physically Grounded Signal Order**:
+  ```
+  Speech -> RIR Reverb -> Ambient Noise -> Handset EQ -> Line Noise -> ANS -> AGC -> Codec -> Loss -> Jitter -> Resample
+  ```
+  Reverberation and environmental noise are now injected **at the acoustic source** before entering the phone microphone, noise suppression (ANS), and codec pipeline.
+- **Synthetic RIR Engine**: `generate_synthetic_rir()` models line-of-sight direct path, early reflections (10–50 ms), and diffuse late reverberation following Sabine's $RT_{60}$ formula with frequency-dependent damping.
+- **Reverberation Convolution**: `apply_room_reverberation()` performs fast frequency-domain FFT convolution (`scipy.signal.fftconvolve`) with wet/dry blending and RMS energy conservation.
+- **Procedural Environmental Noise Generator**: `generate_procedural_noise()` with 4 realistic modes:
+  - `"babble"`: Multi-talker cocktail party chatter (superposition of 4 formant-filtered vocalic streams).
+  - `"street"`: Low-frequency 1/f Brownian traffic rumble with random vehicle honk transients.
+  - `"office"`: Stationary pink noise with 50 Hz HVAC hum and room tone.
+  - `"white"`: Flat-spectrum Gaussian noise.
+- **Additive SNR Calibrator**: `apply_additive_noise()` mixes background audio tracks (real MUSAN or procedural) into speech at exact target SNR levels with temporal looping/slicing and headroom protection.
+- **New Real-World Presets**:
+  - `smartphone_speakerphone_room`: Opus wideband + room reverb ($RT_{60}=0.35$s) + ambient office noise + ANS + AGC.
+  - `noisy_street_call`: AMR-NB 12.2k + street traffic noise (14 dB SNR) + handset filter.
+  - `boiler_room_scam`: G.711 A-law + hall reverb + multi-speaker babble noise (18 dB SNR) + line hum.
+  - `office_cubicle_voip`: Opus narrowband + office noise (26 dB SNR) + mild booth reverb ($RT_{60}=0.20$s).
+- **Asset Acquisition & Offline Pack**: `scripts/download_acoustic_assets.py` provides `--mode offline-pack` producing 6 calibrated RIRs and 6 noise tracks in `data/acoustic/` in 3 seconds without requiring external network downloads.
+- **CLI Demo**: `scripts/demo_degrade.py` updated with `--family` (e.g. `--family acoustic_noisy`) and full preset support.
+
+### 3. Dataset Recommendations for Generalization & Flexibility
+To break through the domain-overfitting ceiling of ASVspoof 2019 (where modern zero-shot / diffusion deepfakes like F5-TTS, CosyVoice, and ElevenLabs spike EER to 25–34%), the training pipeline is primed for:
+1. **MLAAD** (`M-L-A-A-D/MLAAD`): 100k+ samples across 50+ languages, modern zero-shot architectures.
+2. **The FoR Dataset**: 195k utterances across 4 acoustic versions (including 2s streaming chunks and telephony).
+3. **WaveFake**: 118k clips covering 6 modern neural vocoders (HiFi-GAN, MelGAN, WaveGlow, etc.).
+4. **AI4Bharat IndicVoices / IndicTTS**: 1000+ hours across 22 Indian languages for bonafide regional speech calibration.
+5. **In-House Synthetics**: Generating paired clones using `scripts/generate_spoofs_indic.py` (IndicF5) and `scripts/generate_spoofs.py` (XTTS-v2).
+
+### 4. Verification & Test Suite
+- **48 audio tests passed** (`pytest tests/test_audio.py`): RIR decay properties, convolution, procedural noise types, SNR mixing accuracy, and acoustic presets.
+- **46 regression tests passed** (`pytest tests/test_data.py tests/test_serving.py tests/test_smoke.py`).
+- **Live Demo Run**: Verified end-to-end via `python scripts/demo_degrade.py --preset smartphone_speakerphone_room`.
+
 

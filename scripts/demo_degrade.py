@@ -22,7 +22,13 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from kavach.audio.degrade import PRESETS, TelephonyDegrader, get_preset
+from kavach.audio.degrade import (
+    ALL_PRESETS,
+    PRESET_FAMILIES,
+    PRESETS,
+    TelephonyDegrader,
+    get_preset,
+)
 from kavach.audio.io import (
     TARGET_SR,
     TELEPHONY_CUTOFF_HZ,
@@ -106,8 +112,13 @@ def main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Telephony degradation demo")
     parser.add_argument("input", nargs="?", help="input wav/flac (default: first in data/samples)")
-    parser.add_argument("--preset", choices=sorted(PRESETS), help="single preset to apply")
-    parser.add_argument("--all", action="store_true", help="apply every preset")
+    parser.add_argument("--preset", choices=sorted(ALL_PRESETS), help="single preset to apply")
+    parser.add_argument(
+        "--family",
+        choices=sorted(PRESET_FAMILIES),
+        help="apply all presets in a family (e.g. acoustic_noisy, wideband, narrowband, all)",
+    )
+    parser.add_argument("--all", action="store_true", help="apply every preset in ALL_PRESETS")
     parser.add_argument("--outdir", default=None, help="output directory")
     parser.add_argument("--seed", type=int, default=1234, help="RNG seed (reproducible)")
     parser.add_argument(
@@ -123,7 +134,14 @@ def main() -> int:
     outdir = Path(args.outdir) if args.outdir else project_root() / "data" / "demo_degrade"
     outdir.mkdir(parents=True, exist_ok=True)
 
-    names = sorted(PRESETS) if (args.all or not args.preset) else [args.preset]
+    if args.family:
+        names = sorted(PRESET_FAMILIES[args.family])
+    elif args.all:
+        names = sorted(ALL_PRESETS)
+    elif args.preset:
+        names = [args.preset]
+    else:
+        names = sorted(PRESETS)
     audio, sr = load_audio(src, target_sr=TARGET_SR)
 
     print(f"input   : {src}")
