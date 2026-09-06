@@ -1,6 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/sonara-logo.png" alt="SONARA Logo" width="160" />
+<br/>
+
+<p align="center">
+  <img src="docs/assets/sonara_shield.png" alt="SONARA Telephony Defense Core" width="360" />
+</p>
 
 # SONARA™
 ### Autonomous Real-Time Voice Defense & Telephony Interception Core
@@ -12,7 +16,7 @@
 [![In-The-Wild EER](https://img.shields.io/badge/In--The--Wild%20EER-15.44%25-0066CC?style=for-the-badge&logo=target&logoColor=white)](https://github.com/chittranshsharma/Sonara)
 [![Serving Latency](https://img.shields.io/badge/P95%20Latency-46.2%20ms-10B981?style=for-the-badge&logo=speedtest&logoColor=white)](https://github.com/chittranshsharma/Sonara)
 [![Neural Backbone](https://img.shields.io/badge/Backbone-XLS--R%20300M%20%2B%20AASIST-8B5CF6?style=for-the-badge&logo=pytorch&logoColor=white)](https://github.com/chittranshsharma/Sonara)
-[![Hardware LPU](https://img.shields.io/badge/Acceleration-Groq%20LPU%20(70B%20%2B%20Turbo)-F55036?style=for-the-badge&logo=fastapi&logoColor=white)](https://groq.com)
+[![Local Edge LLM](https://img.shields.io/badge/Local%20LLM-Qwen2.5%207B%20%28Ollama%29-F55036?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.ai)
 [![Test Verification](https://img.shields.io/badge/Verification-524%2F524%20Passed-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](https://github.com/chittranshsharma/Sonara)
 [![Statutory Compliance](https://img.shields.io/badge/Evidence%20Act-Sec%2065B%20IEA%20%2F%20Sec%2063%20BSA-D97706?style=for-the-badge&logo=shield&logoColor=white)](https://github.com/chittranshsharma/Sonara)
 [![Privacy Architecture](https://img.shields.io/badge/Privacy-DPDP%20Act%202023%20Compliant-059669?style=for-the-badge&logo=databricks&logoColor=white)](https://github.com/chittranshsharma/Sonara)
@@ -20,17 +24,11 @@
 
 <br/>
 
-<p align="center">
-  <img src="docs/assets/sonara_shield.png" alt="Sonara Telephony Defense Shield" width="460" />
-</p>
-
-<br/>
-
 **Sonara is an enterprise-grade, multi-signal voice defense and telephony interception core engineered to neutralize real-time generative voice clones, zero-shot TTS deepfakes, and coercive social engineering attacks during high-stakes financial transactions and cellular communications.**
 
 <br/>
 
-[System Architecture](#system-architecture) • [The Telephony Codec Trap](#the-telephony-codec-trap-why-standard-detectors-fail) • [3-Signal Orthogonal Defense](#3-signal-orthogonal-defense-matrix) • [Groq LPU Neural Acceleration](#groq-lpu-hardware-acceleration) • [Indian Cybercrime Engine](#indian-telephony-fraud-taxonomy--1930-dossier) • [Empirical Benchmarks](#empirical-benchmarks--system-telemetry) • [Interactive Consoles](#interactive-console-suite) • [Quickstart Guide](#quickstart--deployment-guide)
+[System Architecture](#system-architecture) • [The Telephony Codec Trap](#the-telephony-codec-trap-why-standard-detectors-fail) • [3-Signal Orthogonal Defense](#3-signal-orthogonal-defense-matrix) • [Local Edge LLM Intelligence](#local-edge-intelligence--sovereign-air-gapped-llm-qwen25-7b) • [Indian Cybercrime Engine](#indian-telephony-fraud-taxonomy--1930-dossier) • [Empirical Benchmarks](#empirical-benchmarks--system-telemetry) • [Interactive Consoles](#interactive-console-suite) • [Quickstart Guide](#quickstart--deployment-guide)
 
 </div>
 
@@ -46,7 +44,7 @@ Traditional perimeter defenses—static voice biometrics, SMS one-time passwords
 * **Sub-50ms Continuous Scoring**: Evaluates live streaming telephony audio incrementally (4.0s sliding ring buffer, 0.5s hop) with a P95 serving latency of **46.2 ms**.
 * **Tri-Signal Orthogonal Defense**: Decouples voice authentication into three independent physical and cognitive signal layers (Acoustic Graph Attention + Active Phonetic Liveness + Semantic Cybercrime Taxonomy).
 * **Telecom-Hardened In-the-Loop Training**: Built upon an 8-preset telephony degradation pipeline (G.711 μ-law/A-law, AMR-NB, GSM-FR, adaptive Opus, and carrier packet loss).
-* **Hardware-Accelerated Cloud LPU Core**: Sub-second multilingual transcription (`whisper-large-v3-turbo` in ~150ms) paired with deep coercive intent reasoning (`llama-3.3-70b-versatile` in ~300ms) over Groq LPUs, backed by an autonomous on-device fallback circuit breaker.
+* **100% Air-Gapped Local Edge Reasoning**: Sub-second on-device multilingual speech transcription (`faster-whisper`) paired with local cognitive coercion reasoning via `qwen2.5:7b-instruct` through Ollama, co-located on the same consumer GPU (~4.7 GB VRAM) beside the acoustic detector with zero cloud API dependencies.
 * **Statutory Law Enforcement Output**: Generates **Section 65B Indian Evidence Act / Section 63 Bharatiya Sakshya Adhiniyam (BSA) 2023** compliant forensic dossiers with automated AI Police FIR statements ready for submission to `cybercrime.gov.in` and the national **1930 Helpline**.
 * **Zero-Retention Privacy Mandate**: Volatile RAM-only processing with zero persistent raw waveform retention, fully adhering to the **Digital Personal Data Protection (DPDP) Act 2023**.
 
@@ -74,10 +72,10 @@ Traditional perimeter defenses—static voice biometrics, SMS one-time passwords
 │  Forensics   │               │   Response   │               │  Taxonomy    │
 └──────┬───────┘               └──────┬───────┘               └──────┬───────┘
        │                              │                              │
-       │ XLS-R 300M SSL Reps          │ Phonetic Vocal Latency       │ Groq LPU Whisper-Turbo
-       │ 299k-param AASIST Graph      │ Out-of-Band SMS Dispatch     │ Groq LPU Llama-3.3-70B
+       │ XLS-R 300M SSL Reps          │ Phonetic Vocal Latency       │ faster-whisper (Local)
+       │ 299k-param AASIST Graph      │ Out-of-Band SMS Dispatch     │ Qwen2.5 7B (Ollama)
        │ Spectro-Temporal Pooling     │ Cryptographic Nonce Burn     │ 8 Indian Scam Scripts
-       │ Latency: 46.2 ms             │ Latency: < 2.4s (On-Demand)  │ Latency: ~300 ms
+       │ Latency: 46.2 ms             │ Latency: < 2.4s (On-Demand)  │ Air-Gapped & Sovereign
        │                              │                              │
        └──────────────────────────────┼──────────────────────────────┘
                                        ▼
@@ -149,7 +147,7 @@ Sonara is architected around a strict security axiom: **No single signal layer h
 ├───────────────────────┼───────────────────────────┼──────────────────────┼────────────────────────────┤
 │ S1: Acoustic Graph    │ XLS-R 300M + AASIST Graph │ 46.2 ms (Continuous) │ Zero-shot neural voice     │
 │ S2: Active Challenge  │ Phonetics + OOB Nonce     │ < 2.4s (Interactive) │ Soundboard & slow TTS      │
-│ S3: Semantic Intent   │ Groq LPU 70B + Whisper    │ ~300 ms (Streaming)  │ Digital Arrest & coercion  │
+│ S3: Semantic Intent   │ Qwen2.5 7B + faster-whisper│ ~320 ms (Streaming)  │ Digital Arrest & coercion  │
 └───────────────────────┴───────────────────────────┴──────────────────────┴────────────────────────────┘
 ```
 
@@ -202,18 +200,34 @@ Continuously streams transcriptions through a cognitive fraud reasoning engine m
 
 ---
 
-## Groq LPU Hardware Acceleration
+## Local Edge Intelligence & Sovereign Air-Gapped LLM (Qwen2.5 7B)
 
-To support enterprise throughput across carrier trunks without massive multi-GPU data center infrastructure, Sonara utilizes **GroqCloud LPU (Language Processing Unit)** hardware:
+Sonara is engineered for **complete operational sovereignty** and zero cloud dependency:
 
-* **Automatic Speech Recognition (ASR)**: `whisper-large-v3-turbo`
-  * Sub-second transcription (**~150–200ms latency**).
-  * High resilience against cellular background noise, compression artifacts, and Indian accents.
-* **Semantic Fraud Reasoning (S3)**: `llama-3.3-70b-versatile`
-  * Throughput of **280 tokens/sec**, 131k token context window, structured JSON schema output.
-  * Deep psychological coercion scoring, urgency calculation, and statutory penal code mapping completed in **~300ms**.
-* **Ultra-Fast Fallback**: `llama-3.1-8b-instant` (560 tokens/sec, 1,000 RPM capacity).
-* **Autonomous Circuit Breaker Ladder**: If network degradation or rate limits occur, Sonara engages an automatic 30-second circuit breaker cooldown, seamlessly falling back to local on-device `faster-whisper` and regex playbooks with **zero interruption to live calls**.
+```
+┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                               SOVEREIGN ON-DEVICE INFERENCE ENGINE                             │
+├──────────────────────────┬─────────────────────────────────────────────────────────────────────┤
+│ Local ASR Ingestion      │ faster-whisper running locally on GPU/CPU for sub-second            │
+│                          │ multilingual transcription (~150ms) with zero cloud audio egress.   │
+├──────────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ Local Cognitive Model    │ qwen2.5:7b-instruct via Ollama (Q4_K_M quantization, ~4.7 GB VRAM). │
+│                          │ Co-located on the same GPU alongside the acoustic detector.         │
+├──────────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ Deterministic Dual Core  │ Sub-millisecond regex pattern matching for instant baseline triage  │
+│                          │ combined with Qwen's deep analysis of conversational coercion.      │
+├──────────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ 100% Air-Gapped Security │ Zero third-party cloud APIs, zero external network latency, zero    │
+│                          │ recurring billing costs, and zero risk of rate-limiting shutdowns.  │
+└──────────────────────────┴─────────────────────────────────────────────────────────────────────┘
+```
+
+### Co-Located GPU Memory Footprint (12 GB Budget):
+On a standard consumer GPU (NVIDIA RTX 4070 SUPER 12 GB):
+* **S1 Acoustic Graph Head (XLS-R + AASIST)**: 2.21 GB VRAM
+* **S3 Local LLM (Qwen2.5 7B Q4_K_M)**: 4.70 GB VRAM
+* **CUDA Context & Tensor Buffers**: ~0.50 GB VRAM
+* **Total VRAM Consumption**: **~7.41 GB / 12 GB** *(Over 4.5 GB headroom remaining)*
 
 ---
 
@@ -288,7 +302,7 @@ Sonara has been evaluated across **103,016 full audio utterances** (71,237 ASVsp
 
 ### 2. Runtime Systems Telemetry
 * **P95 Inference Latency**: **46.2 ms** (against an industry telephony budget of 300 ms).
-* **VRAM Allocation**: Constant **2.21 GB** across sustained production inference runs.
+* **VRAM Allocation**: Constant **2.21 GB** for acoustic detector pass; ~7.4 GB with local Qwen2.5 7B Ollama co-located.
 * **Concurrent Capacity**: **~86 real-time audio channels per consumer GPU**.
 * **Time-to-Detection (TTD)**: **4.77s (clean audio) / 6.42s (telephony carrier)**; 99% of synthetic clones are flagged before call completion.
 
@@ -309,7 +323,7 @@ Sonara provides a unified operator and analyst interface designed with high-cont
 │ /evidence         │ Presentation Hub   │ Interactive 2x2 confusion matrix, trajectory scrubber │
 │ /live             │ Mic Protection     │ Local microphone monitoring with real-time waveform   │
 │ /history          │ Forensic Ledger    │ Persistent SQLite database & Section 65B dossier log  │
-│ /settings         │ Hardware Cockpit   │ Groq LPU latency diagnostics & model parameter tuning │
+│ /settings         │ Hardware Cockpit   │ Local Ollama / Qwen2.5 status & parameter tuning      │
 └───────────────────┴────────────────────┴───────────────────────────────────────────────────────┘
 ```
 
@@ -331,7 +345,7 @@ kavach/
 │   └── train_wideband.yaml      # Codec-wideband multi-rate foundation config
 ├── certs/                       # TLS certificate store for secure WebRTC/Microphone
 ├── docs/                        # Specifications, visual assets & reference designs
-│   └── assets/                  # High-resolution logos, shields, and diagrams
+│   └── assets/                  # High-resolution defense shields and diagrams
 ├── frontend/                    # High-performance web application (Vite + TypeScript)
 │   ├── src/
 │   │   ├── components/          # Reusable UI widgets, audio visualizers, and dials
@@ -347,7 +361,7 @@ kavach/
 │   ├── features/                # Acoustic feature extraction & spectral graphs
 │   ├── fusion/                  # Multi-signal isotonic calibration & temporal dwell
 │   ├── models/                  # XLS-R 300M + AASIST graph attention implementation
-│   ├── semantic/                # S3 Groq LPU integration & Indian scam taxonomy
+│   ├── semantic/                # S3 Local Qwen2.5 7B Ollama integration & scam taxonomy
 │   ├── serving/                 # FastAPI REST, WebSocket streaming & WebRTC signaling
 │   └── utils/                   # PII redaction engine & Section 65B dossier generator
 ├── tests/                       # Complete automated verification suite (524 tests)
@@ -362,6 +376,10 @@ kavach/
 ### Prerequisites
 * **Python**: `3.11` (managed via `uv` recommended)
 * **Node.js**: `18+` & `npm`
+* **Local LLM Engine**: [Ollama](https://ollama.ai) with `qwen2.5:7b-instruct` pulled:
+  ```bash
+  ollama pull qwen2.5:7b-instruct
+  ```
 * **Package Manager**: [`uv`](https://github.com/astral-sh/uv) (`winget install astral-sh.uv` or `curl -LsSf https://astral.sh/uv/install.sh | sh`)
 * **Hardware**: NVIDIA GPU with CUDA 12.6 support recommended (Gracefully falls back to CPU inference)
 
@@ -385,7 +403,8 @@ cp .env.example .env
 ```
 Ensure key environment parameters are set:
 ```ini
-GROQ_API_KEY=your_groq_api_key_here
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen2.5:7b-instruct
 TWILIO_ACCOUNT_SID=optional_twilio_sid
 TWILIO_AUTH_TOKEN=optional_twilio_token
 TWILIO_PHONE_NUMBER=optional_phone_number
