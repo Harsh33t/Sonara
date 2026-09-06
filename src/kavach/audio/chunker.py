@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from kavach.audio.io import TARGET_SR
+from kavach.audio.io import TARGET_SR, cyclic_extend_audio
 
 DEFAULT_WINDOW_S = 2.0
 DEFAULT_HOP_S = 1.0
@@ -136,7 +136,9 @@ class StreamChunker:
             return None
         tail = self._peek(self._count)
         samples = (
-            np.pad(tail, (0, self.window - tail.size)) if pad and tail.size < self.window else tail
+            cyclic_extend_audio(tail, self.window, sample_rate=self.sample_rate)
+            if pad and tail.size < self.window
+            else tail
         )
         chunk = AudioChunk(
             samples=samples,
@@ -180,7 +182,7 @@ class StreamChunker:
             min_samples = int(self.min_warmup_s * self.sample_rate)
             if self._count >= min_samples and (self._count - self._last_warmup_count) >= self.hop:
                 tail = self._peek(self._count)
-                padded = np.pad(tail, (0, self.window - tail.size))
+                padded = cyclic_extend_audio(tail, self.window, sample_rate=self.sample_rate)
                 chunk = AudioChunk(
                     samples=padded,
                     index=self._emitted,

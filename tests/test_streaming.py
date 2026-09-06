@@ -299,3 +299,76 @@ def test_impossible_settings_are_refused(kwargs, message):
 def test_a_silent_chunk_is_refused_rather_than_silently_ignored():
     with pytest.raises(ValueError, match="speech_s"):
         EmaRiskAggregator().update(0.9, speech_s=0.0)
+
+
+# -- progressive per-second confidence and EER tiers ----------------------------------
+
+
+def test_confidence_scales_monotonically_with_speech_duration():
+    """As more seconds of speech arrive, confidence should strictly increase towards 1.0."""
+    aggregator = EmaRiskAggregator()
+    confidences = []
+    for _ in range(8):
+        update = aggregator.update(0.85, speech_s=0.5)
+        confidences.append(update.confidence)
+
+    # Strictly non-decreasing
+    for i in range(1, len(confidences)):
+        assert confidences[i] >= confidences[i - 1]
+    assert confidences[0] < confidences[-1]
+    assert confidences[-1] > 0.80  # After 4.0s of speech, confidence should be high
+
+
+def test_eer_tier_transitions_with_speech_duration():
+    """EER tiers progress through Screening, Fast Look, High Confidence, and Forensic Precision."""
+    aggregator = EmaRiskAggregator()
+
+    # t = 1.0s -> Tier 1
+    u1 = aggregator.update(0.9, speech_s=1.0)
+    assert u1.eer_tier.startswith("Tier 1")
+
+    # t = 2.0s -> Tier 2
+    u2 = aggregator.update(0.9, speech_s=1.0)
+    assert u2.eer_tier.startswith("Tier 2")
+
+    # t = 3.5s -> Tier 3
+    u3 = aggregator.update(0.9, speech_s=1.5)
+    assert u3.eer_tier.startswith("Tier 3")
+
+    # t = 5.5s -> Tier 4
+    u4 = aggregator.update(0.9, speech_s=2.0)
+    assert u4.eer_tier.startswith("Tier 4")
+
+
+def test_evidence_db_reflects_synthetic_vs_bonafide_direction():
+    aggregator = EmaRiskAggregator()
+    u_high = aggregator.update(0.95, speech_s=1.0)
+    assert u_high.evidence_db > 0  # Evidence favors synthetic
+
+    aggregator_clean = EmaRiskAggregator()
+    u_low = aggregator_clean.update(0.05, speech_s=1.0)
+    assert u_low.evidence_db < 0  # Evidence favors bonafide
+
+
+def test_cyclic_extend_audio_preserves_energy_and_length():
+    from kavach.audio.io import cyclic_extend_audio
+
+    # 1.0s synthetic sine wave (16000 samples)
+    t = np.linspace(0, 1.0, 16000, endpoint=False)
+    short_audio = np.sin(2 * np.pi * 440 * t).astype(np.float32)
+    target_samples = 64000  # 4.0s
+
+    extended = cyclic_extend_audio(short_audio, target_samples)
+    assert len(extended) == target_samples
+    assert extended.dtype == np.float32
+
+    # RMS of extended signal should closely match original short audio RMS
+    orig_rms = np.sqrt(np.mean(short_audio ** 2))
+    ext_rms = np.sqrt(np.mean(extended ** 2))
+    assert ext_rms == pytest.approx(orig_rms, rel=0.05)
+
+    # In comparison, zero-padding would drop RMS by half (sqrt(1/4))
+    zero_padded = np.pad(short_audio, (0, target_samples - len(short_audio)))
+    zero_rms = np.sqrt(np.mean(zero_padded ** 2))
+    assert zero_rms < orig_rms * 0.6
+

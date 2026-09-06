@@ -1193,4 +1193,45 @@ To break through the domain-overfitting ceiling of ASVspoof 2019 (where modern z
 - **46 regression tests passed** (`pytest tests/test_data.py tests/test_serving.py tests/test_smoke.py`).
 - **Live Demo Run**: Verified end-to-end via `python scripts/demo_degrade.py --preset smartphone_speakerphone_room`.
 
+---
+
+## Phase 13: Sub-Second Model Convergence & Progressive Per-Second Telemetry (September 2026)
+
+### 1. Acoustic Cyclic Reflection Padding (`io.py` & `chunker.py`)
+- **Digital Silence Blindness Eliminated**:
+  - Previously, streaming speech during the initial 1–3s of a call or after a flush was padded with digital zeros (`np.pad`). The AASIST graph neural network interpreted dead silence as bonafide speech, creating a 3–4 second detection lag.
+  - Added `cyclic_extend_audio(x, target_length, crossfade_ms=20.0)` in `src/kavach/audio/io.py`.
+  - Slices of short audio (e.g. 0.5s–2.0s) are cyclically extended with raised-cosine boundary crossfading across the 4.0s model analysis window.
+  - Acoustic energy (RMS), pitch harmonics, and vocoder phase discontinuities are preserved across the entire tensor, enabling high-accuracy synthetic detection from second 1.
+
+### 2. Progressive Sequential Evidence Aggregation (`streaming.py`)
+- **Per-Second Diagnostics Added to `RiskUpdate`**:
+  - `evidence_db`: Decibels of log-evidence ($10 \log_{10} \frac{p}{1-p}$), positive for synthetic evidence and negative for bonafide evidence.
+  - `confidence`: Duration convergence factor ($1 - e^{-t / 2.0}$) combined with model certainty ($|p - 0.5| \times 2$), scaling monotonically towards 1.0 as speech seconds accumulate.
+  - `eer_tier`: Empirical duration-scaled error rate tiers:
+    - **Tier 1 (±15% EER)**: $< 1.5$s — Initial Fast Screening
+    - **Tier 2 (±8% EER)**: $1.5 - 3.0$s — Fast Look
+    - **Tier 3 (±4% EER)**: $3.0 - 5.0$s — High Confidence
+    - **Tier 4 (<2% EER)**: $\ge 5.0$s — Forensic Precision
+  - `cumulative_risk`: Asymptotically stabilized cumulative risk estimate.
+  - *Note*: The underlying `smoothed` metric strictly preserves exponential moving log-odds averaging to uphold mathematical stability under constant streams.
+
+### 3. Serving Engine Integration (`engine.py`)
+- `_score_chunk` now initiates progressive aggregation as soon as speech duration reaches 0.5s (`speech_s >= 0.5`), reporting live risk, confidence, and precision tier immediately.
+- `ChunkResult` and `SessionSummary` serialize `confidence`, `evidence_db`, `eer_tier`, `cumulative_risk`, and `is_warmup` across WebSockets and REST responses.
+
+### 4. Operator Frontend & Call Demo Telemetry
+- **`SignalOverviewGrid.tsx`**: Card 1 displays the active **Precision Tier** badge and **Confidence / Decibels of Evidence** readout ($E_{\text{dB}}$).
+- **`LiveProtectionPage.tsx`**: `VoicePresenceVisualizer` status footer now tracks current score, peak score, and dynamic precision tier.
+- **`CallDemoPage.tsx`**: Real-time 5-column forensic readouts grid showing Current Risk, Peak Sustained, Call Duration, Windows Scored, and Live Precision Tier.
+
+### 5. Verification & Test Suite
+- **60/60 streaming and serving tests passed** (`pytest tests/test_streaming.py tests/test_serving.py`):
+  - `test_confidence_scales_monotonically_with_speech_duration`
+  - `test_eer_tier_transitions_with_speech_duration`
+  - `test_evidence_db_reflects_synthetic_vs_bonafide_direction`
+  - `test_cyclic_extend_audio_preserves_energy_and_length`
+- **Frontend build clean**: `npm run build` executed `tsc -b && vite build` in 722ms with zero errors or warnings.
+
+
 

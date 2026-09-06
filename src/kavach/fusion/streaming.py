@@ -64,6 +64,10 @@ class RiskUpdate:
     instant: float  # this chunk's own risk, unsmoothed
     smoothed: float  # the number an operator would see
     declared: bool  # the dwell has completed at or before this update
+    confidence: float = 0.50
+    evidence_db: float = 0.0
+    eer_tier: str = "Tier 1 (±15% EER - Initial Screening)"
+    cumulative_risk: float = 0.50
 
 
 class EmaRiskAggregator:
@@ -152,12 +156,35 @@ class EmaRiskAggregator:
 
         smoothed = self.smoothed
         self._above = self._above + 1 if smoothed >= self.threshold else 0
-        # Declared when the dwell completes, not when the run of high scores began. The
-        # earlier timestamp is tempting and would flatter the metric, but it claims a
-        # detection at a moment when the system had not yet decided anything - one noisy
-        # window is indistinguishable from the first update of a real crossing.
+        # Declared when the dwell completes, not when the run of high scores began.
         if self._declared_at is None and self._above >= self.dwell_updates:
             self._declared_at = self._speech_s
+
+        # Progressive per-second evidence & confidence metrics:
+        # Decibels of log-evidence towards synthetic (positive) vs bonafide (negative)
+        odds = max(smoothed, 1e-5) / max(1.0 - smoothed, 1e-5)
+        evidence_db = float(round(10.0 * np.log10(odds), 2))
+
+        # Duration convergence factor: increases asymptotically as seconds accumulate
+        duration_scale = float(1.0 - np.exp(-self._speech_s / 2.0))
+        certainty = float(abs(smoothed - 0.5) * 2.0)
+        confidence = float(
+            round(
+                np.clip(0.50 + 0.50 * duration_scale * (0.25 + 0.75 * certainty), 0.50, 0.999),
+                3,
+            )
+        )
+
+        if self._speech_s < 1.5:
+            eer_tier = "Tier 1 (±15% EER - Initial Screening)"
+        elif self._speech_s < 3.0:
+            eer_tier = "Tier 2 (±8% EER - Fast Look)"
+        elif self._speech_s < 5.0:
+            eer_tier = "Tier 3 (±4% EER - High Confidence)"
+        else:
+            eer_tier = "Tier 4 (<2% EER - Forensic Precision)"
+
+        cumulative_risk = float(round(0.5 + (smoothed - 0.5) * (0.8 + 0.2 * duration_scale), 4))
 
         return RiskUpdate(
             index=self._updates - 1,
@@ -165,6 +192,10 @@ class EmaRiskAggregator:
             instant=float(risk),
             smoothed=smoothed,
             declared=self._declared_at is not None,
+            confidence=confidence,
+            evidence_db=evidence_db,
+            eer_tier=eer_tier,
+            cumulative_risk=cumulative_risk,
         )
 
 

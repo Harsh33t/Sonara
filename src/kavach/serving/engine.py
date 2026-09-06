@@ -112,6 +112,11 @@ class ChunkResult:
     peak_instant: float   # loudest single window, which the verdict deliberately is not
     band: str
     declared_at: float | None
+    confidence: float = 0.50
+    evidence_db: float = 0.0
+    eer_tier: str = "Tier 1 (±15% EER - Initial Screening)"
+    cumulative_risk: float = 0.50
+    is_warmup: bool = False
 
 
 @dataclass
@@ -123,6 +128,10 @@ class SessionSummary:
     final: float
     band: str
     declared_at: float | None
+    confidence: float = 0.50
+    evidence_db: float = 0.0
+    eer_tier: str = "Tier 1 (±15% EER - Initial Screening)"
+    cumulative_risk: float = 0.50
     history: list[ChunkResult] = field(default_factory=list)
 
 
@@ -338,24 +347,30 @@ class StreamingSession:
         # padded too, but that padding stands for audio that will never arrive, and it is
         # the last honest look at the call.
         warmup = getattr(chunk, "is_warmup", False)
-        if speech_s > 0.0 and not warmup:
+        confidence = 0.50
+        evidence_db = 0.0
+        eer_tier = "Tier 1 (±15% EER - Initial Screening)"
+        cumulative_risk = 0.50
+
+        if speech_s > 0.0:
             update = self.aggregator.update(risk, speech_s)
             smoothed = update.smoothed
             self._peak = max(self._peak, smoothed)
             self._peak_instant = max(self._peak_instant, risk)
+            confidence = update.confidence
+            evidence_db = update.evidence_db
+            eer_tier = update.eer_tier
+            cumulative_risk = update.cumulative_risk
         else:
             smoothed = (
                 self.aggregator.smoothed
                 if self.aggregator.updates > 0
-                else (risk if (warmup and speech_s > 0.0) else 0.0)
+                else 0.0
             )
             self._peak_instant = max(self._peak_instant, risk)
 
-        band = (
-            self.history[-1].band
-            if warmup and self.history and self.history[-1].band != "NO ACTION"
-            else self._band(smoothed)
-        )
+        band = self._band(smoothed)
+
         result = ChunkResult(
             index=chunk.index,
             end_s=round(chunk.end_s, 2),
@@ -370,6 +385,11 @@ class StreamingSession:
                 if self.aggregator.declared_at is not None
                 else None
             ),
+            confidence=confidence,
+            evidence_db=evidence_db,
+            eer_tier=eer_tier,
+            cumulative_risk=cumulative_risk,
+            is_warmup=warmup,
         )
         self.history.append(result)
         return result
@@ -377,6 +397,7 @@ class StreamingSession:
     # -- reporting --------------------------------------------------------------------
 
     def summary(self) -> SessionSummary:
+        last = self.history[-1] if self.history else None
         return SessionSummary(
             windows=len(self.history),
             speech_s=round(self.aggregator.speech_seconds, 2),
@@ -385,14 +406,16 @@ class StreamingSession:
             final=round(self.aggregator.smoothed, 4),
             # From the peak, not from the last chunk. The live band de-escalates now, so
             # reading the final one here would let a call that was RECOMMEND VERIFICATION
-            # for thirty seconds be filed as NO ACTION because it ended quietly. The
-            # verdict and the record want the worst sustained level; the operator's live
-            # display wants the current one. They are different questions.
+            # for thirty seconds be filed as NO ACTION because it ended quietly.
             band=self._band_for(self._peak) if self.history else "NO ACTION",
             declared_at=(
                 round(self.aggregator.declared_at, 2)
                 if self.aggregator.declared_at is not None
                 else None
             ),
+            confidence=last.confidence if last else 0.50,
+            evidence_db=last.evidence_db if last else 0.0,
+            eer_tier=last.eer_tier if last else "Tier 1 (±15% EER - Initial Screening)",
+            cumulative_risk=last.cumulative_risk if last else 0.50,
             history=list(self.history),
         )

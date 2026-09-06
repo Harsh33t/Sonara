@@ -458,6 +458,17 @@ export const LiveProtectionPage: React.FC = () => {
                       {formatProbability(currentChunk.peak || sessionSummary?.peak)}
                     </span>
                   </div>
+                  {currentChunk.eer_tier && (
+                    <>
+                      <div className="w-px h-6 bg-[var(--border-divider)]" />
+                      <div>
+                        <span className="text-[10px] text-[var(--text-muted)] uppercase block">Precision Tier</span>
+                        <span className="text-sm font-semibold text-[var(--accent-blue)] tabular-nums" title={currentChunk.eer_tier}>
+                          {currentChunk.confidence != null ? `${formatProbability(currentChunk.confidence)} (${currentChunk.eer_tier.split(' ')[0]} ${currentChunk.eer_tier.split(' ')[1]})` : currentChunk.eer_tier.split(' ')[0]}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>

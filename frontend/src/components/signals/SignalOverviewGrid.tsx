@@ -148,6 +148,22 @@ export const SignalOverviewGrid: React.FC<SignalOverviewGridProps> = ({
                   : '0.0s (0 windows)'}
               </span>
             </div>
+            {lastChunk?.eer_tier && (
+              <div className="flex justify-between">
+                <span>Precision tier:</span>
+                <span className="text-[var(--accent-blue)] font-semibold truncate max-w-[180px]" title={lastChunk.eer_tier}>
+                  {lastChunk.eer_tier.split(' - ')[1] || lastChunk.eer_tier}
+                </span>
+              </div>
+            )}
+            {lastChunk?.confidence != null && (
+              <div className="flex justify-between">
+                <span>Confidence / Evidence:</span>
+                <span className="text-[var(--text-primary)] font-semibold tabular-nums">
+                  {formatProbability(lastChunk.confidence)} {lastChunk.evidence_db != null ? `(${lastChunk.evidence_db > 0 ? '+' : ''}${lastChunk.evidence_db} dB)` : ''}
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </BorderGlow>

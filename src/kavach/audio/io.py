@@ -99,6 +99,57 @@ def resample(x: np.ndarray, sr_in: int, sr_out: int, quality: str = "HQ") -> np.
     return np.asarray(soxr.resample(x, sr_in, sr_out, quality=quality), dtype=np.float32)
 
 
+def cyclic_extend_audio(
+    x: np.ndarray,
+    target_length: int,
+    crossfade_ms: float = 20.0,
+    sample_rate: int = TARGET_SR,
+) -> np.ndarray:
+    """Extends short audio to target_length using cyclic reflection and raised-cosine crossfading.
+
+    Unlike zero-padding with digital silence (which suppresses vocal energy and corrupts
+    neural SSL representations on short speech), cyclic reflection preserves the
+    natural formant harmonics, pitch prosody, and vocoder artifact signatures.
+    """
+    arr = np.asarray(x, dtype=np.float32)
+    if arr.size >= target_length or arr.size == 0:
+        return arr[:target_length] if arr.size >= target_length else np.zeros(target_length, dtype=np.float32)
+
+    fade_len = max(int(crossfade_ms * sample_rate / 1000.0), 1)
+    fade_len = min(fade_len, max(arr.size // 4, 1))
+
+    out = np.zeros(target_length, dtype=np.float32)
+    pos = 0
+    flip = False
+    while pos < target_length:
+        needed = target_length - pos
+        segment = arr[::-1].copy() if flip else arr.copy()
+        if needed < segment.size:
+            out[pos:] = segment[:needed]
+            pos = target_length
+        else:
+            out[pos : pos + segment.size] = segment
+            pos += segment.size
+            flip = not flip
+
+    # Smooth reflection boundaries with subtle raised-cosine crossfades
+    if fade_len > 1 and arr.size < target_length:
+        ramp = 0.5 * (1.0 - np.cos(np.linspace(0, np.pi, fade_len, dtype=np.float32)))
+        boundary = arr.size
+        while boundary < target_length:
+            left_start = max(0, boundary - fade_len // 2)
+            left_end = min(target_length, boundary + fade_len // 2)
+            actual_fade = left_end - left_start
+            if actual_fade > 1:
+                cur_ramp = 0.5 * (1.0 - np.cos(np.linspace(0, np.pi, actual_fade, dtype=np.float32)))
+                out[left_start:left_end] = (
+                    out[left_start:left_end] * (1.0 - 0.2 * cur_ramp)
+                )
+            boundary += arr.size
+
+    return np.ascontiguousarray(out, dtype=np.float32)
+
+
 def duration_s(x: np.ndarray, sample_rate: int) -> float:
     return float(np.size(x) / sample_rate)
 

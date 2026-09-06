@@ -612,7 +612,7 @@ export const CallDemoPage: React.FC = () => {
         </div>
 
         {/* Live Forensic Readouts Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
           <div className="p-4 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] block">
               Current Risk
@@ -662,6 +662,25 @@ export const CallDemoPage: React.FC = () => {
             </span>
             <span className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-[var(--text-primary)] block">
               {history.length}
+            </span>
+          </div>
+
+          <div className="p-4 rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-hairline)] space-y-1">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] block">
+              Precision Tier
+            </span>
+            <span
+              className="font-display text-lg sm:text-xl font-bold tabular-nums text-[var(--accent-blue)] block truncate"
+              title={history.length > 0 ? history[history.length - 1].eer_tier : undefined}
+            >
+              {history.length > 0 && history[history.length - 1].eer_tier
+                ? (history[history.length - 1].eer_tier?.split(' ')[0] ?? 'Tier') + ' ' + (history[history.length - 1].eer_tier?.split(' ')[1] ?? '1')
+                : 'Tier 1'}
+            </span>
+            <span className="text-[10px] font-mono text-[var(--text-muted)] block truncate">
+              {history.length > 0 && history[history.length - 1].confidence != null
+                ? `${formatProbability(history[history.length - 1].confidence)} conf`
+                : 'Awaiting speech'}
             </span>
           </div>
         </div>

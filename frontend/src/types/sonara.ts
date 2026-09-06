@@ -40,6 +40,11 @@ export interface ChunkResult {
   peak_instant?: number;
   band: RiskBand;
   declared_at: number | null;
+  confidence?: number;
+  evidence_db?: number;
+  eer_tier?: string;
+  cumulative_risk?: number;
+  is_warmup?: boolean;
 }
 
 export interface SessionSummary {
@@ -50,6 +55,10 @@ export interface SessionSummary {
   final: number;
   band: RiskBand;
   declared_at: number | null;
+  confidence?: number;
+  evidence_db?: number;
+  eer_tier?: string;
+  cumulative_risk?: number;
 }
 
 export interface AnalyzeResponse {
