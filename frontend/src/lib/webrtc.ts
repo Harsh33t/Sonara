@@ -209,9 +209,20 @@ export class WebRTCCallClient {
 
     const cleanRoom = (room || 'sonara').trim();
     this.activeRoom = cleanRoom;
-    this.isConnecting = true;
-
     this.pc = this.createPeerConnection();
+
+    // Initialize AudioContext inside user gesture so the browser doesn't keep it suspended
+    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    try {
+      if (!this.scoreAudioCtx || this.scoreAudioCtx.state === 'closed') {
+        this.scoreAudioCtx = new AudioContextClass();
+      }
+      if (this.scoreAudioCtx.state === 'suspended') {
+        void this.scoreAudioCtx.resume();
+      }
+    } catch {
+      // best-effort
+    }
 
     // The room and the microphone are opened together, deliberately.
     //
@@ -322,7 +333,7 @@ export class WebRTCCallClient {
     };
 
     pc.ontrack = (event) => {
-      const stream = event.streams[0];
+      const stream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([event.track]);
       this.remoteStream = stream;
       this.callbacks.onRemoteStream?.(stream);
       this.callbacks.onStatusChange?.({
@@ -688,7 +699,12 @@ export class WebRTCCallClient {
 
     this.startTime = performance.now();
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.scoreAudioCtx = new AudioContextClass();
+    if (!this.scoreAudioCtx || this.scoreAudioCtx.state === 'closed') {
+      this.scoreAudioCtx = new AudioContextClass();
+    }
+    if (this.scoreAudioCtx.state === 'suspended') {
+      void this.scoreAudioCtx.resume();
+    }
     const sampleRate = this.scoreAudioCtx.sampleRate;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -700,25 +716,33 @@ export class WebRTCCallClient {
     this.scoreWs.onopen = () => {
       if (!this.scoreWs || !this.scoreAudioCtx || this.scoreWs.readyState !== WebSocket.OPEN) return;
 
+      if (this.scoreAudioCtx.state === 'suspended') {
+        void this.scoreAudioCtx.resume();
+      }
+
       this.scoreWs.send(JSON.stringify({ type: 'config', sample_rate: sampleRate }));
       this.startPeriodicRecorder(stream);
 
-      const src = this.scoreAudioCtx.createMediaStreamSource(stream);
-      this.scoreProcessor = this.scoreAudioCtx.createScriptProcessor(4096, 1, 1);
+      try {
+        const src = this.scoreAudioCtx.createMediaStreamSource(stream);
+        this.scoreProcessor = this.scoreAudioCtx.createScriptProcessor(4096, 1, 1);
 
-      this.scoreProcessor.onaudioprocess = (ev) => {
-        if (this.scoreWs && this.scoreWs.readyState === WebSocket.OPEN) {
-          const channelData = ev.inputBuffer.getChannelData(0);
-          const float32 = new Float32Array(channelData);
-          this.scoreWs.send(float32.buffer);
-        }
-      };
+        this.scoreProcessor.onaudioprocess = (ev) => {
+          if (this.scoreWs && this.scoreWs.readyState === WebSocket.OPEN) {
+            const channelData = ev.inputBuffer.getChannelData(0);
+            const float32 = new Float32Array(channelData);
+            this.scoreWs.send(float32.buffer);
+          }
+        };
 
-      src.connect(this.scoreProcessor);
-      const mute = this.scoreAudioCtx.createGain();
-      mute.gain.value = 0;
-      this.scoreProcessor.connect(mute);
-      mute.connect(this.scoreAudioCtx.destination);
+        src.connect(this.scoreProcessor);
+        const mute = this.scoreAudioCtx.createGain();
+        mute.gain.value = 0;
+        this.scoreProcessor.connect(mute);
+        mute.connect(this.scoreAudioCtx.destination);
+      } catch (err) {
+        console.error('Failed to attach remote audio scoring pipeline:', err);
+      }
     };
 
     this.scoreWs.onmessage = (event) => {

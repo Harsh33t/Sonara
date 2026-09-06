@@ -2,6 +2,13 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'url'
+import fs from 'fs'
+import path from 'path'
+
+const rootDir = fileURLToPath(new URL('..', import.meta.url))
+const keyPath = path.join(rootDir, 'certs', 'key.pem')
+const certPath = path.join(rootDir, 'certs', 'cert.pem')
+const hasCerts = fs.existsSync(keyPath) && fs.existsSync(certPath)
 
 // The backend the dev server proxies to. Every route below is written once, against one
 // host, because they had drifted: the API port was hard-coded per-route and no longer
@@ -13,7 +20,7 @@ const apiHost = process.env.VITE_API_HOST ?? '127.0.0.1'
 const httpTarget = `http://${apiHost}:${apiPort}`
 const wsTarget = `ws://${apiHost}:${apiPort}`
 
-const httpRoutes = ['/health', '/analyze', '/calls', '^/call/.*/report', '/challenge', '/semantic', '/net']
+const httpRoutes = ['/health', '/analyze', '/calls', '^/call/.*', '/challenge', '/semantic', '/net', '/actions']
 const wsRoutes = ['/stream', '/rtc']
 
 const proxy = {
@@ -38,6 +45,12 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    https: hasCerts
+      ? {
+          key: fs.readFileSync(keyPath),
+          cert: fs.readFileSync(certPath),
+        }
+      : undefined,
     proxy,
   },
   build: {

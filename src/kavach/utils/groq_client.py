@@ -25,10 +25,17 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 # Primary & Fallback Models on GroqCloud Developer Plan
-GROQ_ASR_MODEL = "whisper-large-v3-turbo"
-GROQ_ASR_FALLBACK = "whisper-large-v3"
-GROQ_LLM_MODEL = "llama-3.3-70b-versatile"
-GROQ_LLM_FALLBACK = "llama-3.1-8b-instant"
+GROQ_ASR_MODEL = os.environ.get("GROQ_ASR_MODEL", "whisper-large-v3-turbo")
+GROQ_ASR_FALLBACK = os.environ.get("GROQ_ASR_FALLBACK", "whisper-large-v3")
+GROQ_LLM_MODEL = os.environ.get("GROQ_LLM_MODEL", "llama-3.3-70b-versatile")
+GROQ_LLM_FALLBACK = os.environ.get("GROQ_LLM_FALLBACK", "llama-3.1-8b-instant")
+
+DEFAULT_LLM_CANDIDATES = [
+    GROQ_LLM_MODEL,
+    GROQ_LLM_FALLBACK,
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
+]
 
 # Circuit breaker state
 _CIRCUIT_BREAKER = {
@@ -158,40 +165,45 @@ def test_groq_connection() -> dict[str, Any]:
             "latency_ms": None,
         }
 
-    t0 = time.perf_counter()
-    try:
-        resp = client.chat.completions.create(
-            model=GROQ_LLM_FALLBACK,
-            messages=[
-                {"role": "system", "content": "You are Sonara Defense Engine benchmark."},
-                {"role": "user", "content": "ping"},
-            ],
-            max_tokens=5,
-            temperature=0.0,
-        )
-        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-        return {
-            "status": "connected",
-            "available": True,
-            "latency_ms": latency_ms,
-            "models": {
-                "asr": GROQ_ASR_MODEL,
-                "llm": GROQ_LLM_MODEL,
-                "fallback": GROQ_LLM_FALLBACK,
-            },
-            "sample_response": resp.choices[0].message.content.strip(),
-        }
-    except Exception as exc:
-        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-        err_msg = str(exc)
-        if "429" in err_msg or "rate_limit" in err_msg.lower():
-            _trip_circuit_breaker("Rate limit during test connection", cooldown=45.0)
-        return {
-            "status": "error",
-            "available": False,
-            "latency_ms": latency_ms,
-            "error": err_msg[:160],
-        }
+    last_error = None
+    for model_id in DEFAULT_LLM_CANDIDATES:
+        t0 = time.perf_counter()
+        try:
+            resp = client.chat.completions.create(
+                model=model_id,
+                messages=[
+                    {"role": "system", "content": "You are Sonara Defense Engine benchmark."},
+                    {"role": "user", "content": "ping"},
+                ],
+                max_tokens=15,
+                temperature=0.0,
+            )
+            latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+            content = resp.choices[0].message.content or "pong"
+            return {
+                "status": "connected",
+                "available": True,
+                "latency_ms": latency_ms,
+                "models": {
+                    "asr": GROQ_ASR_MODEL,
+                    "llm": model_id,
+                    "fallback": GROQ_LLM_FALLBACK,
+                },
+                "sample_response": content.strip(),
+            }
+        except Exception as exc:
+            err_msg = str(exc)
+            last_error = err_msg
+            if "429" in err_msg or "rate_limit" in err_msg.lower():
+                _trip_circuit_breaker("Rate limit during test connection", cooldown=45.0)
+            continue
+
+    return {
+        "status": "error",
+        "available": False,
+        "latency_ms": None,
+        "error": (last_error or "All candidate LLM models failed")[:160],
+    }
 
 
 def groq_transcribe(
@@ -262,7 +274,7 @@ def groq_analyse_scam(
     if not client:
         return None
 
-    for model_id in (GROQ_LLM_MODEL, GROQ_LLM_FALLBACK):
+    for model_id in DEFAULT_LLM_CANDIDATES:
         try:
             response = client.chat.completions.create(
                 model=model_id,
@@ -272,6 +284,7 @@ def groq_analyse_scam(
                 ],
                 temperature=0.1,
                 response_format={"type": "json_object"},
+                max_tokens=600,
             )
             raw = response.choices[0].message.content or ""
             parsed = json.loads(raw)
@@ -282,9 +295,7 @@ def groq_analyse_scam(
             err = str(exc)
             if "429" in err or "rate_limit" in err.lower():
                 _trip_circuit_breaker(f"LLM rate limit ({model_id})", cooldown=30.0)
-                # Try fallback model if 70B hit rate limit
-                continue
-            logger.warning("Groq LLM scam analysis with %s failed: %s", model_id, exc)
+            continue
 
     return None
 
@@ -333,24 +344,26 @@ Challenge Verdict: {incident_data.get('defensive_interventions', {}).get('active
 
 Generate the official Cybercrime Police FIR Brief in JSON format."""
 
-            try:
-                resp = client.chat.completions.create(
-                    model=GROQ_LLM_MODEL,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    temperature=0.2,
-                    response_format={"type": "json_object"},
-                )
-                raw = resp.choices[0].message.content or ""
-                parsed = json.loads(raw)
-                if isinstance(parsed, dict) and "executive_synopsis" in parsed:
-                    parsed["engine"] = f"Groq LPU ({GROQ_LLM_MODEL})"
-                    parsed["generated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                    return parsed
-            except Exception as exc:
-                logger.warning("Groq legal brief generation failed: %s", exc)
+            for model_id in DEFAULT_LLM_CANDIDATES:
+                try:
+                    resp = client.chat.completions.create(
+                        model=model_id,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        temperature=0.2,
+                        response_format={"type": "json_object"},
+                        max_tokens=1500,
+                    )
+                    raw = resp.choices[0].message.content or ""
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict) and "executive_synopsis" in parsed:
+                        parsed["engine"] = f"Groq LPU ({model_id})"
+                        parsed["generated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                        return parsed
+                except Exception as exc:
+                    logger.warning("Groq legal brief generation with %s failed: %s", model_id, exc)
 
     # Bulletproof Deterministic Legal Fallback
     return deterministic_fir_brief(incident_data)

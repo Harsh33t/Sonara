@@ -310,8 +310,8 @@ export const CallDemoPage: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-20 max-w-5xl mx-auto animate-in fade-in duration-300">
-      {/* Hidden audio element for listening to remote leg */}
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      {/* Audio element for listening to remote leg (sr-only keeps playback active) */}
+      <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" aria-hidden="true" />
 
       {/* ─── Editorial Header ─────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[var(--border-hairline)]">
