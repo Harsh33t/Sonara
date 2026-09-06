@@ -88,6 +88,9 @@ class CallStore:
         self.path = Path(self.path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
+            conn.execute("PRAGMA temp_store = MEMORY;")
             conn.executescript(SCHEMA)
             try:
                 conn.execute("ALTER TABLE calls ADD COLUMN oob_detail TEXT")
@@ -98,8 +101,9 @@ class CallStore:
 
     @contextmanager
     def _connect(self):
-        conn = sqlite3.connect(self.path, timeout=5.0)
+        conn = sqlite3.connect(self.path, timeout=10.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 5000;")
         try:
             yield conn
             conn.commit()

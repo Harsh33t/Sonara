@@ -215,7 +215,11 @@ export class WebRTCCallClient {
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     try {
       if (!this.scoreAudioCtx || this.scoreAudioCtx.state === 'closed') {
-        this.scoreAudioCtx = new AudioContextClass();
+        try {
+          this.scoreAudioCtx = new AudioContextClass({ sampleRate: 16000 });
+        } catch {
+          this.scoreAudioCtx = new AudioContextClass();
+        }
       }
       if (this.scoreAudioCtx.state === 'suspended') {
         void this.scoreAudioCtx.resume();
@@ -700,7 +704,11 @@ export class WebRTCCallClient {
     this.startTime = performance.now();
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!this.scoreAudioCtx || this.scoreAudioCtx.state === 'closed') {
-      this.scoreAudioCtx = new AudioContextClass();
+      try {
+        this.scoreAudioCtx = new AudioContextClass({ sampleRate: 16000 });
+      } catch {
+        this.scoreAudioCtx = new AudioContextClass();
+      }
     }
     if (this.scoreAudioCtx.state === 'suspended') {
       void this.scoreAudioCtx.resume();

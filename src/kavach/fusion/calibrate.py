@@ -196,12 +196,32 @@ class ScoreFusion:
         and nobody knows it in advance - so it is an explicit argument rather than a
         constant baked in at fit time. Left as None, the fitting split's own prior applies.
         """
+        if isinstance(frame, dict):
+            return np.array([self.predict_proba_single(frame, prior=prior)])
         if self.model is None:
             raise RuntimeError("fusion model is not fitted")
         logits = self.model.decision_function(self.design_matrix(frame))
         if prior is not None:
             logits = logits + self._prior_shift(prior)
         return 1.0 / (1.0 + np.exp(-logits))
+
+    def predict_proba_single(self, row: dict[str, float], prior: float | None = None) -> float:
+        """Fast-path calibrated probability for a single chunk dictionary, avoiding DataFrame overhead."""
+        if self.model is None:
+            raise RuntimeError("fusion model is not fitted")
+        feats: list[float] = []
+        for signal in self.signals:
+            val = float(row.get(signal, np.nan))
+            present = np.isfinite(val)
+            centre, spread = self.standardisation[signal]
+            scaled = (val - centre) / spread if present else 0.0
+            feats.append(scaled)
+            if signal in self.presence_signals:
+                feats.append(1.0 if present else 0.0)
+        logit = float(np.dot(self.model.coef_[0], feats) + self.model.intercept_[0])
+        if prior is not None:
+            logit += self._prior_shift(prior)
+        return float(1.0 / (1.0 + np.exp(-logit)))
 
     def _prior_shift(self, prior: float) -> float:
         """Log-odds offset moving from the fitted base rate to the deployment one."""

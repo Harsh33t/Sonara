@@ -315,10 +315,14 @@ class StreamingSession:
         # P(bonafide) from the fitted calibrator; risk is its complement, flipped once.
         # The prior re-expresses that probability against the base rate of the stream
         # this is actually deployed into - see DEPLOYMENT_PRIOR.
-        calib_input = pd.DataFrame([row])
-        risk = 1.0 - float(
-            self.calibrator.predict_proba(calib_input, prior=self.bonafide_prior)[0]
-        )
+        if hasattr(self.calibrator, "predict_proba_single"):
+            p_bonafide = self.calibrator.predict_proba_single(row, prior=self.bonafide_prior)
+        else:
+            calib_input = pd.DataFrame([row])
+            p_bonafide = float(
+                self.calibrator.predict_proba(calib_input, prior=self.bonafide_prior)[0]
+            )
+        risk = 1.0 - p_bonafide
 
         # A warmup chunk is real audio zero-padded out to a full window, so most of what
         # the model sees is digital silence. Silence reads as bonafide, which drags the

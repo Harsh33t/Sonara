@@ -658,8 +658,9 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
             status_code=413,
         )
 
+    loop = asyncio.get_running_loop()
     try:
-        audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
+        audio, rate = await loop.run_in_executor(None, load_audio, io.BytesIO(raw), TARGET_SR)
     except Exception as exc:  # noqa: BLE001 - bad upload is a user error
         return JSONResponse(
             {"status": "unreadable_audio", "detail": f"Could not decode {file.filename!r}: {exc}"},
@@ -682,10 +683,13 @@ async def analyze(file: UploadFile = _UPLOAD) -> JSONResponse:
             status_code=400,
         )
 
-    session = _session()
-    session.push(audio)
-    session.flush()
-    summary = session.summary()
+    def _run_analyze_session(audio_data: np.ndarray):
+        s = _session()
+        s.push(audio_data)
+        s.flush()
+        return s.summary()
+
+    summary = await loop.run_in_executor(None, _run_analyze_session, audio)
     if not summary.history:
         return JSONResponse(
             {
@@ -767,8 +771,9 @@ async def verify_response(
             status_code=413,
         )
 
+    loop = asyncio.get_running_loop()
     try:
-        audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
+        audio, rate = await loop.run_in_executor(None, load_audio, io.BytesIO(raw), TARGET_SR)
     except Exception as exc:  # noqa: BLE001 - bad upload is a user error; do not consume token
         return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
 
@@ -777,16 +782,17 @@ async def verify_response(
     challenge = getattr(record, "challenge", record)
     server_latency_s = round(time.time() - getattr(record, "issued_at", time.time()), 3)
 
-    # The passive detector still runs on the answer
-    passive = None
-    if STATE["model"] is not None:
-        session = _session()
-        session.push(audio)
-        session.flush()
-        summary = session.summary()
-        passive = summary.peak if summary.windows else None
+    def _run_challenge_verification(c, a, r):
+        passive = None
+        if STATE["model"] is not None:
+            s = _session()
+            s.push(a)
+            s.flush()
+            summary = s.summary()
+            passive = summary.peak if summary.windows else None
+        return verify_challenge(c, a, r, passive_risk=passive)
 
-    result = verify_challenge(challenge, audio, rate, passive_risk=passive)
+    result = await loop.run_in_executor(None, _run_challenge_verification, challenge, audio, rate)
     res_dict = result.as_dict()
     # Redact raw secret answer from API response to prevent disclosure in logs/evidence
     res_dict["expected"] = "••••••••"
@@ -803,39 +809,9 @@ async def verify_response(
     return JSONResponse({"status": "ok", **res_dict})
 
 
-@app.post("/semantic")
-async def semantic(
-    transcript: str = _TEXT_FORM,
-    call_id: str | None = Form(default=None),
-    file: UploadFile | None = _OPTIONAL_UPLOAD,
-) -> JSONResponse:
-    """Score request intent & social engineering pressure. Fuses into call record if call_id supplied."""
-    text = (transcript or "").strip()
-    if not text and file is not None:
-        raw = await file.read(MAX_UPLOAD_BYTES + 1)
-        if len(raw) > MAX_UPLOAD_BYTES:
-            return JSONResponse(
-                {"status": "payload_too_large", "detail": "Audio file exceeds upload limit"},
-                status_code=413,
-            )
-        try:
-            audio, rate = load_audio(io.BytesIO(raw), target_sr=TARGET_SR)
-        except Exception as exc:  # noqa: BLE001
-            return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
-        text = transcribe(audio, rate)
-    if not text:
-        return JSONResponse(
-            {
-                "status": "no_transcript",
-                "detail": "Provide `transcript` text or an audio file to transcribe",
-            },
-            400,
-        )
-
+def _evaluate_transcript_semantics(text: str) -> dict[str, Any]:
+    """Run deterministic patterns and LLM semantic evaluation synchronously (meant for threadpool)."""
     markers = assess_markers(text)
-    # The playbook layer runs before the model and is unaffected by it: if Ollama is down,
-    # /semantic still answers with both deterministic readings rather than degrading to
-    # the generic one.
     scam = assess_scam_patterns(text)
     opinion = analyse_semantics(text)
     level, provenance = combine_semantics(markers.level, opinion, scam.level)
@@ -847,25 +823,59 @@ async def semantic(
         if scam.pattern_label
         else ("Elevated social engineering pressure" if oob_eligible else "")
     )
-
-    detail = {
-        "patterns": markers.as_dict(),
-        "scam_patterns": scam.as_dict(),
-        "language_model": opinion.as_dict(),
-    }
-    payload = {
+    return {
         "status": "ok",
         "transcript": text,
         "level": level,
         "provenance": provenance,
         "oob_eligible": oob_eligible,
         "oob_reason": oob_reason,
-        **detail,
+        "patterns": markers.as_dict(),
+        "scam_patterns": scam.as_dict(),
+        "language_model": opinion.as_dict(),
+    }
+
+
+@app.post("/semantic")
+async def semantic(
+    transcript: str = _TEXT_FORM,
+    call_id: str | None = Form(default=None),
+    file: UploadFile | None = _OPTIONAL_UPLOAD,
+) -> JSONResponse:
+    """Score request intent & social engineering pressure. Fuses into call record if call_id supplied."""
+    text = (transcript or "").strip()
+    loop = asyncio.get_running_loop()
+    if not text and file is not None:
+        raw = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(raw) > MAX_UPLOAD_BYTES:
+            return JSONResponse(
+                {"status": "payload_too_large", "detail": "Audio file exceeds upload limit"},
+                status_code=413,
+            )
+        try:
+            audio, rate = await loop.run_in_executor(None, load_audio, io.BytesIO(raw), TARGET_SR)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"status": "unreadable_audio", "detail": str(exc)}, 400)
+        text = await loop.run_in_executor(None, transcribe, audio, rate)
+    if not text:
+        return JSONResponse(
+            {
+                "status": "no_transcript",
+                "detail": "Provide `transcript` text or an audio file to transcribe",
+            },
+            400,
+        )
+
+    payload = await loop.run_in_executor(None, _evaluate_transcript_semantics, text)
+    detail = {
+        "patterns": payload["patterns"],
+        "scam_patterns": payload["scam_patterns"],
+        "language_model": payload["language_model"],
     }
 
     # Fuse with persistent call record if call_id provided
     if call_id:
-        STORE.update_multisignal(call_id, semantic_level=level, semantic_detail=detail)
+        STORE.update_multisignal(call_id, semantic_level=payload["level"], semantic_detail=detail)
 
     return JSONResponse(payload)
 
@@ -970,6 +980,7 @@ async def stream(ws: WebSocket) -> None:
     # Buffer for live and end-of-stream ASR + India scam-script analysis.
     # Frames are cheap to accumulate: 1 minute of 16 kHz float32 is 3.84 MB.
     pcm_buffer: list[np.ndarray] = []
+    total_samples = 0
     last_periodic_samples = 0
     pending_semantic_task: asyncio.Task | None = None
     await ws.send_json({"status": "ready", **STATE.get("meta", {})})
@@ -994,6 +1005,7 @@ async def stream(ws: WebSocket) -> None:
                         source_rate = TARGET_SR
                     session = _session(sample_rate=source_rate)
                     pcm_buffer.clear()
+                    total_samples = 0
                     last_periodic_samples = 0
                     await ws.send_json({"status": "configured", "sample_rate": source_rate})
                 elif payload.get("type") == "end":
@@ -1019,7 +1031,6 @@ async def stream(ws: WebSocket) -> None:
                         pending_semantic_task.cancel()
 
                     # -- Option A: end-of-stream comprehensive India scam analysis --
-                    total_samples = sum(f.size for f in pcm_buffer) if pcm_buffer else 0
                     if total_samples >= int(source_rate * 0.8):
                         try:
                             full_audio = np.concatenate(pcm_buffer)
@@ -1028,25 +1039,10 @@ async def stream(ws: WebSocket) -> None:
                                 None, transcribe, full_audio, source_rate
                             )
                             if transcript_text and transcript_text.strip():
-                                markers = assess_markers(transcript_text)
-                                scam = assess_scam_patterns(transcript_text)
-                                opinion = analyse_semantics(transcript_text)
-                                level, provenance = combine_semantics(
-                                    markers.level, opinion, scam.level
+                                sem_payload = await loop.run_in_executor(
+                                    None, _evaluate_transcript_semantics, transcript_text
                                 )
-                                scam_flagged = scam.level in ("high", "elevated")
-                                markers_flagged = markers.level in ("high", "critical")
-                                await ws.send_json({
-                                    "status": "semantic",
-                                    "transcript": transcript_text,
-                                    "level": level,
-                                    "provenance": provenance,
-                                    "oob_eligible": scam_flagged or markers_flagged,
-                                    "oob_reason": scam.pattern_label or "",
-                                    "patterns": markers.as_dict(),
-                                    "scam_patterns": scam.as_dict(),
-                                    "language_model": opinion.as_dict(),
-                                })
+                                await ws.send_json(sem_payload)
                             else:
                                 await ws.send_json({
                                     "status": "semantic",
@@ -1105,9 +1101,9 @@ async def stream(ws: WebSocket) -> None:
                 continue
             pcm = np.clip(pcm, -10.0, 10.0)
             pcm_buffer.append(pcm)
+            total_samples += pcm.size
 
             # Live mid-stream evaluation every ~6 seconds of audio
-            total_samples = sum(f.size for f in pcm_buffer)
             periodic_stride = int(source_rate * 6)
             if (
                 total_samples - last_periodic_samples >= periodic_stride
@@ -1130,23 +1126,10 @@ async def stream(ws: WebSocket) -> None:
                         loop = asyncio.get_running_loop()
                         txt = await loop.run_in_executor(None, transcribe, audio_buf, sr)
                         if txt and len(txt.strip()) > 1:
-                            mk = assess_markers(txt)
-                            sc = assess_scam_patterns(txt)
-                            op = analyse_semantics(txt)
-                            lvl, prov = combine_semantics(mk.level, op, sc.level)
-                            sc_flag = sc.level in ("high", "elevated")
-                            mk_flag = mk.level in ("high", "critical")
-                            await ws.send_json({
-                                "status": "semantic",
-                                "transcript": txt,
-                                "level": lvl,
-                                "provenance": prov,
-                                "oob_eligible": sc_flag or mk_flag,
-                                "oob_reason": sc.pattern_label or "",
-                                "patterns": mk.as_dict(),
-                                "scam_patterns": sc.as_dict(),
-                                "language_model": op.as_dict(),
-                            })
+                            sem_payload = await loop.run_in_executor(
+                                None, _evaluate_transcript_semantics, txt
+                            )
+                            await ws.send_json(sem_payload)
                     except Exception:
                         pass
 
@@ -1171,4 +1154,10 @@ async def stream(ws: WebSocket) -> None:
             await ws.close()
         except Exception:  # noqa: BLE001, S110
             pass
+
+
+@app.get("/{full_path:path}", response_model=None)
+def spa_catch_all(full_path: str) -> FileResponse | JSONResponse:
+    """SPA catch-all route ensuring direct deep links & refreshes route cleanly to React Router."""
+    return _spa_response()
 

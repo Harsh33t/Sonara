@@ -7,7 +7,7 @@ import { WaveformHeatmapScrubber } from '../components/audio/WaveformHeatmapScru
 import { BiometricRadar } from '../components/signals/BiometricRadar';
 import { formatProbability, formatSeconds, formatTimestamp, formatDate } from '../lib/formatters';
 import { CallDetailReport } from '../types/sonara';
-import { ArrowLeft, Printer, Mic, Fingerprint, ShieldAlert, Download, CheckCircle2, FileText, Smartphone } from 'lucide-react';
+import { ArrowLeft, Printer, Mic, Fingerprint, ShieldAlert, Download, CheckCircle2, FileText, Smartphone, Trash2 } from 'lucide-react';
 import { useApp } from '../app/providers';
 import { sound } from '../lib/soundEngine';
 import { OOBChallengeModal } from '../components/verification/OOBChallengeModal';
@@ -23,6 +23,17 @@ export const EvidenceReportPage: React.FC = () => {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isOobModalOpen, setIsOobModalOpen] = useState<boolean>(false);
   const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
+
+  const handleDeleteReport = async () => {
+    if (!id || !window.confirm('Delete this forensic call record permanently?')) return;
+    try {
+      await api.deleteCall(id);
+      showToast('Call record deleted successfully.', 'info');
+      navigate('/history');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete call record', 'error');
+    }
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -177,6 +188,14 @@ export const EvidenceReportPage: React.FC = () => {
             onClick={() => setIsDossierModalOpen(true)}
           >
             Print Certificate
+          </GlassButton>
+          <GlassButton
+            variant="danger"
+            size="sm"
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+            onClick={handleDeleteReport}
+          >
+            Delete
           </GlassButton>
         </div>
       </div>

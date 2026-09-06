@@ -4,16 +4,30 @@ import { api } from '../lib/api';
 import { SignalBadge } from '../components/feedback/SignalBadge';
 import { formatProbability, formatSeconds, formatTimestamp, formatDate } from '../lib/formatters';
 import { CallListResponse } from '../types/sonara';
-import { Search, RefreshCw, ChevronRight, PhoneCall } from 'lucide-react';
+import { Search, RefreshCw, ChevronRight, PhoneCall, Trash2 } from 'lucide-react';
 import { GlassButton } from '../components/buttons/GlassButton';
+import { useApp } from '../app/providers';
 
 export const CallHistoryPage: React.FC = () => {
   const navigate = useNavigate();
+  const { showToast } = useApp();
   const [data, setData] = useState<CallListResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedRiskFilter, setSelectedRiskFilter] = useState<string>('all');
+
+  const handleDeleteCall = async (e: React.MouseEvent, callId: string) => {
+    e.stopPropagation();
+    if (!window.confirm('Delete this call record permanently?')) return;
+    try {
+      await api.deleteCall(callId);
+      showToast('Call record deleted.', 'info');
+      setData((prev) => (prev ? { ...prev, calls: prev.calls.filter((c) => c.id !== callId) } : prev));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete call record', 'error');
+    }
+  };
 
   const fetchCalls = useCallback(async (showLoading = false) => {
     if (showLoading) setLoading(true);
@@ -183,6 +197,14 @@ export const CallHistoryPage: React.FC = () => {
 
                 <div className="flex items-center gap-3">
                   <SignalBadge type="band" value={call.band} />
+                  <button
+                    type="button"
+                    onClick={(e) => handleDeleteCall(e, call.id)}
+                    title="Delete call record"
+                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--signal-coral)] hover:bg-[var(--signal-coral)]/10 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                   <ChevronRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all" />
                 </div>
               </div>

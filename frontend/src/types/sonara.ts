@@ -24,6 +24,10 @@ export interface HealthResponse {
   dev_eer?: number;
   calibrator?: string;
   note?: string;
+  models?: { asr?: string; llm?: string; fallback?: string };
+  groq?: { configured?: boolean; available?: boolean; asr_model?: string; llm_model?: string; mode?: string };
+  bonafide_prior?: number;
+  bands?: Record<string, number>;
 }
 
 export interface ChunkResult {
@@ -33,6 +37,7 @@ export interface ChunkResult {
   instant: number;
   smoothed: number;
   peak: number;
+  peak_instant?: number;
   band: RiskBand;
   declared_at: number | null;
 }
@@ -41,6 +46,7 @@ export interface SessionSummary {
   windows: number;
   speech_s: number;
   peak: number;
+  peak_instant?: number;
   final: number;
   band: RiskBand;
   declared_at: number | null;
@@ -72,6 +78,8 @@ export interface ChallengeVerifyResponse {
   onset_s: number | null;
   passive_risk: number | null;
   heard?: string;
+  expected?: string;
+  roundtrip_latency_s?: number;
   reasons?: string[];
   detail?: string;
 }

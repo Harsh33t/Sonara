@@ -20,7 +20,7 @@ const apiHost = process.env.VITE_API_HOST ?? '127.0.0.1'
 const httpTarget = `http://${apiHost}:${apiPort}`
 const wsTarget = `ws://${apiHost}:${apiPort}`
 
-const httpRoutes = ['/health', '/analyze', '/calls', '^/call/.*', '/challenge', '/semantic', '/net', '/actions']
+const httpRoutes = ['/health', '/analyze', '/calls', '^/call/.*', '/challenge', '/semantic', '/net', '/actions', '/sonara-logo.png', '/kavach-logo.png']
 const wsRoutes = ['/stream', '/rtc']
 
 const proxy = {

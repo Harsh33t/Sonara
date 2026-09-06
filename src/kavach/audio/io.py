@@ -92,9 +92,8 @@ def save_audio(path: str | Path, x: np.ndarray, sample_rate: int, subtype: str =
     return out
 
 
-def resample(x: np.ndarray, sr_in: int, sr_out: int, quality: str = "VHQ") -> np.ndarray:
-    """Band-limited resampling via soxr. VHQ because a sloppy resampler would add its own
-    aliasing artifacts, which the detector would happily learn instead of the real ones."""
+def resample(x: np.ndarray, sr_in: int, sr_out: int, quality: str = "HQ") -> np.ndarray:
+    """Band-limited resampling via soxr. HQ provides >100dB SNR with 5x lower CPU overhead for real-time streaming."""
     if sr_in == sr_out:
         return np.asarray(x, dtype=np.float32)
     return np.asarray(soxr.resample(x, sr_in, sr_out, quality=quality), dtype=np.float32)

@@ -68,6 +68,12 @@ export const api = {
     return request<CallDetailReport>(`/call/${encodeURIComponent(callId)}/report`);
   },
 
+  async deleteCall(callId: string): Promise<{ status: string; deleted: string }> {
+    return request<{ status: string; deleted: string }>(`/call/${encodeURIComponent(callId)}`, {
+      method: 'DELETE',
+    });
+  },
+
   async issueChallenge(kind: string = 'digits', length: number = 5): Promise<ChallengeIssueResponse> {
     return request<ChallengeIssueResponse>(`/challenge?kind=${encodeURIComponent(kind)}&length=${encodeURIComponent(length)}`, {
       method: 'POST',
